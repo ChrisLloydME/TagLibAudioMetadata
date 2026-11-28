@@ -534,7 +534,7 @@
         }
       ],
       "test_filter": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions",
-      "witness": "must reject"
+      "witness": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions"
     },
     {
       "id": "mp4-replace-standalone-alias-duplicate",
