@@ -350,8 +350,8 @@
       "patches": [
         {
           "file": "Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc",
-          "find": "    for (const auto &entry : shadowedFreeforms) {\n        mp4->setItem(entry.key, entry.item);\n    }",
-          "replace": "    if (false) for (const auto &entry : shadowedFreeforms) {\n        mp4->setItem(entry.key, entry.item);\n    }"
+          "find": "        if (!nativeKey.isEmpty() && originalMP4Items.contains(nativeKey)) {\n            shadowedFreeforms.push_back(OrigFreeform{origKey, origItem, nativeKey});\n            continue;\n        }",
+          "replace": "        if (false && !nativeKey.isEmpty() && originalMP4Items.contains(nativeKey)) {\n            shadowedFreeforms.push_back(OrigFreeform{origKey, origItem, nativeKey});\n            continue;\n        }"
         }
       ],
       "test_filter": "rawEditsAndDeletesPreserveShadowedFreeformsAcrossNativeMP4Atoms",
