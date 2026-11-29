@@ -7,8 +7,8 @@ This document is the canonical contract for what the package promises to preserv
 The package edits metadata through TagLib and commits a sibling staging copy with an atomic rename. It does not serialize the whole audio file from a Swift model.
 
 - Audio payload bytes are not intentionally changed by metadata writes. Tests compare encoded audio regions or independent packet/byte oracles for representative formats.
-- Known metadata that the API does not explicitly change is preserved where the format and TagLib representation allow it.
-- Unknown or opaque native structures are often represented only by a display/type summary. If they are not edited, they normally remain on disk because TagLib saves the native tag. Rebuilding a native tag from a snapshot alone is not guaranteed to reproduce opaque bytes.
+- Known metadata that the API does not explicitly change is preserved where the format and TagLib representation allow it. On MP4, the bridge captures and replays untouched `ilst` atoms byte-for-byte in original order and fails closed when it cannot; see [MP4 ilst byte preservation](#mp4-ilst-byte-preservation). Other containers may rebuild the native tag.
+- Unknown or opaque native structures are often represented only by a display/type summary. If they are not edited, they normally remain on disk because TagLib saves the native tag. Rebuilding a native tag from a snapshot alone is not guaranteed to reproduce opaque bytes. On MP4, an atom that cannot be replayed byte-for-byte causes the save to reject.
 - A `MetadataSnapshot` is a comprehensive semantic snapshot, not a lossless native archive.
 - Whole-map raw replacement deliberately owns the visible `PropertyMap` and is not a native archive.
 
@@ -34,7 +34,7 @@ The high-level patch APIs distinguish **unchanged**, **set**, and **removed**:
 - `MetadataNumberTextPatch` treats `nil` as unchanged, a nonempty string as set, and an empty string as remove for that pair.
 - `explicitAdvisory = nil` is unchanged; `.unspecified` removes the representation; `.notExplicit`, `.clean`, and `.explicit` store the corresponding state.
 
-An empty `MetadataPatch` or `RawMetadataPatch` is a no-op. It returns without staging, without checking `expectedVersion`, and without evaluating an audio guard. Validate that a patch has content before treating a guarded call as a continuity check.
+An empty `MetadataPatch` or `RawMetadataPatch` is a no-op. It returns without staging, without checking `expectedVersion`, and without evaluating an audio guard. Validate that a patch has content before treating a guarded call as a continuity check. `applyMP4MetadataEditorPatch` is the exception: an empty editor patch still checks `expectedVersion`, the optional audio identity and file readability before returning.
 
 `BasicMetadata` is a full projection, not a patch:
 
@@ -127,6 +127,8 @@ Comment and lyric routing depends on the container. On ID3-backed formats, typed
 - An empty array is invalid; use `removingKeys`.
 - Keys are normalized to uppercase. Keys with surrounding whitespace, NULs, or conflicts after normalization are rejected.
 - Native MP4 `----:` atom keys are rejected; use `StructuredMetadata.mp4Atoms`.
+- On MP4, non-canonical native-atom alias keys (for example `ITUNESGAPLESS`, `SHOWMOVEMENT`, `ITUNESOWNER`, `TVSHOWSORT`, `YEAR`, `TRACK` or `DISC`) are rejected unless a freeform with that exact description already exists. This prevents duplicate freeform synthesis.
+- MP4 freeform reconciliation uses TagLib's projected `PropertyMap` key, not case folding. Distinct visible keys remain separate, and an edit or removal that matches more than one physical freeform rejects before mutation.
 - Hidden internal formatting keys are rejected by `RawMetadataPatch`. Do not use package-reserved keys.
 - Verification compares the complete visible `PropertyMap` before commit. This catches omission and exact-value mismatches but is not an oracle for opaque native data that TagLib does not expose.
 
@@ -151,7 +153,7 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 - `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary. Leave it empty; a key can overwrite `id`, `type`, `value`, or `values`.
 - `StructuredArtwork.container` is informational. The writer selects the destination container from the file format; verification compares payload, MIME type, and applicable picture metadata. Picture type `0` (`Other`) is valid; an omitted type defaults to Front Cover (`3`).
 - APE-family artwork writes support one front image. ID3v2, MP4, ASF, FLAC, and Xiph support the entries those containers can store.
-- MP4 atom writing supports `stringList`, `bool`, `int`, `uint`, `byte`, `longLong`, and `intPair`. Other inspected item types are ignored by the writer; omit them.
+- MP4 atom writing supports `stringList`, `bool`, `int`, `uint`, `byte`, `longLong`, and `intPair`. Other inspected item types are ignored by the writer; omit them. On MP4, untouched `ilst` atoms are byte-preserved, and a structured write or deletion that targets an unparsed atom rejects before mutation. With `includeProperties`, untouched visible `PropertyMap` keys are verified after the write.
 - Structured text values are exact payload values, not display text. ID3 frame values and MP4 `stringList` entries retain order, duplicates, and surrounding whitespace; an empty array removes the item or frame identity where the type supports removal. The typed patch layer's trimming rules do not apply to structured values.
 - ASF attributes are upserts. GUID attributes are inspection-only. There is no individual structured deletion operation.
 - DSF/DSDIFF accept native ID3 frame upserts, PropertyMap deltas and artwork through the structured writer. Whole native frame collection replacement and comment/lyric collection replacement remain unsupported. Unrelated Basic edits now use typed deltas and preserve existing DSD comment/lyric and opaque frames without replaying those collections; independent byte assertions cover this path.
@@ -196,6 +198,10 @@ The visible `PropertyMap` is a projection, not an ownership record. An unedited 
 
 These guarantees cover the unchanged projections exercised by the state matrices. They do not turn the scalar low-level model into a native archive, prove retention of arbitrary native arrays, or certify an unexposed structure. [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md#sparse-state-and-write-surface-acceptance) owns the exact case inventory.
 
+### MP4 ilst byte preservation
+
+The MP4 writer records each `ilst` atom's exact rendered bytes in original relative order before mutation. On save, an atom whose parsed engine item is unchanged is written from that record, preserving duplicate same-key occurrences, case-distinct freeform spellings, `data` atom locales (such as `0x43411A41`), non-UTF-8 type flags, UTF-16BE type-2 text and multi-locale payloads. A changed or deleted parsed item is rendered normally. The save rejects before commit if an atom cannot be captured, an explicit write or deletion targets an unparsed atom, a save would emit an empty `stringList` shell, an ambiguous PropertyMap edit cannot identify one physical freeform, or the final item map would drop unparsed atoms. This evidence covers the committed fixtures and constructed layouts; arbitrary external MP4 variants remain unverified.
+
 ## Verification model
 
 Verified facade APIs read the staged file back before commit and throw `TagLibManagerError.verificationFailed` on a requested-value mismatch. What is compared depends on the API:
@@ -204,6 +210,7 @@ Verified facade APIs read the staged file back before commit and throw `TagLibMa
 | --- | --- |
 | `applyMetadataPatch` | Requested typed/custom values, unedited visible `PropertyMap` fields, artwork, number/advisory expectations, native date/content-group/encoder owners, and format-aware storage. |
 | `applyRawMetadataPatch` | The complete visible `PropertyMap` after the delta. |
+| `applyMP4MetadataEditorPatch` | All 15 native editor fields (exact readback types and values), artwork, untouched non-PropertyMap atoms, and the complete visible `PropertyMap` after both deltas. |
 | `replaceBasicMetadata` / `updateBasicMetadata` | Basic fields (including MP4-exclusive typed fields where supported), custom-field values, number/advisory expectations, artwork, and preservation data. `.rate` remains read-only. |
 | `writeStructuredMetadataWithVerification` | Requested structured collections and properties, with ordered frame values and artwork semantics. Empty text/user-text removals are verified as absence. |
 | `writeTrackNumberText` | Track/disc numbers and text where the container preserves exact text. |
@@ -235,8 +242,7 @@ Preservation and verification happen on a sibling staging copy. The destination 
 
 ## What is not promised
 
-- Byte-for-byte preservation of unknown native structures when a native tag is rebuilt or a whole visible map is replaced.
-- Preservation of metadata that the pinned TagLib parser does not expose.
+- Byte-for-byte preservation of unknown native structures outside captured MP4 `ilst` items, or of metadata that the pinned TagLib parser does not expose. An MP4 atom that cannot be captured or replayed fails closed rather than being silently dropped.
 - Universal field or codec support for a format whose label is `fixtureCovered`.
 - Cross-process exclusion or hardware/power-loss durability.
 - Behavior that the current tests do not exercise merely because the code compiles.
