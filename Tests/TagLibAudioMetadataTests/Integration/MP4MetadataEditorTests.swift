@@ -890,7 +890,9 @@ struct MP4MetadataEditorTests {
                     expectedVersion: version
                 )
                 Issue.record("Raw save must reject when an unpreservable MP4 freeform would be dropped.")
-            } catch TagLibManagerError.unsupportedWritePolicy {}
+            } catch TagLibManagerError.unsupportedWritePolicy(let reason) {
+                #expect(reason.contains("unpreservable atom (2d2d2d2d)"))
+            }
             #expect(try ContractFixture.bytes(url) == beforeBytes)
 
             do {

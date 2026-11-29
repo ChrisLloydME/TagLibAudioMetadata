@@ -359,8 +359,10 @@ public:
 
         if (unpreservable_) {
             if (error) {
-                std::string hex = unpreservableName_.toHex().data();
-                NSString *atomHex = [NSString stringWithUTF8String:hex.c_str()] ?: @"";
+                const TagLib::ByteVector hex = unpreservableName_.toHex();
+                NSString *atomHex = hex.isEmpty() ? @"" : [[NSString alloc] initWithBytes:hex.data()
+                                                                                   length:hex.size()
+                                                                                 encoding:NSASCIIStringEncoding];
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:9286
                                          userInfo:@{
