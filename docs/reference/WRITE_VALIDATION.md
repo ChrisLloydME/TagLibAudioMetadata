@@ -1,12 +1,12 @@
 # Field-level write validation
 
-Audited revision: commit `ebd21c7b1aa9be607133fc4a9de02d2c7890f42f` (`docs: prepare 0.8.3 release`, 2026-11-25), package version `0.8.3`. The pinned native dependency is TagLib `2.3.1` (tag `v2.3.1`, source commit `54ae7d8ac45755e286a5c574280f48d5bef93aef`), binary revision `2` from release tag `taglib-binary-2.3.1-r2`, asset `TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip` with the manifest checksum. The audit ran on Swift `6.4.2` / Xcode `27.2` on macOS arm64. Production write behavior was not changed for this audit. The later unreleased MP4 editor and preservation work is called out below and was not part of the audited matrix.
+Audited revision: commit `ebd21c7b1aa9be607133fc4a9de02d2c7890f42f` (`docs: prepare 0.8.3 release`, 2026-11-25), package version `0.8.3`. The pinned native dependency is TagLib `2.3.1` (tag `v2.3.1`, source commit `54ae7d8ac45755e286a5c574280f48d5bef93aef`), binary revision `2` from release tag `taglib-binary-2.3.1-r2`, asset `TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip` with the manifest checksum. The audit ran on Swift `6.4.2` / Xcode `27.2` on macOS arm64. Production write behavior was not changed for this audit. The later `0.8.4` MP4 editor and preservation work is called out below and was not part of the audited matrix.
 
 This page is the field-by-field write contract for the implementation at the audited revision, with the post-audit exceptions noted below. It is a single matrix split into category tables so that a missing combination remains visible rather than hidden in prose: **100 semantic keys**, grouped by category and repeated on every row, across every recognized format family and both ID3v2 tag versions. Each category has its own table; rows name every unsupported family explicitly. The Swift registry and mapping catalog remain authoritative; this page is a reviewed view of what the executable paths actually accept and reject.
 
-### Post-audit unreleased changes
+### Post-audit 0.8.4 changes
 
-The current branch adds `MP4MetadataEditorField` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap MP4 atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous handling, projected-key freeform reconciliation, and non-canonical native-alias rejection on raw and structured MP4 writes. These changes were not re-audited across the 604-row matrix; see [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation), and the [changelog](../../CHANGELOG.md#unreleased).
+Version `0.8.4` adds `MP4MetadataEditorField` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap MP4 atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous handling, projected-key freeform reconciliation, and non-canonical native-alias rejection on raw and structured MP4 writes. These changes were not re-audited across the 604-row matrix; see [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation), and the [changelog](../../CHANGELOG.md#0-8-4-2026-11-30).
 
 ## How this audit was built
 
@@ -1027,7 +1027,7 @@ Observed: accepted and read back verbatim. Basis `B7`; if a date syntax is inten
 
 ## Coverage and remaining unverified areas
 
-The matrix has **604 rows** for **100 keys**: 83 ID3v2.3, 83 ID3v2.4, 99 MP4, 83 Vorbis, 83 APE, 57 ASF, 10 read-only RIFF, 4 tracker rows (3 supported plus the conditional custom row), 2 Matroska target-only rows, and 100 explicit unsupported rows. Every key appears at least once; every catalog target has a row; every family absent from a key's supported rows is named in its unsupported row. The unreleased MP4 editor and byte-preservation behavior is outside this audited matrix; it is covered by the focused suite named in [Testing](../operations/TESTING.md) and was not re-audited row by row.
+The matrix has **604 rows** for **100 keys**: 83 ID3v2.3, 83 ID3v2.4, 99 MP4, 83 Vorbis, 83 APE, 57 ASF, 10 read-only RIFF, 4 tracker rows (3 supported plus the conditional custom row), 2 Matroska target-only rows, and 100 explicit unsupported rows. Every key appears at least once; every catalog target has a row; every family absent from a key's supported rows is named in its unsupported row. The `0.8.4` MP4 editor and byte-preservation behavior is outside this audited matrix; it is covered by the focused suite named in [Testing](../operations/TESTING.md) and was not re-audited row by row.
 
 Read-only combinations are explicit: the four ID3v2.3 date keys, `.rate` on MP4, the ten RIFF INFO keys, `trackerName` on S3M/IT, and every field on MOD/Shorten. Conditional combinations are explicit: ASF text-array `.values` for twelve fields and tracker custom fields.
 

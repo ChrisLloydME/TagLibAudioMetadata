@@ -4,11 +4,11 @@
 
 The package exposes normalized common tags, container-aware ID3v2, MP4, ASF, Xiph, APE, FLAC, and RIFF metadata, artwork, MusicBrainz and AcoustID identifiers, ReplayGain, exact multi-value `PropertyMap` data, structured frames/atoms/attributes, automatic track/disc number resolution, and an explicit number-normalization API. It is a semantic metadata editor, not a lossless native-tag archive: metadata the package does not expose may still survive because TagLib saves the native tag, but byte-for-byte reconstruction is not promised. MP4 `ilst` atoms are the bounded exception: captured untouched atoms are replayed byte-for-byte, and a save that cannot preserve them fails closed.
 
-> **Release status.** Version `0.8.3` (2026-11-25) is the current release. It is a patch release: no public signature was removed, mapping contract `AM-TLAM-MAPPING-2.2` and the TagLib 2.3.1-r2 binary are unchanged. It corrects Store ID validation and preservation, so review the native MP4 Store ID limits; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) before upgrading from `0.8.2`.
+> **Release status.** Version `0.8.4` (2026-11-30) is the current release. It is a feature update: it adds the native MP4 editor API and byte-preserving `ilst` writes without removing any public signature, and mapping contract `AM-TLAM-MAPPING-2.2` and the TagLib 2.3.1-r2 binary are unchanged. MP4 saves preserve untouched atoms or reject before commit; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) before upgrading from `0.8.3`.
 
-> **Documentation scope.** Current pages describe the `0.8.3` release source `5b0bf5f` plus the unreleased branch work called out below; the release commit itself changes documentation only. The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrects Store ID validation and preservation. Mapping contract 2.2 and its native target layouts are unchanged.
+> **Documentation scope.** Current pages describe the `0.8.4` release source `5ec8ab9`; the release commit itself changes documentation only. The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrected Store ID validation and preservation; `0.8.4` adds the native MP4 editor and byte-preserving `ilst` replay. Mapping contract 2.2 and its native target layouts are unchanged.
 
-The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`; `0.8.2` and `0.8.3` add the MP4 diagnostic and Store ID fixes and have no separate recorded acceptance. The current branch also carries unreleased MP4 editor and preservation work with no recorded acceptance campaign. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the `0.8.1` repair details are in the [numbering-contract record](docs/records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
+The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`; `0.8.2`, `0.8.3` and `0.8.4` add the MP4 diagnostic, Store ID and MP4 editor fixes and have no separate recorded acceptance. The `0.8.4` source carries focused `MP4MetadataEditorTests` and gate declarations but no full `validate-contracts.sh` campaign. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the `0.8.1` repair details are in the [numbering-contract record](docs/records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
 
 ## At a glance
 
@@ -21,9 +21,14 @@ The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`;
 | Writes | Typed patches, Basic replacement/update, raw deltas, whole-map replacement/merge, the native MP4 editor, structured writes, automatic number resolution, explicit number normalization, and verified erase |
 | Commit model | Sibling staging copy, atomic rename, file and parent-directory sync; process-local coordination only |
 
-## Unreleased after 0.8.3
+## What changed in 0.8.4
 
-The current branch adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap native MP4 atoms. It also preserves untouched MP4 `ilst` atoms byte-for-byte in original order across MP4 saves, rejects preservation/ambiguity failures atomically, and reconciles freeforms by TagLib's projected `PropertyMap` key. No version is assigned and no acceptance campaign is recorded for this branch head. See [Writing](docs/guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](docs/explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Migration](docs/operations/MIGRATION.md#unreleased-after-0-8-3), and the [remediation record](docs/records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
+Version `0.8.4` adds a public native MP4 editor and changes MP4 write preservation. It removes no public signature, mapping-contract ID, or TagLib binary.
+
+- **Native MP4 fields are editable.** `MetadataSnapshot.editableMP4Fields` exposes the 15 writable non-PropertyMap atoms, and `applyMP4MetadataEditorPatch` applies native atom edits and an exact `RawMetadataPatch` in one version-guarded, verified transaction. An empty editor patch still checks `expectedVersion`, optional audio identity and file readability. See [Writing](docs/guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together).
+- **Untouched MP4 atoms are preserved byte-for-byte.** Unchanged `ilst` atoms retain their exact bytes and original relative order, including duplicate keys, case-colliding freeforms, binary payloads, locales and UTF-16BE text. A save that cannot preserve an atom, or that explicitly targets an unparsed atom, rejects without modifying the file. See [Preservation](docs/explanation/PRESERVATION.md#mp4-ilst-byte-preservation).
+- **Freeforms reconcile by projected key.** Raw, structured and whole-map MP4 writes edit or remove separate visible freeform keys independently, update standalone aliases in place, and reject ambiguous shared projections and non-canonical alias synthesis rather than duplicating or cross-deleting atoms.
+- **Scope.** No new acceptance campaign was recorded for `0.8.4`; the source carries focused `MP4MetadataEditorTests` and declared gate floors but no full `validate-contracts.sh` run. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`. See [Status](docs/operations/STATUS.md), [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), and the [remediation record](docs/records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 
 ## What changed in 0.8.3
 
@@ -65,7 +70,7 @@ The TagLib binary is unchanged from `0.7.3` (2.3.1-r2). Recorded package-only ac
 
 ## Earlier releases
 
-Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
+Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
 
 ## Requirements
 
@@ -81,7 +86,7 @@ Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added auto
 dependencies: [
     .package(
         url: "https://github.com/ChrisLloydME/TagLibAudioMetadata.git",
-        from: "0.8.3"
+        from: "0.8.4"
     )
 ]
 ```

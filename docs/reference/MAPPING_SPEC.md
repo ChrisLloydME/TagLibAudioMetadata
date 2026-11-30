@@ -1,6 +1,6 @@
 # Native mapping contract
 
-Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation, without changing the contract ID or registered target layouts. An unreleased branch after `0.8.3` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation, also without changing the contract ID or registered target layouts. See [Migration](../operations/MIGRATION.md) for release-specific changes.
+Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation, without changing the contract ID or registered target layouts. See [Migration](../operations/MIGRATION.md) for release-specific changes.
 
 The package-side source of truth is code:
 
@@ -150,7 +150,7 @@ Implemented in the current source tree:
 - native number pairs, independent MP4 movement atoms, inventory states, and explicit normalization plans;
 - four-state advisory storage with raw unknown-code preservation;
 - the MP4-exclusive typed fields, with `.rate` read-only;
-- the unreleased MP4 metadata editor for the 15 writable non-PropertyMap atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous outcomes, and projected-key freeform reconciliation;
+- the `0.8.4` MP4 metadata editor for the 15 writable non-PropertyMap atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous outcomes, and projected-key freeform reconciliation;
 - gated Matroska target registrations with no advertised write support;
 - native-owner preservation across PropertyMap replay on MP4 and ID3-backed files, independent low-level YEAR/DATE reads, exact untouched MP4 custom-field spelling/arrays, and native ASF custom attributes (added in `0.7.3`).
 
@@ -196,6 +196,10 @@ Version `0.8.2` keeps contract 2.2 and every native target registration. It chan
 ### 0.8.3 release
 
 Version `0.8.3` keeps contract 2.2 and every native target registration. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 `plID` and `cnID` use 64-bit signed atoms, and MP4 `atID` and `geID` retain the unsigned 32-bit bound. The typed schema exposes the format-independent range and the patch writer applies the concrete MP4 limit. There is no new public API, mapping identity or binary dependency. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and the [changelog](../../CHANGELOG.md).
+
+### 0.8.4 release
+
+Version `0.8.4` keeps contract 2.2 and every native target registration. It adds the public `MP4MetadataEditorField` projection and `applyMP4MetadataEditorPatch` transaction for the 15 writable non-PropertyMap atoms, replays untouched `ilst` atoms byte-for-byte in original order or rejects before mutation, reconciles non-shadowed freeforms by TagLib's projected `PropertyMap` key, and rejects non-canonical native-alias synthesis on raw and structured MP4 writes. It removes no public signature and changes no mapping identity or binary dependency. No full acceptance campaign is recorded for this source; see [Migration](../operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation) and the [remediation record](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 
 ## Related references
 

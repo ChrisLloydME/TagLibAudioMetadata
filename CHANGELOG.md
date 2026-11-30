@@ -3,7 +3,9 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.4] - 2026-11-30
+
+Released from source `5ec8ab9`, which merges the MP4 editor and preservation work; see [Status](docs/operations/STATUS.md) for the latest recorded evidence and its limits. The release adds public editor API without removing any public signature, and keeps mapping contract 2.2 and the TagLib 2.3.1-r2 binary. MP4 saves now preserve untouched `ilst` atoms byte-for-byte or reject before commit; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4).
 
 ### Added
 
@@ -18,7 +20,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Testing
 
-- Add `MP4MetadataEditorTests` to the required-test and contract inventories, add 18 MP4 editor and preservation calibration mutants, and raise the declared gate floors to 327 Swift Testing declarations in 56 suites, 82 catalog scenarios and 98 Python policy regressions. No full acceptance run is recorded for this branch head.
+- Add `MP4MetadataEditorTests` to the required-test and contract inventories, add 18 MP4 editor and preservation calibration mutants, and raise the declared gate floors to 327 Swift Testing declarations in 56 suites, 82 catalog scenarios and 98 Python policy regressions. No full acceptance run is recorded for this release source.
+
+### Documentation
+
+- Finalize the changelog, README, hub, migration, installation, status, testing and reference pages for the `0.8.4` release boundary, including the native MP4 editor and the release source's evidence scope.
 
 ## [0.8.3] - 2026-11-25
 

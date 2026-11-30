@@ -133,9 +133,13 @@ The focused suite uses the independent `ContractMP4Oracle` and literal payload c
 - The new public API and preservation semantics are unreleased. No version, tag or binary identity is assigned; the migration note is explicitly unreleased.
 - The `0.8.3` release and the `0.8.2` diagnostic fix still have no separate acceptance campaign; earlier evidence does not cover this branch.
 
+## Addendum — 0.8.4 release inclusion
+
+This record was written while the editor and preservation work was unreleased on its branch. The maintainer subsequently prepared `0.8.4` from source `5ec8ab9`, which merges that work: the release commit assigns the version in the changelog, moves the unreleased entries under `0.8.4`, and updates the release boundary across the README, hub, guides, reference and operations pages. The focused evidence, declared gate floors and limitations above are unchanged, and no full acceptance campaign is claimed. Tag creation and publication remain maintainer-owned and are not part of this record; the current release boundary belongs to [Status](../../operations/STATUS.md).
+
 ## References
 
 - Commits: `4a7a3f1` `fix: expose native mp4 fields to metadata editors`; `a9c468f` `fix: preserve MP4 atoms and enforce single owners`; `e4c18c2` `fix: unify MP4 PropertyMap delta and replace rules`; `6708bce` `fix: preserve case-colliding and binary MP4 freeforms`; `afdedac` `fix: reconcile MP4 freeforms by projected property key`; `1a35134` `fix: bound MP4 atom diagnostic reads`.
 - Tests: `Tests/TagLibAudioMetadataTests/Integration/MP4MetadataEditorTests.swift`; `scripts/tests/test_test_gate.py`; `scripts/package_test_system.py`.
-- Current documentation: [Writing guide](../../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](../../explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Mapping contract](../../reference/MAPPING_SPEC.md), [Formats](../../reference/FORMATS.md#mp4), [Testing](../../operations/TESTING.md), [Status](../../operations/STATUS.md), [Migration](../../operations/MIGRATION.md#unreleased-after-0-8-3).
+- Current documentation: [Writing guide](../../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](../../explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Mapping contract](../../reference/MAPPING_SPEC.md), [Formats](../../reference/FORMATS.md#mp4), [Testing](../../operations/TESTING.md), [Status](../../operations/STATUS.md), [Migration](../../operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4).
 - Related records: [REM-2026-11-17-numbering-contract-repairs](REM-2026-11-17-numbering-contract-repairs.md), [DOC-2026-11-17-post-release-alignment](../documentation/DOC-2026-11-17-post-release-alignment.md).

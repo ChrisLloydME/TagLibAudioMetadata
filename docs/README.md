@@ -1,6 +1,6 @@
 # Documentation hub
 
-This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the `0.8.3` release source, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The current release, `0.8.3` (2026-11-25), corrects Store ID validation and preservation while retaining public signatures, mapping contract 2.2 and the TagLib binary. The `0.8.3` release source is `5b0bf5f`; the release commit changes documentation only. The previous release, `0.8.2` (tag `6b03cb9`), fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`) changed numbering behavior; `0.8.0` (tag `9e986eb`) remains the explicitly breaking release. Historical evidence lives under [records](records/README.md).
+This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the `0.8.4` release source, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The current release, `0.8.4` (2026-11-30), adds the public native MP4 editor and byte-preserving `ilst` writes while retaining mapping contract 2.2 and the TagLib binary. The `0.8.4` release source is `5ec8ab9`; the release commit changes documentation only. The previous release, `0.8.3` (tag `ebd21c7`), corrected Store ID validation and preservation; `0.8.2` (tag `6b03cb9`) fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`) changed numbering behavior; `0.8.0` (tag `9e986eb`) remains the explicitly breaking release. Historical evidence lives under [records](records/README.md).
 
 The source code, `Package.swift`, and the test target are the final authority for behavior and dependency identity. Generated reference pages are views of that source. If a current document and the code disagree, the code wins and the document must be fixed. If a historical record and current behavior disagree, the record is still correct for its revision.
 
@@ -8,15 +8,15 @@ The source code, `Package.swift`, and the test target are the final authority fo
 
 | Item | State |
 | --- | --- |
-| Current release | `0.8.3`, declared 2026-11-25 |
-| Release source | `5b0bf5f`; release preparation changes documentation only |
-| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`: numbering-contract repairs, consumers, focused sanitizers, five minimum-platform builds); no new campaign was recorded for `0.8.2` or `0.8.3` |
-| Previous release | `0.8.2`, tag `6b03cb9`, declared 2026-11-23; release source `ac175ad` |
+| Current release | `0.8.4`, declared 2026-11-30 |
+| Release source | `5ec8ab9`; release preparation changes documentation only |
+| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`: numbering-contract repairs, consumers, focused sanitizers, five minimum-platform builds); no new campaign was recorded for `0.8.2`, `0.8.3` or `0.8.4` |
+| Previous release | `0.8.3`, tag `ebd21c7`, declared 2026-11-25; release source `5b0bf5f` |
 | Published binary identity | TagLib 2.3.1-r2; unchanged from `0.7.3` |
-| Documentation scope | Current `0.8.3` release source and [release-specific changes](operations/MIGRATION.md) |
-| Install target | `0.8.3` for production |
+| Documentation scope | Current `0.8.4` release source and [release-specific changes](operations/MIGRATION.md) |
+| Install target | `0.8.4` for production |
 
-Version `0.8.3` is a patch release. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 Album and Catalog IDs use 64-bit signed atoms, and MP4 Artist and Genre IDs keep the unsigned 32-bit bound, while keeping every public signature, mapping contract `AM-TLAM-MAPPING-2.2` and every registered native target. See [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [Status](operations/STATUS.md) and the [changelog](../CHANGELOG.md). Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
+Version `0.8.4` is a feature update. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap native MP4 atoms, and changes MP4 preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. It removes no public signature, and mapping contract `AM-TLAM-MAPPING-2.2`, every registered native target and the TagLib 2.3.1-r2 binary are unchanged. See [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Preservation](explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Status](operations/STATUS.md) and the [changelog](../CHANGELOG.md). Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
 
 ## Reading paths
 
@@ -29,47 +29,58 @@ Version `0.8.3` is a patch release. It corrects Store ID validation and preserva
 5. [Capabilities](guide/CAPABILITIES.md) — declared format and field support.
 6. [Formats](reference/FORMATS.md) — generated matrix and container limits.
 
+### I am updating from 0.8.3
+
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes and migration actions.
+2. [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) — the native-plus-raw MP4 editor transaction.
+3. [Preservation](explanation/PRESERVATION.md#mp4-ilst-byte-preservation) — byte-preserving `ilst` replay and fail-closed rejection.
+4. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+
 ### I am updating from 0.8.2
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
-2. [Native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) — text-backed and MP4 atom limits.
-3. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
+3. [Native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) — text-backed and MP4 atom limits.
+4. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am updating from 0.8.1
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change and snapshot actions.
-3. [Reading raw metadata](guide/READING.md#read-raw-metadata) — the MP4 ItemMap display format.
-4. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change and snapshot actions.
+4. [Reading raw metadata](guide/READING.md#read-raw-metadata) — the MP4 ItemMap display format.
+5. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am updating from 0.8.0
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1) — the 0.8.1 numbering behavior changes and their migration actions.
-3. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change.
-4. [Status](operations/STATUS.md) — the latest recorded package-only Debug acceptance at `558df00` and its limits.
-5. [Write semantics](explanation/PRESERVATION.md#number-pairs-and-native-bounds) — automatic resolution, explicit-zero intent and provenance retirement.
-6. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — the expanded contract lane and current evidence.
-7. [Engineering record](records/remediation/REM-2026-11-17-numbering-contract-repairs.md) — the repair campaign and finding dispositions.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1) — the 0.8.1 numbering behavior changes and their migration actions.
+4. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change.
+5. [Status](operations/STATUS.md) — the latest recorded package-only Debug acceptance at `558df00` and its limits.
+6. [Write semantics](explanation/PRESERVATION.md#number-pairs-and-native-bounds) — automatic resolution, explicit-zero intent and provenance retirement.
+7. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — the expanded contract lane and current evidence.
+8. [Engineering record](records/remediation/REM-2026-11-17-numbering-contract-repairs.md) — the repair campaign and finding dispositions.
 
 ### I am updating from 0.7.3
 
 1. [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) — the 0.7.3-to-0.8.0 removals, behavior changes and migration actions.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1), [0.8.2](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) and [0.8.3](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the later numbering, diagnostic and Store ID changes.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1), [0.8.2](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [0.8.3](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and [0.8.4](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the later numbering, diagnostic, Store ID, editor and preservation changes.
 3. [Status](operations/STATUS.md) — release boundary, recorded gates, and the limits of that evidence.
-4. [Write semantics](explanation/PRESERVATION.md) — native-owner and PropertyMap replay rules.
+4. [Write semantics](explanation/PRESERVATION.md) — native-owner, PropertyMap replay and MP4 `ilst` preservation rules.
 5. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — contract-gate requirements and current evidence.
-6. [Engineering records](records/README.md) — the 2026-11-15 write-contract and contract-system campaigns, the 2026-11-16 automatic-numbering amendment, and the 2026-11-17 numbering-contract repair.
+6. [Engineering records](records/README.md) — the 2026-11-15 write-contract and contract-system campaigns, the 2026-11-16 automatic-numbering amendment, and the 2026-11-17 and 2026-11-29 repairs.
 
 ### I am implementing an editor
 
 1. [Manager API](reference/API.md) — generated signatures for `TagLibMetadataManager`.
 2. [Model reference](reference/MODELS.md) — every public value, schema, numbering, and error type.
 3. [Field reference](reference/FIELDS.md) — keys, native targets, typed-patch policy.
-4. [Field-level write validation](reference/WRITE_VALIDATION.md) — per-key, per-format accepted input and rejection rules.
-5. [Write semantics](explanation/PRESERVATION.md) — omission, preservation, verification, erase.
-6. [Transactions](explanation/TRANSACTIONS.md) — staging, durability, concurrency.
-7. [Audio-content continuity](explanation/AUDIO_CONTENT_CONTINUITY.md) — guarded rebases, if needed.
+4. [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) — the native-plus-raw MP4 editor transaction.
+5. [Field-level write validation](reference/WRITE_VALIDATION.md) — per-key, per-format accepted input and rejection rules.
+6. [Write semantics](explanation/PRESERVATION.md) — omission, preservation, verification, erase.
+7. [Transactions](explanation/TRANSACTIONS.md) — staging, durability, concurrency.
+8. [Audio-content continuity](explanation/AUDIO_CONTENT_CONTINUITY.md) — guarded rebases, if needed.
 
 For the normative mapping policy, read the [mapping contract](reference/MAPPING_SPEC.md). The [native mapping matrix](reference/MAPPING_MATRIX.md) is generated from `MetadataMappingCatalog.swift`, the executable source of truth for semantic-to-native targets.
 
@@ -86,11 +97,11 @@ For the normative mapping policy, read the [mapping contract](reference/MAPPING_
 
 ## Release contents
 
-Version `0.8.3` remains the current release; the first row describes unreleased work on the current branch and is not part of that tag. Each links to its own evidence, and the migration guides own the consumer-visible deltas.
+Version `0.8.4` is the current release. Each row links to its own evidence, and the migration guides own the consumer-visible deltas.
 
 | Change | What it covers | Evidence |
 | --- | --- | --- |
-| **Unreleased** MP4 metadata editor | Native projection and one version-guarded transaction for the 15 writable non-PropertyMap MP4 atoms plus raw deltas; untouched `ilst` bytes, locales, duplicates and order are preserved or the save rejects; projected-key freeform reconciliation and non-canonical alias rejection | [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [changelog](../CHANGELOG.md#unreleased), [remediation record](records/remediation/REM-2026-11-29-mp4-editor-preservation.md) |
+| **`0.8.4`** MP4 metadata editor and preservation | Native projection and one version-guarded transaction for the 15 writable non-PropertyMap MP4 atoms plus raw deltas; untouched `ilst` bytes, locales, duplicates and order are preserved or the save rejects; projected-key freeform reconciliation and non-canonical alias rejection | [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [changelog](../CHANGELOG.md#0-8-4-2026-11-30), [remediation record](records/remediation/REM-2026-11-29-mp4-editor-preservation.md) |
 | **`0.8.3`** Store ID validation | Destination-native Store ID widths: full text-backed IDs, 64-bit MP4 Album/Catalog atoms, and the 32-bit MP4 Artist/Genre bound; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [changelog](../CHANGELOG.md), [native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) |
 | **`0.8.2`** MP4 diagnostic formatting | Native-type dispatch for MP4 ItemMap diagnostic values, with cover image count and per-image byte sizes; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [changelog](../CHANGELOG.md), [raw metadata output](guide/READING.md#read-raw-metadata) |
 | Breaking API cleanup and selective I/O | Removed compatibility-only API, explicit storage/read/model boundaries, projection skipping and measured I/O profiles | [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0), [architecture record](records/remediation/REM-2026-11-14-package-architecture.md) |

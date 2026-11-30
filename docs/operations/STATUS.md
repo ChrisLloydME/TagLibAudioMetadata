@@ -6,20 +6,20 @@ This page is a snapshot of the latest known validation state for the current sou
 
 | Item | State |
 | --- | --- |
-| Current release | `0.8.3`, declared 2026-11-25 |
-| Release source | `5b0bf5f`; release preparation changes documentation only |
-| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`; no new campaign was recorded for `0.8.2` or `0.8.3`) |
-| Previous release | `0.8.2`, tag `6b03cb9`, declared 2026-11-23; release source `ac175ad` |
+| Current release | `0.8.4`, declared 2026-11-30 |
+| Release source | `5ec8ab9`; release preparation changes documentation only |
+| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`; no new campaign was recorded for `0.8.2`, `0.8.3` or `0.8.4`) |
+| Previous release | `0.8.3`, tag `ebd21c7`, declared 2026-11-25; release source `5b0bf5f` |
 | Later tag | None |
 | Published binary identity | TagLib 2.3.1-r2; unchanged from `0.7.3` |
 | Documentation scope | This page records release evidence. See [Migration](MIGRATION.md) and the [changelog](../../CHANGELOG.md) for release and development changes. |
-| Current state | `0.8.3` adds the Store ID validation fix over `0.8.2`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2` and `0.8.3` sources have no separate recorded gate. Later unreleased MP4 editor and preservation work on the current branch also has no recorded gate. |
+| Current state | `0.8.4` adds the native MP4 editor and byte-preserving `ilst` writes over `0.8.3`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2`, `0.8.3` and `0.8.4` sources have no separate recorded gate. |
 
-The `0.8.3` source is `5b0bf5f`, the merge of the Store ID validation fix. It preserves large Album, Artist, Catalog and Genre Store IDs in text-backed tags, uses 64-bit signed MP4 Album and Catalog atom widths and keeps MP4 Artist and Genre IDs in the unsigned 32-bit range; the fix adds focused readback and rejection tests. No new acceptance campaign was recorded for this source, and the release commit changes documentation only relative to it. The latest recorded package-only Debug acceptance remains the `0.8.1` source at `558df00`, described below; it does not cover the `0.8.2` diagnostic or `0.8.3` Store ID validation changes. Tag creation and publication are maintainer-owned.
+The `0.8.4` source is `5ec8ab9`, the merge of the MP4 editor and preservation work. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch`, replays untouched MP4 `ilst` atoms byte-for-byte or rejects before mutation, reconciles freeforms by projected key, and fixes an out-of-bounds read in the unpreservable-atom diagnostic. No new acceptance campaign was recorded for this source, and the release commit changes documentation only relative to it. The latest recorded package-only Debug acceptance remains the `0.8.1` source at `558df00`, described below; it does not cover the `0.8.2` diagnostic, `0.8.3` Store ID or `0.8.4` MP4 editor and preservation changes. Tag creation and publication are maintainer-owned.
 
-Version `0.8.3` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, and the `0.8.3` Store ID validation fix. The TagLib binary and mapping contract ID are unchanged from `0.7.3`. Release notes are in the [changelog](../../CHANGELOG.md).
+Version `0.8.4` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and preservation work. The TagLib binary and mapping contract ID are unchanged from `0.7.3`. Release notes are in the [changelog](../../CHANGELOG.md).
 
-`0.8.3` is a patch release: no public signature was removed; Store ID validation and preservation changed. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-2-to-0-8-3). Version `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic.
+`0.8.4` is a feature update: it adds public editor API and changes MP4 preservation, and removes no public signature. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4). Version `0.8.3` corrected Store ID validation and preservation, `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic.
 
 ## Recorded 0.8.1 acceptance (2026-11-17)
 
@@ -37,6 +37,13 @@ The `0.8.1` release source is accepted for the package-only **Debug** contract c
 | Minimum platforms | 5/5 strict Debug builds: macOS 13 arm64/x86_64, iOS 16 device arm64, iOS 16 simulator arm64/x86_64 | `.build/platform-*.log` |
 
 The acceptance closes F-01, F-02, F-03, F-04 and F-07 from the [pre-release audit](../records/audits/AUD-2026-11-17-pre-release.md). F-05 (Basic unchanged-zero semantics), F-06 (exact alias ownership) and F-10 (low-level private-owner preservation) remain deliberate boundaries. The record/index/status and release-preparation edits that describe this result are documentation-only; the accepted source commit is the gate commit. See [REM-2026-11-17-numbering-contract-repairs](../records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
+
+## What changed in 0.8.4
+
+- **The native MP4 editor is public.** `MetadataSnapshot.editableMP4Fields` exposes the 15 writable non-PropertyMap atoms, and `applyMP4MetadataEditorPatch` applies field edits and an exact raw delta in one version-guarded, verified transaction. Empty patches still enforce the version, optional audio identity and readability guards.
+- **Untouched `ilst` atoms are replayed byte-for-byte.** Duplicate keys, case-colliding freeforms, binary payloads, locales, type flags and UTF-16BE text retain their exact bytes and original order, or the save rejects before mutation. Unparsed-atom targets, empty `stringList` shells and ambiguous shared projections also reject atomically.
+- **Freeforms reconcile by projected key.** Raw, structured and whole-map MP4 writes edit separate visible keys independently and reject non-canonical alias synthesis; the unpreservable-atom diagnostic uses the atom's explicit byte length.
+- **The release adds public API but no native contract change.** It keeps mapping contract 2.2, every registered target and the TagLib 2.3.1-r2 binary. No full acceptance campaign is recorded for this source; the focused `MP4MetadataEditorTests` and gate declarations are its committed evidence.
 
 ## What changed in 0.8.3
 
@@ -166,16 +173,17 @@ No full accepted gate has been rerun on the exact `0.7.2` release commit. An ear
 - Fixture coverage is finite. `fixtureCovered` does not certify every codec variant, unknown native structure, minimum-OS runtime, device, or external decoder.
 - Ogg Speex, IT and S3M remain explicit unverified catalog decisions with no typed runtime scenario. Matroska registrations remain target-only with no registered family, native codec, or fixture.
 - Calibration proves that the representative defect classes are detectable, not that every future defect will be caught. The pinned TagLib binary is not sanitizer-instrumented and its correctness is not established by package tests.
-- The `0.8.2` and `0.8.3` releases have no recorded acceptance campaigns of their own. The latest recorded package-only Debug acceptance is `0.8.1` at `558df00`, and it does not cover the MP4 diagnostic or Store ID validation changes. No Release lane, hosted CI, device run, minimum-OS runtime or application acceptance was executed for the `0.8.3` release source.
-- The unreleased MP4 editor and `ilst` byte-preservation work on the current branch adds focused `MP4MetadataEditorTests` and gate declarations, but no full `validate-contracts.sh` run is recorded for that branch head. Its evidence is the committed focused suite and source inspection, not package acceptance. See [REM-2026-11-29-mp4-editor-preservation](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
+- The `0.8.2`, `0.8.3` and `0.8.4` releases have no recorded acceptance campaigns of their own. The latest recorded package-only Debug acceptance is `0.8.1` at `558df00`, and it does not cover the MP4 diagnostic, Store ID or MP4 editor and preservation changes. No Release lane, hosted CI, device run, minimum-OS runtime or application acceptance was executed for the `0.8.4` release source.
+- The `0.8.4` MP4 editor and `ilst` byte-preservation work adds focused `MP4MetadataEditorTests` and gate declarations, but no full `validate-contracts.sh` run is recorded for that source. Its evidence is the committed focused suite and source inspection, not package acceptance. See [REM-2026-11-29-mp4-editor-preservation](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 - A successful package test run does not validate an embedding application's signing, rpath, entitlement, or interactive UI behavior.
 
 ## Historical evidence
 
 | Revision or release | Evidence | Current interpretation |
 | --- | --- | --- |
-| `0.8.3` | Current release, declared 2026-11-25; release source `5b0bf5f`; release preparation changes documentation only | Packages the Store ID validation and preservation fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
-| `0.8.2` | Previous release (tag `6b03cb9`), declared 2026-11-23; release source `ac175ad`; release preparation changes documentation only | Packages the MP4 diagnostic formatting fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
+| `0.8.4` | Current release, declared 2026-11-30; release source `5ec8ab9`; release preparation changes documentation only | Packages the MP4 editor, byte-preserving `ilst` replay and freeform reconciliation above; adds public API but no recorded acceptance campaign, mapping-contract or binary change |
+| `0.8.3` | Previous release (tag `ebd21c7`), declared 2026-11-25; release source `5b0bf5f`; release preparation changes documentation only | Packages the Store ID validation and preservation fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
+| `0.8.2` | Earlier release (tag `6b03cb9`), declared 2026-11-23; release source `ac175ad`; release preparation changes documentation only | Packages the MP4 diagnostic formatting fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
 | `0.8.1` | Earlier release (tag `b8ed547`), declared 2026-11-17; release source `558df00`; release preparation changes documentation only | Packages the numbering repairs, explicit-zero intent and opaque-recovery rejection above; no public signature, mapping-contract or binary change |
 | `0.8.0` | Earlier release (tag `9e986eb`), declared 2026-11-15; accepted source `959d688`; release preparation changes documentation only | Packages the breaking API cleanup, public write-contract repairs and contract test system above; does not include the `0.8.1` numbering repairs |
 | `05416aa` | Merge of the contract-system upgrade; documentation and evidence only after `959d688` | Included in `0.8.0`; production code unchanged |

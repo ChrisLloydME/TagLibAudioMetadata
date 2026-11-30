@@ -1,8 +1,8 @@
 # Compatibility and migration
 
-## Unreleased after 0.8.3
+## Migrating from 0.8.3 to 0.8.4
 
-The current branch adds a consumer-visible MP4 editor API and changes MP4 write preservation. No version is assigned and no full acceptance campaign is recorded for this branch head.
+Version `0.8.4` (2026-11-30) is a feature update over `0.8.3`. It adds public API without removing any, and changes no dependency, mapping-contract identity or TagLib binary. It adds the native MP4 editor and changes MP4 write preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. No full acceptance campaign is recorded for this source; see [Status](STATUS.md), [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) and [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation).
 
 ### MP4 editor and preservation
 
@@ -13,7 +13,7 @@ The current branch adds a consumer-visible MP4 editor API and changes MP4 write 
 1. Use `snapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 native MP4 atoms instead of constructing native atom rows or routing them through raw `----:` keys.
 2. Address freeform text by its exact raw key; expect an atomic rejection when a key projects ambiguously across multiple physical freeforms.
 3. Handle validation or unsupported-write errors on MP4 saves that cannot preserve an atom. The original file is unchanged.
-4. Pin production dependencies to a tagged release; this branch state is unreleased.
+4. Pin production dependencies to a tagged release; use `0.8.4` or later rather than an untagged branch state.
 
 ## Migrating from 0.8.2 to 0.8.3
 
@@ -95,7 +95,7 @@ Version `0.8.0` intentionally removes compatibility-only API. It is not a patch-
 Existing native-file aliases and the legacy numbering inventory/explicit recovery plan remain supported. They preserve user data and do not reintroduce removed API meanings. Raw engine `DATE` can still denote YEAR on MP4/ID3; typed native ownership must be obtained from the catalog, not inferred from that engine key. Bridge `metadataFieldMappings()` now lists YEAR as the canonical PropertyMap spelling and DATE as its engine alias; consumers inspecting ordered descriptors must use that order. This is not a native-file rewrite. Old runtime bridge-selector probing and contradictory ignored native-target hints have been removed.
 
 
-This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.3` (2026-11-25) is the current release; `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
+This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.4` (2026-11-30) is the current release; `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
 ### Diagnostic repair follow-up
 
@@ -331,7 +331,7 @@ The dependency artifact changed from TagLib 2.1.1 to 2.3.1 during the migration.
 ## Migration checklist
 
 - [ ] Resolve the package at a tag or an explicit revision; do not rely on an unnamed branch state.
-- [ ] Pin production dependencies to `0.8.3` or an earlier tagged release; do not rely on an untagged `main` state.
+- [ ] Pin production dependencies to `0.8.4` or an earlier tagged release; do not rely on an untagged `main` state.
 - [ ] Add the low-level product only if you directly use bridge declarations.
 - [ ] Replace deprecated reads/writes with the named alternatives.
 - [ ] Remove `failurePolicy:` arguments and handle thrown verification failures.
