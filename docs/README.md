@@ -86,10 +86,11 @@ For the normative mapping policy, read the [mapping contract](reference/MAPPING_
 
 ## Release contents
 
-Version `0.8.3` adds the Store ID validation fix on top of the changes in `0.8.2`, `0.8.1` and `0.8.0`. Each links to its own evidence, and the migration guides own the consumer-visible deltas.
+Version `0.8.3` remains the current release; the first row describes unreleased work on the current branch and is not part of that tag. Each links to its own evidence, and the migration guides own the consumer-visible deltas.
 
 | Change | What it covers | Evidence |
 | --- | --- | --- |
+| **Unreleased** MP4 metadata editor | Native projection and one version-guarded transaction for the 15 writable non-PropertyMap MP4 atoms plus raw deltas; untouched `ilst` bytes, locales, duplicates and order are preserved or the save rejects; projected-key freeform reconciliation and non-canonical alias rejection | [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [changelog](../CHANGELOG.md#unreleased), [remediation record](records/remediation/REM-2026-11-29-mp4-editor-preservation.md) |
 | **`0.8.3`** Store ID validation | Destination-native Store ID widths: full text-backed IDs, 64-bit MP4 Album/Catalog atoms, and the 32-bit MP4 Artist/Genre bound; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [changelog](../CHANGELOG.md), [native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) |
 | **`0.8.2`** MP4 diagnostic formatting | Native-type dispatch for MP4 ItemMap diagnostic values, with cover image count and per-image byte sizes; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [changelog](../CHANGELOG.md), [raw metadata output](guide/READING.md#read-raw-metadata) |
 | Breaking API cleanup and selective I/O | Removed compatibility-only API, explicit storage/read/model boundaries, projection skipping and measured I/O profiles | [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0), [architecture record](records/remediation/REM-2026-11-14-package-architecture.md) |

@@ -1,6 +1,6 @@
 # Native mapping contract
 
-Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation, without changing the contract ID or registered target layouts. See [Migration](../operations/MIGRATION.md) for release-specific changes.
+Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation, without changing the contract ID or registered target layouts. An unreleased branch after `0.8.3` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation, also without changing the contract ID or registered target layouts. See [Migration](../operations/MIGRATION.md) for release-specific changes.
 
 The package-side source of truth is code:
 
@@ -124,7 +124,7 @@ Raw APIs use prefixless TagLib `PropertyMap` keys. Native MP4 `----:` atom keys 
 
 Custom fields are arbitrary keys, but schema-known names are rejected from `MetadataPatch.customFields` so one semantic field cannot be written through two representations. The current bridge still permits reserved hidden formatting names through low-level custom-field writes; clients must not use them.
 
-On MP4, a custom field that already exists as a freeform atom and whose scalar projection is unchanged retains its original name spelling and native value array. Changed MP4 freeform names reconcile their case aliases. On ASF, a semantic custom field is a native Unicode attribute rather than a PropertyMap-only key; only the edited field's case aliases are reconciled. These rules preserve state that a scalar read/modify/write cannot represent.
+On MP4, a custom field that already exists as a freeform atom and whose scalar projection is unchanged retains its original name spelling, locale and native value array. Untouched `ilst` atoms are replayed byte-for-byte in original order, or the save rejects before mutation. Changed freeforms are reconciled by TagLib's projected `PropertyMap` key: distinct visible keys remain separate even when they share a projected alias, and an edit or removal that cannot identify one physical freeform rejects. On ASF, a semantic custom field is a native Unicode attribute rather than a PropertyMap-only key; only the edited field's case aliases are reconciled. These rules preserve state that a scalar read/modify/write cannot represent.
 
 Semantic `.comment` and `.lyrics` use their native container owner: qualified ID3 collections on ID3-backed formats and the ordinary MP4 `©cmt`/`©lyr` atoms on MP4. The structured `comments`/`lyrics` collections are a separate API surface and are not a substitute for those typed fields.
 
@@ -150,6 +150,7 @@ Implemented in the current source tree:
 - native number pairs, independent MP4 movement atoms, inventory states, and explicit normalization plans;
 - four-state advisory storage with raw unknown-code preservation;
 - the MP4-exclusive typed fields, with `.rate` read-only;
+- the unreleased MP4 metadata editor for the 15 writable non-PropertyMap atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous outcomes, and projected-key freeform reconciliation;
 - gated Matroska target registrations with no advertised write support;
 - native-owner preservation across PropertyMap replay on MP4 and ID3-backed files, independent low-level YEAR/DATE reads, exact untouched MP4 custom-field spelling/arrays, and native ASF custom attributes (added in `0.7.3`).
 
@@ -161,6 +162,7 @@ Known boundaries:
 - `replaceBasicMetadata` differences use the same planner/capability rules as typed fields, including MP4-exclusive fields; `.rate` remains read-only.
 - Extension-level capability cannot identify a concrete tag version; inspect `StructuredMetadata.id3v2MajorVersion` before offering ID3 date edits.
 - ASF has no verified total-only number representation.
+- MP4 atoms that the bridge cannot capture or replay fail closed; explicit edits/deletions of unparsed atoms and ambiguous multi-freeform projections reject. The byte-preservation evidence covers committed and constructed layouts, not arbitrary external MP4 variants.
 - Cross-tool fixtures for YEAR/DATE/RELEASEDATE independence are limited to the formats covered by [mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md).
 
 The generated matrix lists every profile and exact target. Any normative change must update the Swift catalog, the bridge codec where applicable, the field reference, the matrix, and the relevant tests together.

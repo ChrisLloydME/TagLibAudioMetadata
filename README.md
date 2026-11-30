@@ -2,13 +2,13 @@
 
 `TagLibAudioMetadata` is a Swift package for reading, editing, verifying, and erasing audio metadata on macOS and iOS. A Swift facade is backed by an Objective-C++ bridge to a checksum-pinned, namespaced TagLib 2.3.1 XCFramework.
 
-The package exposes normalized common tags, container-aware ID3v2, MP4, ASF, Xiph, APE, FLAC, and RIFF metadata, artwork, MusicBrainz and AcoustID identifiers, ReplayGain, exact multi-value `PropertyMap` data, structured frames/atoms/attributes, automatic track/disc number resolution, and an explicit number-normalization API. It is a semantic metadata editor, not a lossless native-tag archive: metadata the package does not expose may still survive because TagLib saves the native tag, but byte-for-byte reconstruction is not promised.
+The package exposes normalized common tags, container-aware ID3v2, MP4, ASF, Xiph, APE, FLAC, and RIFF metadata, artwork, MusicBrainz and AcoustID identifiers, ReplayGain, exact multi-value `PropertyMap` data, structured frames/atoms/attributes, automatic track/disc number resolution, and an explicit number-normalization API. It is a semantic metadata editor, not a lossless native-tag archive: metadata the package does not expose may still survive because TagLib saves the native tag, but byte-for-byte reconstruction is not promised. MP4 `ilst` atoms are the bounded exception: captured untouched atoms are replayed byte-for-byte, and a save that cannot preserve them fails closed.
 
 > **Release status.** Version `0.8.3` (2026-11-25) is the current release. It is a patch release: no public signature was removed, mapping contract `AM-TLAM-MAPPING-2.2` and the TagLib 2.3.1-r2 binary are unchanged. It corrects Store ID validation and preservation, so review the native MP4 Store ID limits; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) before upgrading from `0.8.2`.
 
-> **Documentation scope.** Current pages describe the `0.8.3` release source `5b0bf5f`; the release commit itself changes documentation only. The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrects Store ID validation and preservation. Mapping contract 2.2 and its native target layouts are unchanged.
+> **Documentation scope.** Current pages describe the `0.8.3` release source `5b0bf5f` plus the unreleased branch work called out below; the release commit itself changes documentation only. The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrects Store ID validation and preservation. Mapping contract 2.2 and its native target layouts are unchanged.
 
-The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`; `0.8.2` and `0.8.3` add the MP4 diagnostic and Store ID fixes and have no separate recorded acceptance. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the `0.8.1` repair details are in the [numbering-contract record](docs/records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
+The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`; `0.8.2` and `0.8.3` add the MP4 diagnostic and Store ID fixes and have no separate recorded acceptance. The current branch also carries unreleased MP4 editor and preservation work with no recorded acceptance campaign. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the `0.8.1` repair details are in the [numbering-contract record](docs/records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
 
 ## At a glance
 
@@ -18,8 +18,12 @@ The latest recorded package-only Debug campaign is the `0.8.1` source `558df00`;
 | Products | `TagLibAudioMetadata` (Swift facade) and `TagLibAudioMetadataLowLevel` (`CTagLibBridge`) |
 | Format coverage | 22 families and 37 extensions; query `FormatCapability` rather than hard-coding the matrix |
 | Reads | Basic, raw `PropertyMap`, structured container models, numbering inventory, and an optional audio-content identity |
-| Writes | Typed patches, Basic replacement/update, raw deltas, whole-map replacement/merge, structured writes, automatic number resolution, explicit number normalization, and verified erase |
+| Writes | Typed patches, Basic replacement/update, raw deltas, whole-map replacement/merge, the native MP4 editor, structured writes, automatic number resolution, explicit number normalization, and verified erase |
 | Commit model | Sibling staging copy, atomic rename, file and parent-directory sync; process-local coordination only |
+
+## Unreleased after 0.8.3
+
+The current branch adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap native MP4 atoms. It also preserves untouched MP4 `ilst` atoms byte-for-byte in original order across MP4 saves, rejects preservation/ambiguity failures atomically, and reconciles freeforms by TagLib's projected `PropertyMap` key. No version is assigned and no acceptance campaign is recorded for this branch head. See [Writing](docs/guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](docs/explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Migration](docs/operations/MIGRATION.md#unreleased-after-0-8-3), and the [remediation record](docs/records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 
 ## What changed in 0.8.3
 
@@ -247,7 +251,7 @@ Start at the [documentation hub](docs/README.md), which maps tasks to the canoni
 | Historical audits and reviews | [docs/records/README.md](docs/records/README.md) |
 | Completed assignments and startup prompts | [docs/records/assignments/README.md](docs/records/assignments/README.md) |
 
-The documentation pipeline generates the API, model, field, format, and mapping references from source. Run `python3 scripts/check-docs.py` before committing. CI covers documentation checks, strict warnings-as-errors, the contract lane (inventory/catalog reconciliation, 23-defect calibration, and the complete Debug or Release framework gate), release builds, AddressSanitizer, ThreadSanitizer, minimum-platform compilation, consumers, and a dynamic-link audit. Configured jobs are not evidence that an unrun commit passed. The latest observed validation state, including the environment-dependent privilege-bit caveat, is in [Status](docs/operations/STATUS.md).
+The documentation pipeline generates the API, model, field, format, and mapping references from source. Run `python3 scripts/check-docs.py` before committing. CI covers documentation checks, strict warnings-as-errors, the contract lane (inventory/catalog reconciliation, 41-defect calibration, and the complete Debug or Release framework gate), release builds, AddressSanitizer, ThreadSanitizer, minimum-platform compilation, consumers, and a dynamic-link audit. Configured jobs are not evidence that an unrun commit passed. The latest observed validation state, including the environment-dependent privilege-bit caveat, is in [Status](docs/operations/STATUS.md).
 
 ## License
 

@@ -1321,20 +1321,51 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     }
 
     if (format == TLTagFileFormatMP4) {
-        TagLib::MP4::File file(filePath);
+        PreservingMP4ItemFactory mp4ItemFactory;
+        TagLib::MP4::File file(filePath, true, TagLib::AudioProperties::Fast, &mp4ItemFactory);
         if (!file.isValid() || !file.tag()) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:238 userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open MP4 file for structured metadata editing" }];
             return NO;
         }
+        std::vector<TagLib::String> targetedKeys;
         if (propertyValues) {
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
+            NSMutableDictionary<NSString *, NSArray<NSString *> *> *propValuesToSet = [NSMutableDictionary dictionary];
+            NSMutableArray<NSString *> *propKeysToRemove = [NSMutableArray array];
+            for (NSString *key in propertyValues) {
+                NSString *trimmedKey = TrimmedStringOrNil(key);
+                if (!trimmedKey || IsHiddenInternalMetadataFieldKey(trimmedKey)) continue;
+                if ([trimmedKey rangeOfString:@"\0"].location != NSNotFound) continue;
+                NSMutableArray<NSString *> *trimmedValues = [NSMutableArray array];
+                for (NSString *value in propertyValues[key] ?: @[]) {
+                    NSString *trimmedValue = TrimmedStringOrNil(value);
+                    if (trimmedValue && [trimmedValue rangeOfString:@"\0"].location == NSNotFound) {
+                        [trimmedValues addObject:trimmedValue];
+                    }
+                }
+                if (trimmedValues.count == 0) {
+                    [propKeysToRemove addObject:trimmedKey];
+                } else {
+                    propValuesToSet[trimmedKey] = trimmedValues;
+                }
+            }
+            if (!ApplyMP4PropertyMapDelta(file, propValuesToSet, propKeysToRemove, targetedKeys, error)) {
+                return NO;
+            }
+        }
+        for (NSDictionary<NSString *, NSObject *> *entry in mp4Atoms ?: @[]) {
+            NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
+            if (key.length) targetedKeys.push_back(NSStringToTagString(key));
         }
         ApplyStructuredMP4Atoms(file.tag(), mp4Atoms);
         if (!ReplaceStructuredComplexArtwork(file.tag(), artwork)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:243 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to apply structured MP4 artwork" }];
             return NO;
         }
-        if (artwork && artwork.count == 0) file.tag()->removeItem("covr");
+        if (artwork) {
+            targetedKeys.push_back("covr");
+            if (artwork.count == 0) file.tag()->removeItem("covr");
+        }
+        if (!mp4ItemFactory.prepareForSave(file.tag(), targetedKeys, error)) return NO;
         if (!file.save()) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:239 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured MP4 metadata" }];
             return NO;

@@ -10,6 +10,7 @@ This guide is task-oriented. Signatures are in the [manager API](../reference/AP
 | Read, modify a few Basic fields, write back | `updateBasicMetadata` | Captures a version, applies a closure, replaces the Basic projection. |
 | Replace the complete Basic projection | `replaceBasicMetadata` | Empty/default fields clear modeled values; unchanged scalar date projections preserve exact native arrays. Not a patch. |
 | Edit exact `PropertyMap` keys and arrays | `RawMetadataPatch` / `applyRawMetadataPatch` | Delta over the visible PropertyMap; explicit removals. |
+| Edit native MP4 Store IDs, advisory and raw properties together | `applyMP4MetadataEditorPatch` | Versioned transaction over the selected atom identities and exact raw keys. |
 | Replace or merge the complete visible map | `writeRawMetadataPropertyMap*WithVerification` | Whole-map ownership or explicit merge. |
 | Edit ID3 frames, MP4 atoms, ASF attributes, artwork, comments, lyrics | `writeStructuredMetadataWithVerification` | Container-aware collections. |
 | Write formatted track/disc text directly | `writeTrackNumberText` | The supplied text is the authoritative input. |
@@ -240,6 +241,23 @@ let result = try TagLibMetadataManager.applyRawMetadataPatch(
 
 Keys are normalized to uppercase. Omitted keys are unchanged. Array boundaries, duplicate values, empty strings, and whitespace are significant; an empty array is invalid and must be expressed with `removingKeys`. Conflicting keys after normalization are rejected. Native MP4 `----:` atom keys and hidden package formatting keys are rejected; use `StructuredMetadata.mp4Atoms` for native atoms. The complete visible `PropertyMap` is verified after the delta.
 
+## Edit native MP4 fields and raw properties together
+
+Use the field identities from `snapshot.editableMP4Fields` to set or remove any of the 15 writable non-PropertyMap native MP4 atoms (`plID`, `atID`, `cnID`, `geID`, `stik`, `purd`, `apID`, `cmID`, `sfID`, `hdvd`, `sdes`, `rtng`, `©dir`, `©pub`, `©con`). Pass the reviewed file version from the same snapshot; even an empty editor patch enforces `expectedVersion`, optional `expectedAudioContent`, and file readability. The current audio-identity reader does not support MP4 continuity, so reload and review the file again if its version changes.
+
+```swift
+let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+guard let version = snapshot.fileVersion else { throw TagLibManagerError.fileChanged }
+try TagLibMetadataManager.applyMP4MetadataEditorPatch(
+    [.itunesAlbumID: .integer(6_829_122_413), .explicitContent: .remove],
+    raw: RawMetadataPatch(valuesToSet: ["TITLE": ["New title"]]),
+    to: url,
+    expectedVersion: version
+)
+```
+
+Each field accepts its schema value kind or `.remove`: nonnegative integers for Store IDs and Media Type (Album and Catalog IDs up to `Int.max`, Artist/Genre/Composer/Storefront IDs up to `UInt32.max`, Media Type `0...255`), `.integer(0)`, `.integer(1)` or `.integer(2)` for advisory, `.boolean` for HD Video, `.text` for single-value text atoms (`purd`, `apID`, `sdes`, `©pub`), and `.text` or `.values` for multi-value text atoms (`©dir`, `©con`). A legacy advisory code can be left untouched, removed or explicitly replaced with one of the supported codes. Removing an atom leaves any same-name freeform in place. To edit or remove that text separately, address its raw key in the same call. Raw MP4 deltas, structured `properties` (`includeProperties: true`), and whole-map `.replace` writes preserve single-owner storage across all TagLib-mapped native 4-character atoms (including `©nam`/`TITLE`, `ownr`/`OWNER`, `©grp`/`GROUPING`, `©day`/`DATE`, `pgap`/`GAPLESSPLAYBACK`, and `shwm`/`SHOWWORKMOVEMENT`) and reconcile non-shadowed iTunes freeforms strictly by their TagLib-projected `PropertyMap` key: separate visible keys (such as `MusicBrainz Album Type`/`RELEASETYPE` alongside `MUSICBRAINZ ALBUM TYPE`, `MusicBrainz Artist Id`/`MUSICBRAINZ_ARTISTID` alongside `MUSICBRAINZ ARTIST ID`, or `BARCODE` alongside `UPC`) are edited or removed independently while untouched siblings retain their exact bytes and relative order, standalone alias freeforms (such as `RELEASETYPE` alone) update in place without synthesizing canonical duplicates, and ambiguous PropertyMap edits or removals targeting multiple physical freeforms that project to one visible key (whether case-distinct spellings or mapped/raw pairs such as `MusicBrainz Album Type` plus `RELEASETYPE`) fail closed without modifying the file. Structured MP4 writes also verify that untouched visible `PropertyMap` keys did not change or disappear before committing, and MP4 `.replace` verification compares exact visible keys without semantic alias folding. Non-canonical MP4 native-atom alias keys (`ITUNESGAPLESS`, `SHOWMOVEMENT`, `ITUNESOWNER`, `TVSHOWSORT`, `MOVEMENT`, `ENCODERSETTINGS`, `ALBUM ARTIST`, `CONTENTGROUP`, `YEAR`, `TRACK`/`TRACKTOTAL`/`TOTALTRACKS`, `DISC`/`DISCTOTAL`/`TOTALDISCS`) are rejected on raw and structured `properties` writes unless a freeform with that exact description already exists, preventing duplicate freeform synthesis. Untouched MP4 `ilst` atoms retain their exact on-disk bytes and original relative order (including per-`data` locale indicators, type flags, duplicate same-key occurrences, case-colliding iTunes freeforms, binary non-text freeforms such as type-0 `data` atoms, mixed parsed/unparsed duplicate sequences, and non-UTF-8/UTF-16BE `data` type 2 text atoms) across saves; if preservation or an explicit edit/deletion is impossible (such as an unparseable freeform, an empty post-edit `itemMap` with unparsed atoms, an ambiguous PropertyMap edit or removal over colliding freeforms, or any typed, structured, raw, Basic, or editor write/deletion targeting an unparsed atom), the entire transaction rejects without modifying the original file. This operation verifies all 15 native editor fields (including readback wire types), artwork, untouched non-PropertyMap atoms, single-owner native/freeform invariants, and the complete visible PropertyMap before committing.
+
 ## Replace or merge a whole visible map
 
 Use the whole-map writers only when the caller deliberately owns the complete visible map or an explicit merge:
@@ -432,6 +450,7 @@ The comparison scope differs by API:
 | --- | --- |
 | `applyMetadataPatch` | Requested typed/custom values, unedited visible `PropertyMap` fields, native date/owner absence, ASF native attributes, artwork, number/advisory expectations, and format-aware storage. |
 | `applyRawMetadataPatch` | The complete visible `PropertyMap` after the delta. |
+| `applyMP4MetadataEditorPatch` | All 15 native editor fields (exact readback types and values), artwork, untouched non-PropertyMap atoms, and the complete visible `PropertyMap` after both deltas. |
 | `replaceBasicMetadata` / `updateBasicMetadata` | Basic fields (including MP4-exclusive typed fields where supported), custom values, number/advisory expectations, artwork, and preserved raw values. `.rate` remains read-only. |
 | `writeStructuredMetadataWithVerification` | Requested structured collections and properties, including ordered frame values and artwork semantics. |
 | `writeTrackNumberText` | Track/disc numbers and text where the container preserves exact text. |

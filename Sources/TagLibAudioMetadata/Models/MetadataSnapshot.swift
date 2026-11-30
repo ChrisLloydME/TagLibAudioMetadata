@@ -47,6 +47,25 @@ public struct MetadataSnapshot: Sendable {
     public let fileVersion: MetadataFileVersion?
     /// Nil unless explicitly requested and supported. Two nil values do not prove continuity.
     public let audioContentIdentity: MetadataAudioContentIdentity?
+    var supportsMP4EditorFields = false
+
+    /// Writable native non-PropertyMap MP4 fields (iTunes Store/account atoms,
+    /// Explicit advisory, and native text atoms) for a snapshot read from an
+    /// MP4-family file or constructed with MP4 atoms, including rows with absent
+    /// atoms. Text aliases remain in `raw.properties` with their own storage identity.
+    public nonisolated var editableMP4Fields: [MP4MetadataEditorField] {
+        guard supportsMP4EditorFields || !structured.mp4Atoms.isEmpty else { return [] }
+        return TagLibMetadataManager.mp4EditorFieldKeys.compactMap { field in
+            guard let target = MetadataFieldRegistry.schema(for: field)?.writeTarget(for: .mp4) else {
+                return nil
+            }
+            return MP4MetadataEditorField(
+                field: field,
+                atomKey: target.nativeIdentity,
+                atom: structured.mp4Atoms.first { $0.key == target.nativeIdentity }
+            )
+        }
+    }
 
     public init(
         basic: BasicMetadata,

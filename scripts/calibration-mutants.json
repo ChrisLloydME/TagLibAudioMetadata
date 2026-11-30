@@ -304,6 +304,250 @@
       ],
       "test_filter": "contractNumberTextSurfaces",
       "witness": "contractNumberTextSurfaces"
+    },
+    {
+      "id": "mp4-editor-omitted-native-field",
+      "description": "Omit a writable non-PropertyMap native MP4 field (itunesGenreID) from the MP4 editor allowlist.",
+      "patches": [
+        {
+          "file": "Sources/TagLibAudioMetadata/MP4MetadataEditor.swift",
+          "find": "        .itunesGenreID,\n",
+          "replace": ""
+        }
+      ],
+      "test_filter": "discoversAndEditsAllWritableNonPropertyMapMP4Fields",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-editor-empty-patch-version-bypass",
+      "description": "Return early on an empty MP4 editor patch before checking expectedVersion and audio continuity.",
+      "patches": [
+        {
+          "file": "Sources/TagLibAudioMetadata/MP4MetadataEditor.swift",
+          "find": "        if nativeFields.isEmpty && !hasRawChanges {\n            let version = try fileVersion(at: url)\n            guard version == expectedVersion else { throw TagLibManagerError.fileChanged }\n            if let expectedAudioContent {\n                try requireAudioContent(at: url, matching: expectedAudioContent)\n            }\n            try MetadataProjectionReader.validateReadableAudioFile(at: url)\n            guard version == (try? fileVersion(at: url)) else { throw TagLibManagerError.fileChanged }\n            return MetadataWriteResult(warnings: [])\n        }",
+          "replace": "        if nativeFields.isEmpty && !hasRawChanges { return MetadataWriteResult(warnings: []) }"
+        }
+      ],
+      "test_filter": "emptyEditorPatchEnforcesVersionAudioAndFileGuards",
+      "witness": "An empty editor patch with a stale expectedVersion must be rejected."
+    },
+    {
+      "id": "mp4-raw-grouping-duplicate-freeform",
+      "description": "Allow raw GROUPING and DATE deltas on freeform-only files to synthesize a duplicate native 4-char atom alongside the existing freeform.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc",
+          "find": "            if (!entry.nativeKey.isEmpty() && !originalMP4Items.contains(entry.nativeKey)) {\n                mp4->removeItem(entry.nativeKey);\n            }",
+          "replace": "            if (false && !entry.nativeKey.isEmpty() && !originalMP4Items.contains(entry.nativeKey)) {\n                mp4->removeItem(entry.nativeKey);\n            }"
+        }
+      ],
+      "test_filter": "rawGroupingAndDatePreserveSingleOwnerWithoutDuplication",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-raw-shadowed-freeform-overwrite",
+      "description": "Allow raw edits and deletes of native 4-char MP4 atoms (such as ©nam/TITLE and ownr/OWNER) to also overwrite or delete a coexisting shadowed iTunes freeform.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc",
+          "find": "        if (!nativeKey.isEmpty() && originalMP4Items.contains(nativeKey)) {\n            shadowedFreeforms.push_back(OrigFreeform{origKey, origItem, nativeKey});\n            continue;\n        }",
+          "replace": "        if (false && !nativeKey.isEmpty() && originalMP4Items.contains(nativeKey)) {\n            shadowedFreeforms.push_back(OrigFreeform{origKey, origItem, nativeKey});\n            continue;\n        }"
+        }
+      ],
+      "test_filter": "rawEditsAndDeletesPreserveShadowedFreeformsAcrossNativeMP4Atoms",
+      "witness": "rawEditsAndDeletesPreserveShadowedFreeformsAcrossNativeMP4Atoms"
+    },
+    {
+      "id": "mp4-raw-native-alias-freeform-synthesis",
+      "description": "Allow raw MP4 writes of non-canonical native-atom aliases (such as ITUNESGAPLESS and SHOWMOVEMENT) to synthesize duplicate freeforms while leaving pgap and shwm untouched.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc",
+          "find": "        NSString *canonical = MP4CanonicalPropertyKeyForNativeAtomAlias(upperKey, &nativeAtom);\n        if (canonical.length) {",
+          "replace": "        NSString *canonical = MP4CanonicalPropertyKeyForNativeAtomAlias(upperKey, &nativeAtom);\n        if (false && canonical.length) {"
+        }
+      ],
+      "test_filter": "rawNonCanonicalMP4AliasesRejectWithoutCreatingDuplicateFreeforms",
+      "witness": "must reject"
+    },
+    {
+      "id": "mp4-untouched-freeform-locale-reset",
+      "description": "Disable raw MP4 ilst atom replay so TagLib resets untouched freeform data-atom locales (such as 0x43411A41) to 0x00000000 on save.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "                if (recIt != records_.end() && recIt->second.hasParsed &&\n                    itemsMatchForRawPreservation(recIt->second.item, currentItem)) {",
+          "replace": "                if (false && recIt != records_.end() && recIt->second.hasParsed &&\n                    itemsMatchForRawPreservation(recIt->second.item, currentItem)) {"
+        }
+      ],
+      "test_filter": "untouchedMP4FreeformsPreserveExactLocaleAndDataBytes",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-unpreservable-freeform-drop",
+      "description": "Allow MP4 saves to proceed and silently drop an unparseable freeform atom instead of rejecting before mutation.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "        if (unpreservable_) {\n            if (error) {",
+          "replace": "        if (false && unpreservable_) {\n            if (error) {"
+        }
+      ],
+      "test_filter": "untouchedMP4FreeformsPreserveExactLocaleAndDataBytes",
+      "witness": "unpreservable MP4 freeform"
+    },
+    {
+      "id": "mp4-duplicate-freeform-overwrite",
+      "description": "Overwrite the first recorded parsed item with subsequent duplicate occurrences so TagLib drops the second freeform and resets the first freeform's locale.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "            if (!record.hasParsed) {\n                // TagLib::MP4::Tag keeps the first valid occurrence in itemMap().\n                record.item = parsed.second;\n                record.hasParsed = true;\n            }",
+          "replace": "            record.item = parsed.second;\n            record.hasParsed = true;"
+        }
+      ],
+      "test_filter": "duplicateFreeformsAndUTF16AtomsSurviveMP4Saves",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-unparsed-utf16-atom-drop",
+      "description": "Skip re-emitting well-formed unparsed ilst atoms (such as UTF-16BE ©cmt with data type 2) on save.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "                if (!entry.isParsed) {\n                    plannedILSTPayload_.append(entry.renderedAtom);\n                    continue;\n                }",
+          "replace": "                if (!entry.isParsed) {\n                    continue;\n                }"
+        }
+      ],
+      "test_filter": "duplicateFreeformsAndUTF16AtomsSurviveMP4Saves",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-unparsed-explicit-delete-bypass",
+      "description": "Skip checking explicit write/delete targets against unparsed ilst atoms so typed, structured, and MP4 editor deletions of UTF-16BE ©cmt/©pub report false success and commit partial edits.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "        for (const auto &targetKey : targetedKeys) {\n            if (!targetKey.isEmpty() && unparsedKeys_.count(targetKey) > 0) {",
+          "replace": "        for (const auto &targetKey : targetedKeys) {\n            if (false && !targetKey.isEmpty() && unparsedKeys_.count(targetKey) > 0) {"
+        }
+      ],
+      "test_filter": "explicitDeletionOfUnparsedMP4AtomsRejectsAtomicallyAcrossAPIs",
+      "witness": "must reject"
+    },
+    {
+      "id": "mp4-mixed-comment-order-reversal",
+      "description": "Emit unparsed ilst atoms ahead of parsed atoms instead of preserving exact original relative order, reversing duplicate UTF-8 and UTF-16BE ©cmt atoms on unrelated edits.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "            std::set<TagLib::String> handledKeys;\n            for (const auto &entry : originalEntries_) {\n                if (!entry.isParsed) {\n                    plannedILSTPayload_.append(entry.renderedAtom);\n                    continue;\n                }",
+          "replace": "            std::set<TagLib::String> handledKeys;\n            for (const auto &entry : originalEntries_) {\n                if (!entry.isParsed) plannedILSTPayload_.append(entry.renderedAtom);\n            }\n            for (const auto &entry : originalEntries_) {\n                if (!entry.isParsed) {\n                    continue;\n                }"
+        }
+      ],
+      "test_filter": "unrelatedEditsPreserveDuplicateMixedCommentOrderAndBytes",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-structured-properties-skip-reconcile",
+      "description": "Bypass ApplyMP4PropertyMapDelta in structured MP4 property writes so unrelated ALBUM edits alter freeform locales/create uppercase duplicates and ITUNESGAPLESS bypasses alias rejection.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLStructuredMutation.inc",
+          "find": "            if (!ApplyMP4PropertyMapDelta(file, propValuesToSet, propKeysToRemove, targetedKeys, error)) {\n                return NO;\n            }",
+          "replace": "            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));"
+        }
+      ],
+      "test_filter": "structuredPropertiesAndReplaceHonorMP4FreeformsAliasesAndRollback",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-raw-replace-freeform-case-duplicate",
+      "description": "Skip ReconcileMP4ReplacedFreeforms on MP4 whole-map .replace writes so mixed-case freeforms duplicate as uppercase and mapped freeforms lose their locale.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "static BOOL ReconcileMP4ReplacedFreeforms(TagLib::MP4::Tag *mp4,\n                                          const TagLib::MP4::ItemMap &originalMP4Items,\n                                          const TagLib::PropertyMap &beforeProperties,\n                                          const TagLib::PropertyMap &requested,\n                                          NSSet<NSString *> * _Nullable explicitEmptyInputKeys,\n                                          NSError **error)\n{\n    if (!mp4) return YES;",
+          "replace": "static BOOL ReconcileMP4ReplacedFreeforms(TagLib::MP4::Tag *mp4,\n                                          const TagLib::MP4::ItemMap &originalMP4Items,\n                                          const TagLib::PropertyMap &beforeProperties,\n                                          const TagLib::PropertyMap &requested,\n                                          NSSet<NSString *> * _Nullable explicitEmptyInputKeys,\n                                          NSError **error)\n{\n    (void)mp4; (void)originalMP4Items; (void)beforeProperties; (void)requested; (void)explicitEmptyInputKeys; (void)error;\n    return YES;"
+        }
+      ],
+      "test_filter": "structuredPropertiesAndReplaceHonorMP4FreeformsAliasesAndRollback",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-raw-replace-case-collision-delete",
+      "description": "Allow whole-map .replace reconciliation to delete an existing uppercase freeform when a case-colliding mixed-case freeform exists.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "            for (const auto &entry : group) {\n                if (!synthesizedKey.isEmpty() &&\n                    synthesizedKey != entry.key &&\n                    !originalMP4Items.contains(synthesizedKey)) {\n                    mp4->removeItem(synthesizedKey);\n                }\n            }\n            for (const auto &entry : group) {\n                mp4->setItem(entry.key, entry.item);\n            }",
+          "replace": "            for (const auto &entry : group) {\n                if (!synthesizedKey.isEmpty() && synthesizedKey != entry.key) {\n                    mp4->removeItem(synthesizedKey);\n                }\n            }"
+        }
+      ],
+      "test_filter": "rawReplaceAndMP4WritesPreserveCaseCollisionsAndBinaryFreeforms",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-raw-replace-binary-empty-shell",
+      "description": "Overwrite binary non-stringList iTunes freeforms with an empty StringList during whole-map .replace replay, dropping their data atom.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "        const bool unchanged =\n            (inRequested && beforeProperties.contains(propKey) && requested[propKey] == beforeProperties[propKey]) ||\n            replayedEmptyBinary;",
+          "replace": "        const bool unchanged =\n            !hasBinary && inRequested && beforeProperties.contains(propKey) && requested[propKey] == beforeProperties[propKey];\n        (void)replayedEmptyBinary;"
+        },
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "            if (desired.isEmpty()) {\n                if (entry.item.type() != TagLib::MP4::Item::Type::StringList) {\n                    mp4->setItem(entry.key, entry.item);\n                } else {\n                    mp4->removeItem(entry.key);\n                }",
+          "replace": "            if (false && desired.isEmpty()) {\n                mp4->setItem(entry.key, entry.item);"
+        },
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLMetadataCore.inc",
+          "find": "                if (item.type() == TagLib::MP4::Item::Type::StringList && item.toStringList().isEmpty()) {",
+          "replace": "                if (false && item.type() == TagLib::MP4::Item::Type::StringList && item.toStringList().isEmpty()) {"
+        }
+      ],
+      "test_filter": "rawReplaceAndMP4WritesPreserveCaseCollisionsAndBinaryFreeforms",
+      "witness": "Expectation failed"
+    },
+    {
+      "id": "mp4-delta-separate-freeform-cross-delete",
+      "description": "Allow MP4 PropertyMap delta removal of RELEASETYPE to also remove an untouched separate MUSICBRAINZ ALBUM TYPE freeform.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc",
+          "find": "        } else {\n            mp4->removeItem(entry.key);\n        }",
+          "replace": "        } else {\n            mp4->removeItem(entry.key);\n            if ([upperProp isEqualToString:@\"RELEASETYPE\"]) mp4->removeItem(\"----:com.apple.iTunes:MUSICBRAINZ ALBUM TYPE\");\n        }"
+        }
+      ],
+      "test_filter": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions",
+      "witness": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions"
+    },
+    {
+      "id": "mp4-delta-shared-projection-collision-bypass",
+      "description": "Skip rejecting ambiguous MP4 PropertyMap edits/removals when multiple physical freeforms (such as MusicBrainz Album Type + RELEASETYPE) project to one visible key.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc",
+          "find": "        auto it = nonShadowedGroups.find(NSStringToTagString(reqKey));\n        if (it != nonShadowedGroups.end() && it->second.size() > 1) {",
+          "replace": "        auto it = nonShadowedGroups.find(NSStringToTagString(reqKey));\n        if (false && it != nonShadowedGroups.end() && it->second.size() > 1) {"
+        }
+      ],
+      "test_filter": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions",
+      "witness": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions"
+    },
+    {
+      "id": "mp4-replace-standalone-alias-duplicate",
+      "description": "Skip cleaning up TagLib-synthesized canonical freeforms (such as MusicBrainz Album Type) during whole-map .replace over a standalone alias freeform (such as RELEASETYPE).",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "        const TagLib::String synthesizedKey =\n            (!canonicalName.isEmpty() && canonicalName.startsWith(\"----:\"))\n            ? TagLib::String(canonicalName, TagLib::String::UTF8)\n            : (canonicalName.isEmpty()\n               ? NSStringToTagString([@\"----:com.apple.iTunes:\" stringByAppendingString:upperProp])\n               : TagLib::String());",
+          "replace": "        const TagLib::String synthesizedKey = canonicalName.isEmpty()\n            ? NSStringToTagString([@\"----:com.apple.iTunes:\" stringByAppendingString:upperProp])\n            : TagLib::String();"
+        }
+      ],
+      "test_filter": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions",
+      "witness": "Expectation failed"
     }
   ]
 }

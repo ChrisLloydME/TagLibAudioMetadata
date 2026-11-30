@@ -1,5 +1,20 @@
 # Compatibility and migration
 
+## Unreleased after 0.8.3
+
+The current branch adds a consumer-visible MP4 editor API and changes MP4 write preservation. No version is assigned and no full acceptance campaign is recorded for this branch head.
+
+### MP4 editor and preservation
+
+`MetadataSnapshot.editableMP4Fields` exposes the 15 writable non-PropertyMap native atoms, and `applyMP4MetadataEditorPatch` applies native atom edits and an exact raw delta in one version-guarded transaction. An empty editor patch still checks `expectedVersion`, optional audio identity and file readability. Untouched MP4 `ilst` atoms are replayed byte-for-byte in original relative order or the save rejects. Explicit writes or deletions of unparsed atoms, ambiguous PropertyMap edits over multiple physical freeforms, empty `stringList` shells, and non-canonical native-atom aliases on raw or structured MP4 writes also reject before mutation. See [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation), and the [remediation record](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
+
+### Migration actions
+
+1. Use `snapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 native MP4 atoms instead of constructing native atom rows or routing them through raw `----:` keys.
+2. Address freeform text by its exact raw key; expect an atomic rejection when a key projects ambiguously across multiple physical freeforms.
+3. Handle validation or unsupported-write errors on MP4 saves that cannot preserve an atom. The original file is unchanged.
+4. Pin production dependencies to a tagged release; this branch state is unreleased.
+
 ## Migrating from 0.8.2 to 0.8.3
 
 Version `0.8.3` (2026-11-25) is a patch release over `0.8.2`. It removes no public API and changes no dependency, mapping-contract identity or TagLib binary. It corrects Store ID validation and preservation: Album, Artist, Catalog and Genre Store IDs remain nonnegative Swift `Int` values in typed patches, text-backed tags preserve the full decimal value, and MP4 uses its native atom widths. See [native Store ID ranges](../reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities).

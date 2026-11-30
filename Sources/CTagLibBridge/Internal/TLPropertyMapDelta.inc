@@ -190,6 +190,183 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Native text-key mutation", NO)
 }
 
+// Apply a targeted MP4 PropertyMap delta while enforcing single-owner storage,
+// rejecting non-canonical native-atom aliases, preserving untouched/shadowed
+// freeforms (including mixed-case names and original Item values/locales), and
+// recording every touched native 4-char atom key for unparsed-atom checks.
+static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
+                                     NSDictionary<NSString *, NSArray<NSString *> *> * _Nullable valuesToSet,
+                                     NSArray<NSString *> * _Nullable keysToRemove,
+                                     std::vector<TagLib::String> &targetedKeys,
+                                     NSError **error)
+{
+    TagLib::MP4::Tag *mp4 = mp4File.tag();
+    if (!mp4) return YES;
+
+    const TagLib::MP4::ItemMap originalMP4Items = mp4->itemMap();
+    NSMutableDictionary<NSString *, NSArray<NSString *> *> *upperValues = [NSMutableDictionary dictionary];
+    NSMutableSet<NSString *> *upperRemovals = [NSMutableSet set];
+    NSMutableSet<NSString *> *requestedKeys = [NSMutableSet set];
+
+    for (NSString *key in valuesToSet ?: @{}) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed) continue;
+        if ([trimmed hasPrefix:@"----:"]) {
+            if (error) {
+                *error = PropertyMapDeltaError(9285, @"Native MP4 atom keys require structured mp4Atoms; PropertyMap surfaces use prefixless keys");
+            }
+            return NO;
+        }
+        NSString *normalized = trimmed.uppercaseString;
+        upperValues[normalized] = valuesToSet[key];
+        [requestedKeys addObject:normalized];
+    }
+    for (NSString *key in keysToRemove ?: @[]) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed) continue;
+        if ([trimmed hasPrefix:@"----:"]) {
+            if (error) {
+                *error = PropertyMapDeltaError(9285, @"Native MP4 atom keys require structured mp4Atoms; PropertyMap surfaces use prefixless keys");
+            }
+            return NO;
+        }
+        NSString *normalized = trimmed.uppercaseString;
+        [upperRemovals addObject:normalized];
+        [requestedKeys addObject:normalized];
+    }
+    if (!RejectNonCanonicalMP4RawAliasKeys(originalMP4Items, requestedKeys, error)) {
+        return NO;
+    }
+
+    auto *factory = TagLib::MP4::ItemFactory::instance();
+    struct OrigFreeform {
+        TagLib::String key;
+        TagLib::MP4::Item item;
+        TagLib::String nativeKey;
+    };
+    std::vector<OrigFreeform> shadowedFreeforms;
+    std::map<TagLib::String, std::vector<OrigFreeform>> nonShadowedGroups;
+    for (const auto &[origKey, origItem] : originalMP4Items) {
+        NSString *description = MP4FreeformDescriptionForItemKey(origKey);
+        if (!description) continue;
+        NSString *upperDesc = description.uppercaseString;
+        TagLib::String propKey = factory->propertyKeyForName(origKey.data(TagLib::String::UTF8)).upper();
+        if (propKey.isEmpty()) propKey = NSStringToTagString(upperDesc);
+        NSString *upperProp = TagStringToNSString(propKey).uppercaseString ?: @"";
+        const TagLib::String nativeKey = MP4NativeFourCCAtomForPropertyKey(upperProp);
+        if (!nativeKey.isEmpty() && originalMP4Items.contains(nativeKey)) {
+            shadowedFreeforms.push_back(OrigFreeform{origKey, origItem, nativeKey});
+            continue;
+        }
+        nonShadowedGroups[propKey].push_back(OrigFreeform{origKey, origItem, nativeKey});
+    }
+
+    // Reject ambiguous PropertyMap edits or removals targeting a projected key
+    // backed by multiple physical non-shadowed iTunes freeforms (whether
+    // case-distinct spellings or mapped/raw aliases such as
+    // "MusicBrainz Album Type" + "RELEASETYPE").
+    for (NSString *reqKey in requestedKeys) {
+        auto it = nonShadowedGroups.find(NSStringToTagString(reqKey));
+        if (it != nonShadowedGroups.end() && it->second.size() > 1) {
+            if (error) {
+                *error = PropertyMapDeltaError(
+                    9285,
+                    [NSString stringWithFormat:
+                        @"MP4 PropertyMap key '%@' matches multiple iTunes freeforms; use structured mp4Atoms to edit or remove each atom explicitly.",
+                        reqKey]
+                );
+            }
+            return NO;
+        }
+    }
+
+    TagLib::PropertyMap properties = mp4File.properties();
+    for (NSString *key in keysToRemove ?: @[]) {
+        NSString *trimmedKey = TrimmedStringOrNil(key);
+        if (trimmedKey) properties.erase(NSStringToTagString(trimmedKey));
+    }
+    TagLib::PropertyMap replacements;
+    for (NSString *key in valuesToSet ?: @{}) {
+        NSString *trimmedKey = TrimmedStringOrNil(key);
+        if (!trimmedKey) continue;
+        TagLib::StringList values;
+        for (NSString *value in valuesToSet[key]) {
+            values.append(NSStringToTagString(value));
+        }
+        replacements.replace(NSStringToTagString(trimmedKey), values);
+    }
+    for (auto iterator = replacements.begin(); iterator != replacements.end(); ++iterator) {
+        properties.replace(iterator->first, iterator->second);
+    }
+    SetPropertiesPreservingNativeDates(&mp4File, properties);
+
+    // Preserve shadowed iTunes freeforms verbatim; PropertyMap projects only
+    // their coexisting 4-char native atom.
+    for (const auto &entry : shadowedFreeforms) {
+        mp4->setItem(entry.key, entry.item);
+    }
+
+    // Reconcile every non-shadowed iTunes freeform strictly by its TagLib-
+    // projected PropertyMap key:
+    // - Untouched groups (including multi-atom collisions and binary freeforms)
+    //   are restored verbatim without synthesized duplicates.
+    // - Edited/removed groups (size == 1) update or remove only their exact
+    //   freeform key, leaving separate visible keys byte-for-byte intact.
+    for (const auto &[propKey, group] : nonShadowedGroups) {
+        NSString *upperProp = TagStringToNSString(propKey).uppercaseString ?: @"";
+        const TagLib::ByteVector canonicalName = factory->nameForPropertyKey(propKey);
+        const TagLib::String synthesizedKey =
+            (!canonicalName.isEmpty() && canonicalName.startsWith("----:"))
+            ? TagLib::String(canonicalName, TagLib::String::UTF8)
+            : (canonicalName.isEmpty()
+               ? NSStringToTagString([@"----:com.apple.iTunes:" stringByAppendingString:upperProp])
+               : TagLib::String());
+
+        for (const auto &entry : group) {
+            if (!entry.nativeKey.isEmpty() && !originalMP4Items.contains(entry.nativeKey)) {
+                mp4->removeItem(entry.nativeKey);
+            }
+            if (!synthesizedKey.isEmpty() &&
+                synthesizedKey != entry.key &&
+                !originalMP4Items.contains(synthesizedKey)) {
+                mp4->removeItem(synthesizedKey);
+            }
+        }
+
+        NSArray<NSString *> *replacement = upperValues[upperProp];
+        const bool removed = [upperRemovals containsObject:upperProp];
+        if (!replacement && !removed) {
+            for (const auto &entry : group) {
+                mp4->setItem(entry.key, entry.item);
+            }
+            continue;
+        }
+
+        const auto &entry = group[0];
+        if (replacement) {
+            TagLib::StringList values;
+            for (NSString *value in replacement) values.append(NSStringToTagString(value));
+            if (entry.item.type() == TagLib::MP4::Item::Type::StringList &&
+                entry.item.toStringList() == values) {
+                mp4->setItem(entry.key, entry.item);
+            } else {
+                mp4->setItem(entry.key, TagLib::MP4::Item(values));
+            }
+        } else {
+            mp4->removeItem(entry.key);
+        }
+    }
+    for (NSString *setKey in upperValues) {
+        const TagLib::String nativeKey = MP4NativeFourCCAtomForPropertyKey(setKey);
+        if (!nativeKey.isEmpty()) targetedKeys.push_back(nativeKey);
+    }
+    for (NSString *removedKey in upperRemovals) {
+        const TagLib::String nativeKey = MP4NativeFourCCAtomForPropertyKey(removedKey);
+        if (!nativeKey.isEmpty()) targetedKeys.push_back(nativeKey);
+    }
+    return YES;
+}
+
 + (BOOL)applyPropertyMapValuesInPlace:(NSDictionary<NSString *, NSArray<NSString *> *> *)valuesToSet
                          removingKeys:(NSArray<NSString *> *)keysToRemove
                                 toURL:(NSURL *)fileURL
@@ -216,9 +393,19 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
     }
 
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::FileRef fileRef(filePath, true, TagLib::AudioProperties::Fast);
-    TagLib::File *file = fileRef.file();
-    if (fileRef.isNull() || !file || !file->isValid()) {
+    PreservingMP4ItemFactory mp4ItemFactory;
+    std::unique_ptr<TagLib::MP4::File> mp4OwnedFile;
+    TagLib::FileRef fileRef;
+    TagLib::File *file = nullptr;
+    if (DetectTagFileFormat(fileURL) == TLTagFileFormatMP4) {
+        mp4OwnedFile = std::make_unique<TagLib::MP4::File>(
+            filePath, true, TagLib::AudioProperties::Fast, &mp4ItemFactory);
+        file = mp4OwnedFile.get();
+    } else {
+        fileRef = TagLib::FileRef(filePath, true, TagLib::AudioProperties::Fast);
+        file = fileRef.file();
+    }
+    if (!file || !file->isValid()) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:9252
@@ -285,15 +472,23 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
         return YES;
     }
 
-    // TagLib uppercases freeform descriptions when projecting/replaying a
-    // PropertyMap. Restore untouched native items and target existing custom
-    // descriptions directly, so a delta cannot manufacture case duplicates.
-    TagLib::MP4::Tag *mp4 = nullptr;
-    TagLib::MP4::ItemMap originalMP4Items;
     if (auto *mp4File = dynamic_cast<TagLib::MP4::File *>(file)) {
-        mp4 = mp4File->tag();
-        originalMP4Items = mp4->itemMap();
+        std::vector<TagLib::String> targetedKeys;
+        if (!ApplyMP4PropertyMapDelta(*mp4File, valuesToSet, keysToRemove, targetedKeys, error)) {
+            return NO;
+        }
+        if (!mp4ItemFactory.prepareForSave(mp4File->tag(), targetedKeys, error)) return NO;
+        if (!SaveMetadataPreservingOtherTagSurfaces(file)) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                             code:9253
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save targeted property-map changes" }];
+            }
+            return NO;
+        }
+        return YES;
     }
+
     TagLib::PropertyMap properties = file->properties();
     for (NSString *key in keysToRemove ?: @[]) {
         NSString *trimmedKey = TrimmedStringOrNil(key);
@@ -349,133 +544,6 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             }
         }
         for (NSString *key in changedDates) SetExactNativeDateKeys(file, dates, key.UTF8String);
-    }
-    if (mp4) {
-        // Raw deltas use prefixless PropertyMap keys, while MP4 freeform items
-        // are addressed by their inner description. Resolve an edited
-        // canonical key or alias to the matching native item through the
-        // mapping descriptors, so "RELEASETYPE" edits
-        // "----:com.apple.iTunes:MusicBrainz Album Type" instead of restoring
-        // the old value after TagLib's projection pass.
-        NSMutableDictionary<NSString *, NSArray<NSString *> *> *upperValues =
-            [NSMutableDictionary dictionary];
-        for (NSString *key in valuesToSet ?: @{}) {
-            upperValues[UppercaseTrimmedString(key)] = valuesToSet[key];
-        }
-        NSMutableSet<NSString *> *upperRemovals = [NSMutableSet set];
-        for (NSString *key in keysToRemove ?: @[]) {
-            NSString *normalized = UppercaseTrimmedString(key);
-            if (normalized) [upperRemovals addObject:normalized];
-        }
-
-        struct EditedMP4Freeform {
-            const TLMetadataFieldMapping *mapping;
-            TagLib::StringList values;
-            bool remove;
-            bool applied;
-        };
-        std::vector<EditedMP4Freeform> edits;
-        for (const auto &mapping : kMetadataFieldMappings) {
-            if (!mapping.mp4FreeformDescription) continue;
-            NSArray<NSString *> *replacement = upperValues[@(mapping.canonicalPropertyKey)];
-            for (const char *alias : mapping.propertyAliases) {
-                if (!replacement && alias) replacement = upperValues[@(alias)];
-            }
-            bool remove = replacement == nil;
-            if (remove) {
-                remove = [upperRemovals containsObject:@(mapping.canonicalPropertyKey)];
-                for (const char *alias : mapping.propertyAliases) {
-                    if (!remove && alias) remove = [upperRemovals containsObject:@(alias)];
-                }
-            }
-            if (!replacement && !remove) continue;
-            TagLib::StringList values;
-            for (NSString *value in replacement ?: @[]) {
-                values.append(NSStringToTagString(value));
-            }
-            edits.push_back(EditedMP4Freeform{&mapping, values, remove, false});
-        }
-
-        auto editedForItem = [&](const TagLib::String &key) -> EditedMP4Freeform * {
-            for (auto &edit : edits) {
-                if (MP4ItemMatchesField(key, *edit.mapping)) return &edit;
-            }
-            return nullptr;
-        };
-
-        NSMutableSet<NSString *> *descriptions = [NSMutableSet set];
-        for (const auto &[key, item] : originalMP4Items) {
-            NSString *description = MP4FreeformDescriptionForItemKey(key);
-            if (description) [descriptions addObject:description.uppercaseString];
-        }
-        const auto generated = mp4->itemMap();
-        for (const auto &[key, item] : generated) {
-            if (!MP4FreeformDescriptionForItemKey(key)) continue;
-            if ([descriptions containsObject:MP4FreeformDescriptionForItemKey(key).uppercaseString]) {
-                mp4->removeItem(key);
-                continue;
-            }
-            // An edited field absent from the original file is re-created from
-            // the descriptor below, not through a differently-cased engine
-            // spelling.
-            if (!originalMP4Items.contains(key) && editedForItem(key)) mp4->removeItem(key);
-        }
-        for (const auto &mapping : kMetadataFieldMappings) {
-            if (!mapping.mp4FreeformDescription) continue;
-            bool originallyFreeform = false;
-            for (const auto &[key, item] : originalMP4Items) {
-                if (MP4FreeformDescriptionForItemKey(key) && MP4ItemMatchesField(key, mapping)) originallyFreeform = true;
-            }
-            if (!originallyFreeform) continue;
-            bool edited = valuesToSet[@(mapping.canonicalPropertyKey)] || [keysToRemove containsObject:@(mapping.canonicalPropertyKey)];
-            for (const char *alias : mapping.propertyAliases) {
-                if (alias) edited |= valuesToSet[@(alias)] || [keysToRemove containsObject:@(alias)];
-            }
-            if (edited) continue;
-            for (const auto &[key, item] : generated) {
-                if (!originalMP4Items.contains(key) && MP4ItemMatchesField(key, mapping)) mp4->removeItem(key);
-            }
-        }
-        NSMutableSet<NSString *> *written = [NSMutableSet set];
-        for (const auto &[key, item] : originalMP4Items) {
-            NSString *description = MP4FreeformDescriptionForItemKey(key);
-            if (!description) continue;
-            NSString *normalized = description.uppercaseString;
-            if (EditedMP4Freeform *edit = editedForItem(key)) {
-                // Reconcile every native alias of the edited semantic field to
-                // one item. The first surviving name is kept; later aliases
-                // are case/spelling duplicates, not independent owners.
-                if (edit->applied) {
-                    mp4->removeItem(key);
-                } else if (edit->remove) {
-                    mp4->removeItem(key);
-                    edit->applied = true;
-                } else {
-                    mp4->setItem(key, TagLib::MP4::Item(edit->values));
-                    edit->applied = true;
-                }
-                continue;
-            }
-            NSArray<NSString *> *replacement = upperValues[normalized];
-            if (replacement) {
-                if ([written containsObject:normalized]) continue;
-                TagLib::StringList values;
-                for (NSString *value in replacement) values.append(NSStringToTagString(value));
-                mp4->setItem(key, TagLib::MP4::Item(values));
-                [written addObject:normalized];
-            } else if (![upperRemovals containsObject:normalized]) {
-                mp4->setItem(key, item);
-            }
-        }
-        for (auto &edit : edits) {
-            if (edit.applied || edit.remove) continue;
-            NSString *description = @(edit.mapping->mp4FreeformDescription);
-            if (!description) continue;
-            TagLib::String key = NSStringToTagString(
-                [@"----:com.apple.iTunes:" stringByAppendingString:description]);
-            mp4->setItem(key, TagLib::MP4::Item(edit.values));
-            edit.applied = true;
-        }
     }
     if (!SaveMetadataPreservingOtherTagSurfaces(file)) {
         if (error) {
@@ -626,7 +694,8 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             if (error) *error = PropertyMapDeltaError(9260, @"MP4 movement integers must be between 0 and 32767");
             return NO;
         }
-        TagLib::MP4::File file(filePath);
+        PreservingMP4ItemFactory mp4ItemFactory;
+        TagLib::MP4::File file(filePath, true, TagLib::AudioProperties::Fast, &mp4ItemFactory);
         if (!file.isValid() || !file.tag()) {
             if (error) *error = PropertyMapDeltaError(9262, @"Unable to open MP4/M4A file for native number-pair mutation");
             return NO;
@@ -648,6 +717,14 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             SetMP4MovementItem(tag, "\xA9" "mvi", @"MOVEMENTNUMBER", movementNumber);
             SetMP4MovementItem(tag, "\xA9" "mvc", @"MOVEMENTCOUNT", movementCount);
         }
+        std::vector<TagLib::String> targetedKeys;
+        if (updateTrackPair) targetedKeys.push_back("trkn");
+        if (updateDiscPair) targetedKeys.push_back("disk");
+        if (updateMovementPair) {
+            targetedKeys.push_back(TagLib::String("\xA9" "mvi", TagLib::String::Latin1));
+            targetedKeys.push_back(TagLib::String("\xA9" "mvc", TagLib::String::Latin1));
+        }
+        if (!mp4ItemFactory.prepareForSave(tag, targetedKeys, error)) return NO;
         if (!file.save()) {
             if (error) *error = PropertyMapDeltaError(9263, @"TagLib could not save native MP4/M4A number pairs");
             return NO;
@@ -752,13 +829,16 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
     }
 
     if (format == TLTagFileFormatMP4) {
-        TagLib::MP4::File file(filePath);
+        PreservingMP4ItemFactory mp4ItemFactory;
+        TagLib::MP4::File file(filePath, true, TagLib::AudioProperties::Fast, &mp4ItemFactory);
         if (!file.isValid() || !file.tag()) {
             if (error) *error = PropertyMapDeltaError(9272, @"Unable to open MP4/M4A file for native advisory mutation");
             return NO;
         }
         TagLib::MP4::Tag *tag = file.tag();
         ApplyCanonicalMP4Advisory(tag, advisory);
+        const std::vector<TagLib::String> targetedKeys = { "rtng" };
+        if (!mp4ItemFactory.prepareForSave(tag, targetedKeys, error)) return NO;
         if (!file.save()) {
             if (error) *error = PropertyMapDeltaError(9273, @"TagLib could not save native MP4/M4A advisory metadata");
             return NO;

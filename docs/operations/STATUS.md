@@ -13,7 +13,7 @@ This page is a snapshot of the latest known validation state for the current sou
 | Later tag | None |
 | Published binary identity | TagLib 2.3.1-r2; unchanged from `0.7.3` |
 | Documentation scope | This page records release evidence. See [Migration](MIGRATION.md) and the [changelog](../../CHANGELOG.md) for release and development changes. |
-| Current state | `0.8.3` adds the Store ID validation fix over `0.8.2`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2` and `0.8.3` sources have no separate recorded gate. |
+| Current state | `0.8.3` adds the Store ID validation fix over `0.8.2`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2` and `0.8.3` sources have no separate recorded gate. Later unreleased MP4 editor and preservation work on the current branch also has no recorded gate. |
 
 The `0.8.3` source is `5b0bf5f`, the merge of the Store ID validation fix. It preserves large Album, Artist, Catalog and Genre Store IDs in text-backed tags, uses 64-bit signed MP4 Album and Catalog atom widths and keeps MP4 Artist and Genre IDs in the unsigned 32-bit range; the fix adds focused readback and rejection tests. No new acceptance campaign was recorded for this source, and the release commit changes documentation only relative to it. The latest recorded package-only Debug acceptance remains the `0.8.1` source at `558df00`, described below; it does not cover the `0.8.2` diagnostic or `0.8.3` Store ID validation changes. Tag creation and publication are maintainer-owned.
 
@@ -167,6 +167,7 @@ No full accepted gate has been rerun on the exact `0.7.2` release commit. An ear
 - Ogg Speex, IT and S3M remain explicit unverified catalog decisions with no typed runtime scenario. Matroska registrations remain target-only with no registered family, native codec, or fixture.
 - Calibration proves that the representative defect classes are detectable, not that every future defect will be caught. The pinned TagLib binary is not sanitizer-instrumented and its correctness is not established by package tests.
 - The `0.8.2` and `0.8.3` releases have no recorded acceptance campaigns of their own. The latest recorded package-only Debug acceptance is `0.8.1` at `558df00`, and it does not cover the MP4 diagnostic or Store ID validation changes. No Release lane, hosted CI, device run, minimum-OS runtime or application acceptance was executed for the `0.8.3` release source.
+- The unreleased MP4 editor and `ilst` byte-preservation work on the current branch adds focused `MP4MetadataEditorTests` and gate declarations, but no full `validate-contracts.sh` run is recorded for that branch head. Its evidence is the committed focused suite and source inspection, not package acceptance. See [REM-2026-11-29-mp4-editor-preservation](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 - A successful package test run does not validate an embedding application's signing, rpath, entitlement, or interactive UI behavior.
 
 ## Historical evidence
