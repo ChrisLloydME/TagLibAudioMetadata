@@ -115,7 +115,7 @@ Comment and lyric routing depends on the container. On ID3-backed formats, typed
 - `.standaloneDate` owns the independent DATE slot.
 - `.releaseDate` owns RELEASEDATE.
 - `.originalReleaseDate` owns ORIGINALDATE.
-- MP4 YEAR is `©day`; RELEASEDATE and DATE are freeforms. ID3v2.4 uses the verified frames and user-text codec; existing ID3v2.3 date targets are read-only.
+- MP4 YEAR is `©day`; RELEASEDATE and DATE are freeforms. ID3v2.4 uses the verified frames and user-text codec; existing ID3v2.3 date targets are read-only. An INFO-only WAV reports no ID3v2 tag and reads Basic YEAR from RIFF INFO `ICRD`; an ID3v1-only MPEG reads Basic YEAR from ID3v1. A real ID3v2 tag remains authoritative in both containers.
 - No field is synthesized from another, and no year-equality validation or cross-field clearing occurs.
 
 ## Raw map rules

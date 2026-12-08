@@ -123,12 +123,14 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             applyCommon(file);
             basic.codec = format == TLTagFileFormatMPEGAAC ? @"AAC" : ([extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3");
             if (format == TLTagFileFormatMPEGID3) {
-                if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
+                if (wantsBasic && file->hasID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
                 if (wantsBasic && file->APETag()) ExtractAPEMetadata(file->APETag(), basic);
                 if (wantsBasic && file->ID3v1Tag()) ApplyBasicTagMetadata(file->ID3v1Tag(), basic);
-                if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
-                if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
-            } else if (file->ID3v2Tag()) {
+                if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
+                if (wantsStructured && file->hasID3v2Tag()) {
+                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                }
+            } else if (file->hasID3v2Tag()) {
                 // Raw AAC carries ID3v2 metadata through TagLib's MPEG parser.
                 if (wantsBasic) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
                 if (wantsStructured) {
@@ -250,11 +252,13 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"WAV";
-            if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
+            if (wantsBasic && file->hasID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
-            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
+            if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
             if (wantsStructured) {
-                AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                if (file->hasID3v2Tag()) {
+                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                }
                 [warningsOut addObject:@"WAV structured writes default to ID3v2 while preserving existing RIFF INFO fields."];
             }
         }
@@ -378,9 +382,11 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     }
 
     TagLib::ID3v2::Tag *primaryID3 = nullptr;
-    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(baseFile)) primaryID3 = mpeg->ID3v2Tag(false);
-    else if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile)) primaryID3 = wav->ID3v2Tag();
-    else if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(baseFile)) primaryID3 = aiff->tag();
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(baseFile)) {
+        primaryID3 = mpeg->hasID3v2Tag() ? mpeg->ID3v2Tag(false) : nullptr;
+    } else if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile)) {
+        primaryID3 = wav->hasID3v2Tag() ? wav->ID3v2Tag() : nullptr;
+    } else if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(baseFile)) primaryID3 = aiff->tag();
     else if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(baseFile)) primaryID3 = tta->ID3v2Tag(false);
     else if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(baseFile)) primaryID3 = dsf->tag();
     else if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(baseFile)) primaryID3 = dff->ID3v2Tag(false);

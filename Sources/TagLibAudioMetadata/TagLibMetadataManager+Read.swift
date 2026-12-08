@@ -173,7 +173,8 @@ extension TagLibMetadataManager {
         let primaryID3Identifiers: Set<String> = [
             "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff"
         ]
-        let isID3 = primaryID3Identifiers.contains(formatCapability?.identifier ?? "")
+        let formatIdentifier = formatCapability?.identifier ?? ""
+        let isID3 = primaryID3Identifiers.contains(formatIdentifier)
 
         func nonEmpty(_ value: String?) -> String? {
             guard let value else { return nil }
@@ -283,9 +284,18 @@ extension TagLibMetadataManager {
         } else if isID3 {
             // TDRC/TYER are the YEAR slots; the engine DATE projection is
             // ambiguous across TDAT/TXXX(DATE) and is not a fallback.
-            storedYear = structured.id3v2MajorVersion == 3
-                ? frameValue("TYER") ?? frameValue("TDRC")
-                : frameValue("TDRC") ?? frameValue("TYER")
+            if structured.id3v2MajorVersion == nil, formatIdentifier == "wav" {
+                // INFO-only WAV has no ID3v2 tag. Its ICRD value is exposed as
+                // the legacy DATE property.
+                storedYear = firstRawValue(for: ["DATE", "ICRD"]) ?? nonEmpty(meta.year)
+            } else if structured.id3v2MajorVersion == nil, formatIdentifier == "mpeg-id3" {
+                // ID3v1-only MPEG exposes its year through the engine model.
+                storedYear = nonEmpty(meta.year) ?? firstRawValue(for: ["DATE", "ICRD"])
+            } else {
+                storedYear = structured.id3v2MajorVersion == 3
+                    ? frameValue("TYER") ?? frameValue("TDRC")
+                    : frameValue("TDRC") ?? frameValue("TYER")
+            }
         } else if isASF {
             storedYear = asfText("WM/Year")
         } else {
