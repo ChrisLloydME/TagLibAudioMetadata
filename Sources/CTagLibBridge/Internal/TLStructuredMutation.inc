@@ -191,9 +191,10 @@ static BOOL ValidateMP4NativeEncoding(NSString *key, NSString *type, NSDictionar
     const bool removing = BooleanValueFromObject(entry[@"remove"]);
     const auto kind = NativeMP4Codec::forKey(key);
     if (removing) {
-        NSArray *parts = [key componentsSeparatedByString:@":"];
         if ([key hasPrefix:@"----:"]) {
-            return parts.count == 3 && [parts[1] length] && [parts[2] length] ? YES : reject();
+            TagLib::String mean;
+            TagLib::String description;
+            return ParseMP4FreeformKey(NSStringToTagString(key), mean, description) ? YES : reject();
         }
         return [key lengthOfBytesUsingEncoding:NSISOLatin1StringEncoding] == 4 ? YES : reject();
     }
@@ -227,9 +228,11 @@ static BOOL ValidateMP4NativeEncoding(NSString *key, NSString *type, NSDictionar
         case Kind::TextOrInt:
             return text || ranged(32767) ? YES : reject();
         case Kind::FreeForm: {
-            NSArray *parts = [key componentsSeparatedByString:@":"];
-            return text && parts.count == 3 && [parts[0] isEqual:@"----"] &&
-                [parts[1] length] && [parts[2] length] ? YES : reject();
+            TagLib::String mean;
+            TagLib::String description;
+            return text && ParseMP4FreeformKey(NSStringToTagString(key), mean, description)
+                ? YES
+                : reject();
         }
         case Kind::Text:
         case Kind::TextImplicit:

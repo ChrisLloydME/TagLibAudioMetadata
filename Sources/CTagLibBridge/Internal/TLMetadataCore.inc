@@ -237,6 +237,35 @@ public:
     }
 };
 
+// TagLib's ItemFactory splits a freeform name on every colon and only accepts
+// exactly three components. Parse only the structural `----:<mean>:` prefix so
+// a valid name may itself contain colons while the mean and name stay exact.
+static bool ParseMP4FreeformKey(const TagLib::String &key,
+                                TagLib::String &mean,
+                                TagLib::String &description)
+{
+    static const std::string prefix = "----:";
+    const std::string raw = key.to8Bit(true);
+    if (raw.rfind(prefix, 0) != 0) return false;
+    const std::string::size_type separator = raw.find(':', prefix.size());
+    if (separator == std::string::npos || separator == prefix.size()) return false;
+    if (separator + 1 >= raw.size()) return false;
+
+    const std::string meanText = raw.substr(prefix.size(), separator - prefix.size());
+    const std::string descriptionText = raw.substr(separator + 1);
+    if (meanText.empty() || descriptionText.empty()) return false;
+
+    mean = TagLib::String(meanText.c_str(), TagLib::String::UTF8);
+    description = TagLib::String(descriptionText.c_str(), TagLib::String::UTF8);
+    return !mean.isEmpty() && !description.isEmpty();
+}
+
+static TagLib::ByteVector RenderMP4Atom(const TagLib::ByteVector &name,
+                                        const TagLib::ByteVector &data)
+{
+    return TagLib::ByteVector::fromUInt(data.size() + 8) + name + data;
+}
+
 // TagLib's MP4::Item does not model per-`data` atom locale bytes (such as
 // 0x43411A41 for Canadian French), duplicate same-key `ilst` occurrences, or
 // non-UTF-8 text encodings (such as UTF-16BE `data` type 2 on `©cmt`/`©pub`).
@@ -299,6 +328,54 @@ public:
         return lhs == rhs;
     }
 
+    TagLib::ByteVector renderItemPreservingFreeformName(
+        const TagLib::String &itemName,
+        const TagLib::MP4::Item &item) const
+    {
+        TagLib::String mean;
+        TagLib::String description;
+        if (!ParseMP4FreeformKey(itemName, mean, description)) {
+            return TagLib::MP4::ItemFactory::renderItem(itemName, item);
+        }
+
+        TagLib::ByteVector data;
+        data.append(RenderMP4Atom(
+            "mean",
+            TagLib::ByteVector::fromUInt(0) + mean.data(TagLib::String::UTF8)
+        ));
+        data.append(RenderMP4Atom(
+            "name",
+            TagLib::ByteVector::fromUInt(0) + description.data(TagLib::String::UTF8)
+        ));
+
+        TagLib::MP4::AtomDataType type = item.atomDataType();
+        if (type == TagLib::MP4::TypeUndefined) {
+            type = item.toStringList().isEmpty()
+                ? TagLib::MP4::TypeImplicit
+                : TagLib::MP4::TypeUTF8;
+        }
+        if (type == TagLib::MP4::TypeUTF8) {
+            for (const auto &value : item.toStringList()) {
+                data.append(RenderMP4Atom(
+                    "data",
+                    TagLib::ByteVector::fromUInt(type) +
+                        TagLib::ByteVector(4, '\0') +
+                        value.data(TagLib::String::UTF8)
+                ));
+            }
+        } else {
+            for (const auto &value : item.toByteVectorList()) {
+                data.append(RenderMP4Atom(
+                    "data",
+                    TagLib::ByteVector::fromUInt(type) +
+                        TagLib::ByteVector(4, '\0') +
+                        value
+                ));
+            }
+        }
+        return RenderMP4Atom("----", data);
+    }
+
     std::pair<TagLib::String, TagLib::MP4::Item> parseItem(
         const TagLib::MP4::Atom *atom,
         const TagLib::ByteVector &data) const override
@@ -343,7 +420,7 @@ public:
             }
             return TagLib::ByteVector();
         }
-        return TagLib::MP4::ItemFactory::renderItem(itemName, item);
+        return renderItemPreservingFreeformName(itemName, item);
     }
 
     bool hasUnparsedKey(const TagLib::String &key) const {
@@ -460,12 +537,12 @@ public:
                     plannedILSTPayload_.append(entry.renderedAtom);
                     handledKeys.insert(entry.key);
                 } else if (handledKeys.insert(entry.key).second) {
-                    plannedILSTPayload_.append(TagLib::MP4::ItemFactory::renderItem(entry.key, currentItem));
+                    plannedILSTPayload_.append(renderItemPreservingFreeformName(entry.key, currentItem));
                 }
             }
             for (const auto &[name, item] : tag->itemMap()) {
                 if (handledKeys.count(name) == 0) {
-                    plannedILSTPayload_.append(TagLib::MP4::ItemFactory::renderItem(name, item));
+                    plannedILSTPayload_.append(renderItemPreservingFreeformName(name, item));
                 }
             }
             hasPlan_ = true;

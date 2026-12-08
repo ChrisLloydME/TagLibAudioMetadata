@@ -359,6 +359,8 @@ try TagLibMetadataManager.writeStructuredMetadataWithVerification(
 
 Supported write types are `stringList`, `bool`, `int`, `uint`, `byte`, `longLong`, and `intPair`. Inspection-only types such as `coverArtList`, `byteVectorList`, `void`, and `stem` are rejected by structured-payload validation; omit them. Use the `artwork` collection for `covr`. Set `remove: true` on an atom to remove that exact native key.
 
+A freeform key is `----:<mean>:<name>`. The mean and name are addressed exactly and case-sensitively; a name may itself contain `:`, such as `----:com.apple.iTunes:foo:bar:baz`. Updating or removing that key affects only the exact atom, retaining the original name spelling and leaving adjacent atoms unchanged.
+
 ### ASF attributes
 
 ASF attributes preserve key, type, language, and stream; they are upserts, not replace-all collections. `string`, `bool`, `int`, `int64`, and `binary` are writable. `guid` is inspection-only and rejected. An `int` update retains an unambiguous existing WORD/DWORD width; a new attribute uses DWORD. Ambiguous or overflowing WORD/DWORD updates reject. There is no individual structured deletion operation; use verified full erase only when deleting everything is intended.
