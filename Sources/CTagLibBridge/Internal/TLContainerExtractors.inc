@@ -301,21 +301,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.compilation = items["cpil"].toBool();
     }
 
-    // Apple/iTunes rating: present 0 = not explicit, 1 = explicit, 2 = clean.
-    // Unknown historic codes (for example 4) remain raw provenance instead of
-    // being silently recoded as explicit or clean.
-    if (items.contains("rtng")) {
-        const TagLib::MP4::Item &ratingItem = items["rtng"];
-        std::string ratingRaw = std::to_string(ratingItem.toInt());
-        TagLib::String ratingString(ratingRaw.c_str(), TagLib::String::UTF8);
-        SetExplicitAdvisoryFromRawValue(metadata, ratingString);
-    } else if (items.contains("----:com.apple.iTunes:ITUNESADVISORY")) {
-        SetExplicitAdvisoryFromRawValue(
-            metadata,
-            items["----:com.apple.iTunes:ITUNESADVISORY"].toStringList().toString()
-        );
-    }
-
     // Sort fields
     if (items.contains("sonm")) {
         metadata.sortTitle = TagStringToNSString(items["sonm"].toStringList().toString());
@@ -333,10 +318,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.sortComposer = TagStringToNSString(items["soco"].toStringList().toString());
     }
 
-    // Content Group owns ©grp. Grouping is the independent iTunes freeform.
-    if (items.contains("\xA9" "grp")) {
-        metadata.contentGroup = MP4TextItemValue(items, "\xA9" "grp") ?: @"";
-    }
     if (items.contains("----:com.apple.iTunes:GROUPING")) {
         metadata.grouping = TagStringToNSString(
             items["----:com.apple.iTunes:GROUPING"].toStringList().toString()
@@ -476,11 +457,53 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
     if (items.contains("\xA9" "mvn")) metadata.movement = MP4TextItemValue(items, "\xA9" "mvn") ?: @"";
     if (items.contains("\xA9" "mvi")) metadata.movementNumber = items["\xA9" "mvi"].toInt();
     if (items.contains("\xA9" "mvc")) metadata.movementCount = items["\xA9" "mvc"].toInt();
-    metadata.encodedBy = MP4TextItemValue(items, "\xA9" "enc") ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODEDBY");
-    metadata.encoderSettings = MP4TextItemValue(items, "\xA9" "too")
-        ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODERSETTINGS")
-        ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODING");
 
+    // Present native rtng always owns the advisory projection, including
+    // unknown historic codes. Registered freeform aliases are read only when
+    // the native atom is absent.
+    if (items.contains("rtng")) {
+        std::string ratingRaw = std::to_string(items["rtng"].toInt());
+        TagLib::String ratingString(ratingRaw.c_str(), TagLib::String::UTF8);
+        SetExplicitAdvisoryFromRawValue(metadata, ratingString);
+    } else {
+        NSString *aliasAdvisory = MP4PreferredAliasValue(
+            items,
+            @[@"ITUNESADVISORY", @"ADVISORY", @"EXPLICITCONTENT", @"EXPLICIT"]
+        );
+        if (aliasAdvisory.length > 0) {
+            SetExplicitAdvisoryFromRawValue(metadata, NSStringToTagString(aliasAdvisory));
+        }
+    }
+
+    NSString *nativePublisher = MP4TextItemValue(items, "\xA9" "pub");
+    metadata.label = nativePublisher
+        ?: MP4PreferredAliasValue(items, @[@"LABEL", @"PUBLISHER"])
+        ?: metadata.label;
+
+    // Content Group owns ©grp. Grouping is the independent iTunes freeform.
+    NSString *nativeContentGroup = MP4TextItemValue(items, "\xA9" "grp");
+    metadata.contentGroup = nativeContentGroup
+        ?: MP4PreferredAliasValue(items, @[@"CONTENTGROUP"])
+        ?: metadata.contentGroup;
+
+    NSString *nativeWork = MP4TextItemValue(items, "\xA9" "wrk");
+    metadata.work = nativeWork
+        ?: MP4PreferredAliasValue(items, @[@"WORK"])
+        ?: metadata.work;
+
+    metadata.encodedBy = MP4TextItemValue(items, "\xA9" "enc")
+        ?: MP4PreferredAliasValue(items, @[@"ENCODEDBY"])
+        ?: metadata.encodedBy;
+    metadata.encoderSettings = MP4TextItemValue(items, "\xA9" "too")
+        ?: MP4PreferredAliasValue(items, @[@"ENCODERSETTINGS", @"ENCODING"])
+        ?: metadata.encoderSettings;
+
+    if (items.contains("plID")) {
+        metadata.itunesAlbumId = [NSString stringWithFormat:@"%lld", items["plID"].toLongLong()];
+    } else {
+        NSString *aliasAlbumID = MP4PreferredAliasValue(items, @[@"ITUNESALBUMID"]);
+        if (aliasAlbumID.length > 0) metadata.itunesAlbumId = aliasAlbumID;
+    }
 }
 
 // Extract Xiph Comment metadata (FLAC, OGG Vorbis, Opus, etc.)

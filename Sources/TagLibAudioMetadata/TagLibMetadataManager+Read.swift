@@ -225,16 +225,50 @@ extension TagLibMetadataManager {
             }
         }
 
-        func freeformText(_ description: String) -> String? {
-            if let atom = structured.mp4Atoms.first(where: {
-                $0.freeformDescription?.caseInsensitiveCompare(description) == .orderedSame
-            }) {
-                return nonEmpty(atom.values.first ?? atom.value)
+        func freeformAliasText(_ descriptions: [String]) -> String? {
+            // Registered alias spellings are matched case-insensitively. The
+            // exact canonical spelling wins first, in registered order;
+            // otherwise the first matching atom in native order is used.
+            for description in descriptions {
+                let key = "----:com.apple.iTunes:\(description)"
+                if let atom = structured.mp4Atoms.first(where: { $0.key == key }),
+                   let value = nonEmpty(atom.values.first ?? atom.value) {
+                    return value
+                }
             }
-            let expected = "----:COM.APPLE.ITUNES:\(description)".uppercased()
-            return rawDump.properties.first {
-                $0.key.uppercased() == expected
-            }?.values.first
+            for atom in structured.mp4Atoms {
+                guard let description = atom.freeformDescription,
+                      descriptions.contains(where: {
+                          description.caseInsensitiveCompare($0) == .orderedSame
+                      }),
+                      let value = nonEmpty(atom.values.first ?? atom.value) else { continue }
+                return value
+            }
+            for description in descriptions {
+                let expected = "----:com.apple.iTunes:\(description)".uppercased()
+                if let entry = rawDump.properties.first(where: { $0.key.uppercased() == expected }),
+                   let value = nonEmpty(entry.values.first) {
+                    return value
+                }
+            }
+            return nil
+        }
+
+        func freeformText(_ description: String) -> String? {
+            freeformAliasText([description])
+        }
+
+        func parsedNativeAdvisory(_ rawValue: String?) -> (advisory: ExplicitAdvisory, raw: String?)? {
+            guard let rawValue else { return nil }
+            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return (.unspecified, nil) }
+            guard let code = Int(trimmed) else { return (.unspecified, trimmed) }
+            switch code {
+            case 0: return (.notExplicit, nil)
+            case 1: return (.explicit, nil)
+            case 2: return (.clean, nil)
+            default: return (.unspecified, String(code))
+            }
         }
 
         // YEAR is read from its declared native slot with the complete stored
@@ -300,14 +334,20 @@ extension TagLibMetadataManager {
         // Exact MP4 target atoms take precedence over the engine PropertyMap
         // projection for the fields whose native slots changed in 2.2.
         let conductor = mp4Text("\u{00A9}con") ?? meta.conductor
-        let publisher = mp4Text("\u{00A9}pub") ?? meta.label
+        let publisher = isMP4
+            ? (mp4Text("\u{00A9}pub")
+                ?? freeformAliasText(["LABEL", "PUBLISHER"])
+                ?? meta.label)
+            : meta.label
         let contentGroup: String?
         let grouping: String?
         let work: String?
         if isMP4 {
             contentGroup = mp4Text("\u{00A9}grp")
-            grouping = mp4Text("----:com.apple.iTunes:GROUPING")
-            work = mp4Text("\u{00A9}wrk") ?? mp4Text("----:com.apple.iTunes:WORK")
+                ?? freeformAliasText(["CONTENTGROUP"])
+                ?? nonEmpty(meta.contentGroup)
+            grouping = freeformAliasText(["GROUPING"])
+            work = mp4Text("\u{00A9}wrk") ?? freeformAliasText(["WORK"])
         } else if isID3 {
             contentGroup = frameValue("TIT1")
             grouping = frameValue("GRP1")
@@ -323,20 +363,30 @@ extension TagLibMetadataManager {
         }
         let asfArtists = isASF ? asfText("WM/ARTISTS") : nil
         let encodedBy = isMP4
-            ? (mp4Text("\u{00A9}enc") ?? mp4Text("----:com.apple.iTunes:ENCODEDBY"))
+            ? (mp4Text("\u{00A9}enc") ?? freeformAliasText(["ENCODEDBY"]))
             : (isID3 ? frameValue("TENC") : (isASF ? asfText("WM/EncodedBy") : (isNativeText ? firstRawValue(for: ["ENCODEDBY"]) : meta.encodedBy)))
         let encoderSettings = isMP4
-            ? (mp4Text("\u{00A9}too") ?? mp4Text("----:com.apple.iTunes:ENCODERSETTINGS") ?? mp4Text("----:com.apple.iTunes:ENCODING"))
+            ? (mp4Text("\u{00A9}too") ?? freeformAliasText(["ENCODERSETTINGS", "ENCODING"]))
             : (isID3 ? frameValue("TSSE") : (isASF ? asfText("WM/EncodingSettings") : (isNativeText ? firstRawValue(for: ["ENCODING", "ENCODERSETTINGS"]) : meta.encoderSettings)))
-        let mediaType = mp4Text("----:com.apple.iTunes:MEDIA") ?? meta.mediaType
-        let itunesAlbumID = mp4Integer("plID").map(String.init) ?? meta.itunesAlbumId
+        let mediaType = isMP4
+            ? (freeformAliasText(["MEDIA"]) ?? meta.mediaType)
+            : meta.mediaType
+        let itunesAlbumID: String? = {
+            guard isMP4 else { return meta.itunesAlbumId }
+            if let atom = mp4ByKey["plID"] {
+                return mp4Integer("plID").map(String.init) ?? nonEmpty(atom.value) ?? ""
+            }
+            return freeformAliasText(["ITUNESALBUMID"]) ?? meta.itunesAlbumId
+        }()
         let itunesArtistID = mp4Integer("atID").map(String.init) ?? meta.itunesArtistId
         let itunesCatalogID = mp4Integer("cnID").map(String.init) ?? meta.itunesCatalogId
         let itunesGenreID = mp4Integer("geID").map(String.init) ?? meta.itunesGenreId
         let itunesComposerID = mp4Integer("cmID").map(String.init) ?? ""
         let itunesCountryID = mp4Integer("sfID").map(String.init) ?? ""
         let itunesMediaType = mp4Integer("stik").map(String.init) ?? meta.itunesMediaType
-        let explicitAdvisoryRawValue = nonEmpty(meta.explicitAdvisoryRawValue as String?)
+        let nativeAdvisory = isMP4
+            ? mp4ByKey["rtng"].flatMap { parsedNativeAdvisory($0.value) }
+            : nil
         let itunesGapless = mp4Bool("pgap") ?? false
         let itunesHDVideo = mp4Bool("hdvd") ?? false
         let itunesOwner = mp4Text("ownr") ?? ""
@@ -390,14 +440,24 @@ extension TagLibMetadataManager {
 
         let explicitSource = explicitValueSource(
             from: rawDump,
-            fallback: meta.explicitAdvisory != .unspecified
+            fallback: nativeAdvisory != nil
+                || meta.explicitAdvisory != .unspecified
+                || meta.explicitAdvisoryRawValue != nil
         )
         let artworkSource: MetadataValueSource = (meta.artworkData as Data?) == nil ? .none : .nativeTag
-        let explicitAdvisory: ExplicitAdvisory = switch meta.explicitAdvisory {
-        case .notExplicit: .notExplicit
-        case .clean: .clean
-        case .explicit: .explicit
-        default: .unspecified
+        let explicitAdvisory: ExplicitAdvisory
+        let explicitAdvisoryRawValue: String?
+        if let nativeAdvisory {
+            explicitAdvisory = nativeAdvisory.advisory
+            explicitAdvisoryRawValue = nativeAdvisory.raw
+        } else {
+            explicitAdvisory = switch meta.explicitAdvisory {
+            case .notExplicit: .notExplicit
+            case .clean: .clean
+            case .explicit: .explicit
+            default: .unspecified
+            }
+            explicitAdvisoryRawValue = nonEmpty(meta.explicitAdvisoryRawValue)
         }
         let customFields = meta.customFields ?? [:]
         let customFieldValues = customFields.reduce(into: [String: [String]]()) { result, field in

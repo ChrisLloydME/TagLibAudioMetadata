@@ -1,0 +1,237 @@
+import Foundation
+import Testing
+import CTagLibBridge
+import TagLibAudioMetadata
+
+/// Regression coverage for F-01 native/freeform read precedence and the F-14
+/// case-variant freeform reads. The bridge model and the Swift projection are
+/// asserted separately so a defect in either layer stays attributable.
+struct MP4ReadAliasPrecedenceTests {
+    private static let freeformPrefix = "----:com.apple.iTunes:"
+
+    private func withM4A(_ body: (URL) throws -> Void) throws {
+        try HardeningFixture.withCopy("m4a", name: "testAudioFile", body)
+    }
+
+    private func seed(_ atoms: [StructuredMP4Atom], at url: URL) throws {
+        try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+            StructuredMetadata(mp4Atoms: atoms),
+            to: url
+        )
+    }
+
+    private func conflictingAtoms() -> [StructuredMP4Atom] {
+        [
+            .init(key: "rtng", type: "byte", value: "1"),
+            .init(key: "\u{00A9}pub", type: "stringList", values: ["NativePub"]),
+            .init(key: "plID", type: "longLong", value: "12345"),
+            .init(key: "\u{00A9}grp", type: "stringList", values: ["NativeCG"]),
+            .init(key: "\u{00A9}wrk", type: "stringList", values: ["NativeWork"]),
+            .init(key: "\u{00A9}enc", type: "stringList", values: ["NativeEncoder"]),
+            .init(key: "\u{00A9}too", type: "stringList", values: ["NativeSettings"]),
+            .init(key: Self.freeformPrefix + "ITUNESADVISORY", type: "stringList", values: ["2"]),
+            .init(key: Self.freeformPrefix + "LABEL", type: "stringList", values: ["FreeformPub"]),
+            .init(key: Self.freeformPrefix + "ITUNESALBUMID", type: "stringList", values: ["99999"]),
+            .init(key: Self.freeformPrefix + "CONTENTGROUP", type: "stringList", values: ["FreeformCG"]),
+            .init(key: Self.freeformPrefix + "WORK", type: "stringList", values: ["FreeformWork"]),
+            .init(key: Self.freeformPrefix + "ENCODEDBY", type: "stringList", values: ["FreeformEncoder"]),
+            .init(key: Self.freeformPrefix + "ENCODERSETTINGS", type: "stringList", values: ["FreeformSettings"]),
+            .init(key: Self.freeformPrefix + "UNRELATED", type: "stringList", values: ["Keep"]),
+        ]
+    }
+
+    @Test func nativeValuesPrecedeConflictingAliasesInBridgeAndSwift() throws {
+        try withM4A { url in
+            try seed(conflictingAtoms(), at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.explicitAdvisory == .explicit)
+            #expect(bridge.explicitAdvisoryRawValue == nil)
+            #expect(bridge.label == "NativePub")
+            #expect(bridge.itunesAlbumId == "12345")
+            #expect(bridge.contentGroup == "NativeCG")
+            #expect(bridge.work == "NativeWork")
+            #expect(bridge.encodedBy == "NativeEncoder")
+            #expect(bridge.encoderSettings == "NativeSettings")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.explicitAdvisory == .explicit)
+            #expect(swift.explicitAdvisoryRawValue == nil)
+            #expect(swift.publisher == "NativePub")
+            #expect(swift.itunesAlbumID == "12345")
+            #expect(swift.contentGroup == "NativeCG")
+            #expect(swift.work == "NativeWork")
+            #expect(swift.encodedBy == "NativeEncoder")
+            #expect(swift.encoderSettings == "NativeSettings")
+
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(snapshot.basic.explicitAdvisory == .explicit)
+            #expect(snapshot.basic.publisher == "NativePub")
+            #expect(snapshot.basic.itunesAlbumID == "12345")
+            #expect(snapshot.basic.contentGroup == "NativeCG")
+
+            let atoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            #expect(atoms.first { $0.key == "rtng" }?.value == "1")
+            #expect(atoms.first { $0.key == "\u{00A9}pub" }?.value == "NativePub")
+            #expect(atoms.first { $0.key == "plID" }?.value == "12345")
+            #expect(atoms.first { $0.key == "\u{00A9}grp" }?.value == "NativeCG")
+            for alias in [
+                "ITUNESADVISORY", "LABEL", "ITUNESALBUMID", "CONTENTGROUP",
+                "WORK", "ENCODEDBY", "ENCODERSETTINGS", "UNRELATED",
+            ] {
+                #expect(atoms.contains { $0.key == Self.freeformPrefix + alias },
+                        "The conflicting alias \(alias) must remain an exact untouched atom")
+            }
+        }
+    }
+
+    @Test func aliasOnlyCaseVariantsProjectFromBridgeAndSwift() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: Self.freeformPrefix + "itunesadvisory", type: "stringList", values: ["2"]),
+                .init(key: Self.freeformPrefix + "Label", type: "stringList", values: ["AliasPub"]),
+                .init(key: Self.freeformPrefix + "ItunesAlbumId", type: "stringList", values: ["777"]),
+                .init(key: Self.freeformPrefix + "ContentGroup", type: "stringList", values: ["AliasCG"]),
+            ], at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.explicitAdvisory == .clean)
+            #expect(bridge.label == "AliasPub")
+            #expect(bridge.itunesAlbumId == "777")
+            #expect(bridge.contentGroup == "AliasCG")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.explicitAdvisory == .clean)
+            #expect(swift.publisher == "AliasPub")
+            #expect(swift.itunesAlbumID == "777")
+            #expect(swift.contentGroup == "AliasCG")
+
+            let atoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            for exactKey in [
+                "itunesadvisory", "Label", "ItunesAlbumId", "ContentGroup",
+            ] {
+                #expect(atoms.contains { $0.key == Self.freeformPrefix + exactKey },
+                        "Structured reads must retain the exact alias key \(exactKey)")
+                #expect(!atoms.contains { $0.key == Self.freeformPrefix + exactKey.uppercased() },
+                        "Alias reads must not synthesize the canonical spelling \(exactKey.uppercased())")
+            }
+        }
+    }
+
+    @Test func unknownNativeAdvisoryStaysRawAndSuppressesKnownAlias() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "rtng", type: "byte", value: "9"),
+                .init(key: Self.freeformPrefix + "ITUNESADVISORY", type: "stringList", values: ["2"]),
+            ], at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.explicitAdvisory == .unspecified)
+            #expect(bridge.explicitAdvisoryRawValue == "9")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.explicitAdvisory == .unspecified)
+            #expect(swift.explicitAdvisoryRawValue == "9")
+
+            let atoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            #expect(atoms.first { $0.key == "rtng" }?.value == "9")
+            #expect(atoms.contains { $0.key == Self.freeformPrefix + "ITUNESADVISORY" })
+        }
+    }
+
+    @Test func registeredAliasCaseConflictsResolveToTheExactRegisteredSpelling() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: Self.freeformPrefix + "LABEL", type: "stringList", values: ["CanonicalLabel"]),
+                .init(key: Self.freeformPrefix + "Label", type: "stringList", values: ["VariantLabel"]),
+                .init(key: Self.freeformPrefix + "PUBLISHER", type: "stringList", values: ["PublisherAlias"]),
+                .init(key: Self.freeformPrefix + "ITUNESADVISORY", type: "stringList", values: ["1"]),
+                .init(key: Self.freeformPrefix + "itunesadvisory", type: "stringList", values: ["2"]),
+                .init(key: Self.freeformPrefix + "ITUNESALBUMID", type: "stringList", values: ["111"]),
+                .init(key: Self.freeformPrefix + "ItunesAlbumId", type: "stringList", values: ["222"]),
+                .init(key: Self.freeformPrefix + "CONTENTGROUP", type: "stringList", values: ["CanonicalCG"]),
+                .init(key: Self.freeformPrefix + "ContentGroup", type: "stringList", values: ["VariantCG"]),
+            ], at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.explicitAdvisory == .explicit)
+            #expect(bridge.label == "CanonicalLabel")
+            #expect(bridge.itunesAlbumId == "111")
+            #expect(bridge.contentGroup == "CanonicalCG")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.explicitAdvisory == .explicit)
+            #expect(swift.publisher == "CanonicalLabel")
+            #expect(swift.itunesAlbumID == "111")
+            #expect(swift.contentGroup == "CanonicalCG")
+
+            let atoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            #expect(atoms.filter { $0.freeformDescription?.caseInsensitiveCompare("LABEL") == .orderedSame }.count == 2)
+        }
+    }
+
+    @Test func caseVariantFreeformReadsMatchInBridgeAndSwift() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}too", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "Grouping", type: "stringList", values: ["CaseGroup"]),
+                .init(key: Self.freeformPrefix + "Work", type: "stringList", values: ["CaseWork"]),
+                .init(key: Self.freeformPrefix + "EncodedBy", type: "stringList", values: ["CaseEncoder"]),
+                .init(key: Self.freeformPrefix + "EncoderSettings", type: "stringList", values: ["CaseSettings"]),
+                .init(key: Self.freeformPrefix + "Media", type: "stringList", values: ["CaseMedia"]),
+            ], at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.grouping == "CaseGroup")
+            #expect(bridge.work == "CaseWork")
+            #expect(bridge.encodedBy == "CaseEncoder")
+            #expect(bridge.encoderSettings == "CaseSettings")
+            #expect(bridge.mediaType == "CaseMedia")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.grouping == "CaseGroup")
+            #expect(swift.work == "CaseWork")
+            #expect(swift.encodedBy == "CaseEncoder")
+            #expect(swift.encoderSettings == "CaseSettings")
+            #expect(swift.mediaType == "CaseMedia")
+
+            let structured = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+            for exactKey in ["Grouping", "Work", "EncodedBy", "EncoderSettings", "Media"] {
+                #expect(structured.mp4Atoms.contains { $0.key == Self.freeformPrefix + exactKey })
+                #expect(!structured.mp4Atoms.contains { $0.key == Self.freeformPrefix + exactKey.uppercased() })
+            }
+        }
+    }
+
+    @Test func unrelatedBasicEditPreservesConflictingAtomsAndReads() throws {
+        try withM4A { url in
+            try seed(conflictingAtoms(), at: url)
+            let before = try IndependentMP4Probe.read(url)
+
+            try TagLibMetadataManager.updateBasicMetadata(at: url) {
+                $0.title = "Unrelated Title"
+            }
+
+            let after = try IndependentMP4Probe.read(url)
+            #expect(after.items.filter { $0.key != "\u{00A9}nam" }
+                == before.items.filter { $0.key != "\u{00A9}nam" },
+                "An unrelated Basic edit must not rewrite native owners or compatibility aliases")
+            #expect(after.values.filter { $0.key != "\u{00A9}nam" }
+                == before.values.filter { $0.key != "\u{00A9}nam" })
+            #expect(after.audio == before.audio)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.explicitAdvisory == .explicit)
+            #expect(bridge.label == "NativePub")
+            #expect(bridge.itunesAlbumId == "12345")
+            #expect(bridge.contentGroup == "NativeCG")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.title == "Unrelated Title")
+            #expect(swift.explicitAdvisory == .explicit)
+            #expect(swift.publisher == "NativePub")
+            #expect(swift.itunesAlbumID == "12345")
+            #expect(swift.contentGroup == "NativeCG")
+        }
+    }
+}

@@ -67,6 +67,42 @@ static NSString * _Nullable MP4FreeformDescriptionForItemKey(const TagLib::Strin
     return TrimmedStringOrNil([NSString stringWithUTF8String:rawKey.substr(prefix.size()).c_str()]);
 }
 
+static NSString * _Nullable MP4FreeformValueString(const TagLib::MP4::Item &item)
+{
+    return TrimmedStringOrNil(TagStringToNSString(item.toStringList().toString(", ")));
+}
+
+// Registered MP4 freeform aliases are matched case-insensitively. The exact
+// canonical spelling wins first, in registered alias order; otherwise the
+// first matching atom in native item order is used. Callers apply this only
+// when the corresponding native atom is absent.
+static NSString * _Nullable MP4PreferredAliasValue(
+    const TagLib::MP4::ItemMap &items,
+    NSArray<NSString *> *aliases)
+{
+    if (aliases.count == 0) return nil;
+
+    for (NSString *alias in aliases) {
+        TagLib::String key = NSStringToTagString(
+            [@"----:com.apple.iTunes:" stringByAppendingString:alias]
+        );
+        if (!items.contains(key)) continue;
+        NSString *value = MP4FreeformValueString(items[key]);
+        if (value.length) return value;
+    }
+
+    for (const auto &[key, item] : items) {
+        NSString *description = MP4FreeformDescriptionForItemKey(key);
+        if (!description.length) continue;
+        for (NSString *alias in aliases) {
+            if ([description caseInsensitiveCompare:alias] != NSOrderedSame) continue;
+            NSString *value = MP4FreeformValueString(item);
+            if (value.length) return value;
+        }
+    }
+    return nil;
+}
+
 static void RemoveMP4OwnedAliases(TagLib::MP4::Tag *tag, NSArray<NSString *> *names)
 {
     TagLib::StringList removals;
