@@ -166,7 +166,7 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 ### WAV, AIFF, and RIFF INFO
 
 - Basic and typed Patch WAV writes target ID3v2 and leave RIFF INFO untouched. Structured WAV writes use the `riffPolicy`: `.preserveInfo` (default) keeps INFO, `.id3v2Only` removes it after writing ID3v2, and `.syncBasicFieldsToInfo` is reserved and rejects before staging.
-- Raw PropertyMap edits on WAV follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2.
+- Raw PropertyMap edits on WAV follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2. An existing INFO owner is single-valued; a raw multi-value request for that key rejects before mutation and leaves the bytes and owner unchanged.
 - A verified deletion that would expose a retained INFO fallback is rejected; use a raw deletion to clear both surfaces.
 - AIFF/AIFF-C structured writes use ID3v2. They have no RIFF INFO surface, so `.id3v2Only` has no additional effect there; `.syncBasicFieldsToInfo` still rejects as unsupported. The shared capability container mask still lists `riffInfo`; treat that entry as WAV-specific.
 - `RIFFMetadataWritePolicy` is ignored by formats other than WAV and AIFF/AIFF-C. Passing `.syncBasicFieldsToInfo` to MP4, ASF, or Xiph does not throw, but it also does not synchronize anything.

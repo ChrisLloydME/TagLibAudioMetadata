@@ -176,6 +176,28 @@ static BOOL WriteRawPropertyMapToFile(FileType &file,
     return YES;
 }
 
+static BOOL ValidateWAVInfoMultiValueRequest(
+    TagLib::RIFF::WAV::File *wav,
+    NSDictionary<NSString *, NSArray<NSString *> *> *properties,
+    NSError **error)
+{
+    if (!wav || !wav->InfoTag()) return YES;
+    const TagLib::PropertyMap info = wav->InfoTag()->properties();
+    for (NSString *key in properties ?: @{}) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed || properties[key].count <= 1) continue;
+        if (!info.contains(NSStringToTagString(trimmed))) continue;
+        if (error) {
+            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                         code:9255
+                                     userInfo:@{ NSLocalizedDescriptionKey :
+                [NSString stringWithFormat:@"RIFF INFO property %@ cannot store multiple values; use a single value or an ID3v2-only key", trimmed] }];
+        }
+        return NO;
+    }
+    return YES;
+}
+
 template <typename FileType>
 static BOOL WriteRawPropertyMapValuesToFile(FileType &file,
                                             NSDictionary<NSString *, NSArray<NSString *> *> *properties,
@@ -195,6 +217,9 @@ static BOOL WriteRawPropertyMapValuesToFile(FileType &file,
         }
         TLog(@"Failed to open %@ for raw multi-value property-map writing", logContext);
         return NO;
+    }
+    if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(&file)) {
+        if (!ValidateWAVInfoMultiValueRequest(wav, properties, error)) return NO;
     }
 
     const auto existing = VisibleMetadataProperties(&file);

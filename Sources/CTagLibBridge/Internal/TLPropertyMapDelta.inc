@@ -422,6 +422,7 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     // into ID3v2 and duplicates INFO values. Apply the delta to the surface(s)
     // that actually own each key, and create new keys in ID3v2.
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
+        if (!ValidateWAVInfoMultiValueRequest(wav, valuesToSet, error)) return NO;
         TagLib::PropertyMap info = wav->InfoTag()->properties();
         TagLib::PropertyMap id3 = wav->ID3v2Tag()->properties();
         bool infoChanged = false;

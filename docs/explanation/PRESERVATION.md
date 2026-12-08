@@ -175,7 +175,7 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 - `.id3v2Only`: write structured ID3v2 data, then remove RIFF INFO.
 - `.syncBasicFieldsToInfo`: reserved and not implemented; rejects for WAV/AIFF with `unsupportedWritePolicy`.
 
-Basic and typed Patch WAV writes target ID3v2 and always leave RIFF INFO untouched. Raw PropertyMap edits follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2.
+Basic and typed Patch WAV writes target ID3v2 and always leave RIFF INFO untouched. Raw PropertyMap edits follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2. An existing INFO key cannot store multiple values; a raw multi-value request for it rejects before mutation and preserves the original owner and bytes.
 
 ### ASF boundaries
 
