@@ -291,8 +291,13 @@ extension TagLibMetadataManager {
                 // 16-bit integer, so the schema's wider text range would be
                 // truncated by the MP4 codec.
                 maximum = Int(Int16.max)
-            case .itunesArtistID, .itunesGenreID:
-                maximum = Int(UInt32.max)
+            case .itunesArtistID, .itunesGenreID,
+                 .itunesComposerID, .itunesCountryID,
+                 .tvEpisode, .tvSeason:
+                // These six owners use TagLib's four-byte UInt handler,
+                // rendered as QuickTime signed type 21. Values above
+                // Int32.max are negative to external readers.
+                maximum = Int(Int32.max)
             default:
                 maximum = constraint.maximum
             }

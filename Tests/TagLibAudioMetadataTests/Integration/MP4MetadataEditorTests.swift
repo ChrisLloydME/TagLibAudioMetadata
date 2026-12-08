@@ -45,7 +45,7 @@ struct MP4MetadataEditorTests {
             let result = try PublicSurfaceAdapters.invoke(.facadeApplyMP4EditorPatch, url: url, input:
                 .mp4EditorPatch([
                     .itunesAlbumID: .integer(6_829_122_415),
-                    .itunesArtistID: .integer(Int(UInt32.max)),
+                    .itunesArtistID: .integer(Int(Int32.max)),
                     .itunesCatalogID: .remove,
                 ], RawMetadataPatch(valuesToSet: ["EDITOR_NOTE": ["New", "New"]]),
                     expectedVersion: try #require(snapshot.fileVersion)))
@@ -54,7 +54,7 @@ struct MP4MetadataEditorTests {
             let edited = try ContractMP4Oracle.read(url)
             evidence.check("native.album", try edited.integer("plID") == 6_829_122_415)
             #expect(edited.values["plID"]?.first?.count == 8)
-            #expect(try edited.integer("atID") == Int(UInt32.max))
+            #expect(try edited.integer("atID") == Int(Int32.max))
             #expect(edited.values["atID"]?.first?.count == 4)
             evidence.check("native.catalog.absent", edited.items["cnID"] == nil)
             evidence.check("legacy.albumAlias.preserved", edited.items[legacy] == original.items[legacy])
@@ -204,7 +204,7 @@ struct MP4MetadataEditorTests {
             // Edit every newly supported field + raw delta in a single transaction.
             try TagLibMetadataManager.applyMP4MetadataEditorPatch(
                 [
-                    .itunesGenreID: .integer(Int(UInt32.max)),
+                    .itunesGenreID: .integer(Int(Int32.max)),
                     .itunesMediaType: .integer(255),
                     .itunesPurchaseDate: .text("  2026-06-07 08:09:10  "),
                     .itunesAccount: .text("edited@example.com"),
@@ -221,7 +221,7 @@ struct MP4MetadataEditorTests {
                 expectedVersion: try #require(snapshot.fileVersion)
             )
             let editedOracle = try ContractMP4Oracle.read(url)
-            #expect(try editedOracle.integer("geID") == Int(UInt32.max))
+            #expect(try editedOracle.integer("geID") == Int(Int32.max))
             #expect(editedOracle.values["geID"]?.first?.count == 4)
             #expect(try editedOracle.integer("stik") == 255)
             #expect(editedOracle.values["stik"]?.first?.count == 1)
@@ -2454,11 +2454,11 @@ struct MP4MetadataEditorTests {
             let raw = RawMetadataPatch(valuesToSet: ["TITLE": ["Must not save"]])
             let invalidEdits: [(MetadataFieldKey, Int, Int)] = [
                 (.itunesAlbumID, -1, Int.max),
-                (.itunesArtistID, Int(UInt32.max) + 1, Int(UInt32.max)),
-                (.itunesGenreID, Int(UInt32.max) + 1, Int(UInt32.max)),
+                (.itunesArtistID, Int(Int32.max) + 1, Int(Int32.max)),
+                (.itunesGenreID, Int(Int32.max) + 1, Int(Int32.max)),
                 (.itunesMediaType, 256, 255),
-                (.itunesComposerID, -1, Int(UInt32.max)),
-                (.itunesCountryID, Int(UInt32.max) + 1, Int(UInt32.max)),
+                (.itunesComposerID, -1, Int(Int32.max)),
+                (.itunesCountryID, Int(Int32.max) + 1, Int(Int32.max)),
                 (.explicitContent, -1, 2),
                 (.explicitContent, 4, 2),
             ]

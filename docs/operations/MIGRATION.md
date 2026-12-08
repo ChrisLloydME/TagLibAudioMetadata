@@ -1,5 +1,18 @@
 # Compatibility and migration
 
+## Post-0.8.4 MP4 integer repair
+
+The F-10 repair on `fix-and-rework` narrows MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` to `0...Int32.max`. These six owners use four-byte QuickTime signed type-21 atoms; the former `UInt32.max` allowance produced negative signed values for external readers even though the package's TagLib-based readback returned the original positive number. Typed `MetadataPatch`, Basic through the typed planner, `applyMP4MetadataEditorPatch` for its exposed IDs, low-level full-model `writeMetadata` for `atID`/`geID`, and structured `mp4Atoms` writes now enforce the same limit. Values above `Int32.max` reject before staging and leave the original file unchanged.
+
+`plID` and `cnID` retain their eight-byte signed type-21 representation and nonnegative input range through `Int.max`. Non-MP4 text-backed destinations keep their existing wider schema ranges. The one-byte `stik` media-kind value remains `0...255` for API compatibility and is explicitly deferred: external readers may interpret `128...255` as negative. See [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md) and [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md).
+
+### Migration actions
+
+1. Reject or clamp UI input for MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` at `Int32.max` instead of `UInt32.max`.
+2. Keep MP4 Album and Catalog IDs (`plID`/`cnID`) on their existing nonnegative `Int` range.
+3. Expect `MetadataPatchValidationError.integerOutOfRange` for typed/Basic/editor overflows and an explicit low-level or structured rejection for the corresponding bridge surfaces.
+4. If you use `stik` values above `127`, revalidate them with the external reader you depend on; the package has not changed that adjacent representation.
+
 ## Migrating from 0.8.3 to 0.8.4
 
 Version `0.8.4` (2026-11-30) is a feature update over `0.8.3`. It adds public API without removing any, and changes no dependency, mapping-contract identity or TagLib binary. It adds the native MP4 editor and changes MP4 write preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. No full acceptance campaign is recorded for this source; see [Status](STATUS.md), [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) and [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation).
@@ -21,12 +34,14 @@ Version `0.8.3` (2026-11-25) is a patch release over `0.8.2`. It removes no publ
 
 ### Store ID ranges
 
+This section describes the `0.8.3` release. The post-0.8.4 repair above supersedes the MP4 `atID`/`geID` limit and adds the composer, country and TV limits.
+
 `MetadataFieldSchema.integerConstraint` reports `0...Int.max` for `.itunesAlbumID`, `.itunesArtistID`, `.itunesCatalogID` and `.itunesGenreID`. That is a format-independent schema bound; a concrete destination can be narrower. On MP4, `plID` and `cnID` use 64-bit signed integer atoms with nonnegative inputs, so Album and Catalog IDs through `Int.max` round-trip. `atID` and `geID` use unsigned 32-bit atoms and reject above `UInt32.max` before staging. ID3, Xiph and APE destinations store the IDs as decimal text and accept the full nonnegative `Int` range. The direct bridge full-model writer applies the same MP4 atom widths.
 
 ### Migration actions
 
 1. Remove any shared `UInt32` cap on Album, Artist, Catalog or Genre Store ID inputs. Accept nonnegative `Int` at the shared schema or UI layer and surface `MetadataPatchValidationError.integerOutOfRange` for a concrete destination that is narrower.
-2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms; MP4 Artist and Genre IDs remain limited to `0...UInt32.max`.
+2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms. This historical `0.8.3` statement left MP4 Artist and Genre at `0...UInt32.max`; the post-0.8.4 repair above narrows them to `0...Int32.max`.
 3. Continue to use `MetadataPatch` with `.integer(Int)`; the direct bridge uses decimal strings and the same native widths.
 4. Pin production dependencies to a tagged release; use `0.8.3` or later rather than an untagged branch state.
 

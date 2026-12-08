@@ -222,7 +222,9 @@ static BOOL ValidateMP4NativeEncoding(NSString *key, NSString *type, NSDictionar
         case Kind::Byte:
             return ranged(255) ? YES : reject();
         case Kind::UInt:
-            return ranged(std::numeric_limits<unsigned int>::max()) ? YES : reject();
+            return ranged(IsMP4Signed32BitIdentifierKey(key)
+                ? static_cast<long long>(std::numeric_limits<int32_t>::max())
+                : static_cast<long long>(std::numeric_limits<unsigned int>::max())) ? YES : reject();
         case Kind::LongLong:
             return ranged(std::numeric_limits<long long>::max()) ? YES : reject();
         case Kind::TextOrInt:

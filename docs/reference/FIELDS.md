@@ -237,7 +237,7 @@ Column meanings:
 <!-- END GENERATED FIELD TABLES -->
 ## Container-specific numeric limits
 
-Global typed integer constraints are not a guarantee of native precision for every format. MP4 Track/Disc pairs accept components through 65535; this codec's independent Movement Number/Count atoms accept 0...32767. Semantic and Basic writes reject values outside those native limits before staging, rather than clamping or creating freeform duplicates. See [writing semantics](../guide/WRITING.md#native-ownership-and-integer-bounds).
+Global typed integer constraints are not a guarantee of native precision for every format. MP4 Track/Disc pairs accept components through 65535; this codec's independent Movement Number/Count atoms accept 0...32767. MP4 `plID` and `cnID` use eight-byte signed type-21 atoms through `Int.max`; MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` use four-byte signed type-21 atoms and are limited to `0...Int32.max`. The one-byte `stik` value remains `0...255`; external readers may interpret `128...255` as negative, which is a recorded deferred limitation rather than a claimed interoperability guarantee. Semantic and Basic writes reject values outside those native limits before staging, rather than clamping or creating freeform duplicates. See [writing semantics](../guide/WRITING.md#native-ownership-and-integer-bounds).
 
 ## Typed-patch value contract
 

@@ -30,7 +30,7 @@ struct MP4ExclusiveFieldTests {
         }
         let cases = [
             Case(field: .itunesAlbumID, key: "plID", value: 6_829_122_413, legacy: nil),
-            Case(field: .itunesArtistID, key: "atID", value: Int(UInt32.max), legacy: nil),
+            Case(field: .itunesArtistID, key: "atID", value: Int(Int32.max), legacy: nil),
             Case(field: .itunesCatalogID, key: "cnID", value: Int.max, legacy: nil),
             Case(field: .itunesGenreID, key: "geID", value: 6007, legacy: nil),
             Case(field: .itunesComposerID, key: "cmID", value: 9001, legacy: nil),
@@ -116,11 +116,11 @@ struct MP4ExclusiveFieldTests {
         }
     }
 
-    @Test func mp4UInt32StoreIDsRejectOverflowWithoutWritingOtherFields() throws {
+    @Test func mp4Int32StoreIDsRejectOverflowWithoutWritingOtherFields() throws {
         let url = try copy("m4a")
         defer { try? FileManager.default.removeItem(at: url) }
         let before = try Data(contentsOf: url)
-        let maximum = Int(UInt32.max)
+        let maximum = Int(Int32.max)
         let overflow = maximum + 1
         for field: MetadataFieldKey in [.itunesArtistID, .itunesGenreID] {
             #expect(throws: MetadataPatchValidationError.integerOutOfRange(
@@ -140,7 +140,7 @@ struct MP4ExclusiveFieldTests {
         defer { try? FileManager.default.removeItem(at: url) }
         let metadata = TagLibAudioMetadata()
         metadata.itunesAlbumId = "6829122413"
-        metadata.itunesArtistId = String(UInt32.max)
+        metadata.itunesArtistId = String(Int32.max)
         metadata.itunesCatalogId = String(Int.max)
         try TagLibMetadataExtractor.writeMetadata(metadata, to: url)
         let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
@@ -149,7 +149,7 @@ struct MP4ExclusiveFieldTests {
         #expect(atom(snapshot, "cnID")?.value == metadata.itunesCatalogId)
 
         let before = try Data(contentsOf: url)
-        metadata.itunesArtistId = "4294967296"
+        metadata.itunesArtistId = String(Int(Int32.max) + 1)
         metadata.title = "Do not save"
         #expect(throws: (any Error).self) {
             try TagLibMetadataExtractor.writeMetadata(metadata, to: url)

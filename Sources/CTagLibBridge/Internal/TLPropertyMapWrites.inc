@@ -680,6 +680,13 @@ static unsigned long long MP4UnsignedDecimalItemMaximum(NativeMP4Codec::Kind kin
         : std::numeric_limits<unsigned int>::max();
 }
 
+static unsigned long long MP4UnsignedDecimalItemMaximumForKey(NSString *key)
+{
+    return IsMP4Signed32BitIdentifierKey(key)
+        ? MP4Signed32BitIdentifierMaximum()
+        : MP4UnsignedDecimalItemMaximum(NativeMP4Codec::forKey(key));
+}
+
 static void SetMP4UnsignedDecimalItem(TagLib::MP4::Tag *tag,
                                       NSString *key,
                                       NSString * _Nullable value)
@@ -693,7 +700,7 @@ static void SetMP4UnsignedDecimalItem(TagLib::MP4::Tag *tag,
     }
     const auto kind = NativeMP4Codec::forKey(key);
     unsigned long long parsed = 0;
-    if (!ParseUnsignedDecimalString(trimmed, MP4UnsignedDecimalItemMaximum(kind), parsed)) {
+    if (!ParseUnsignedDecimalString(trimmed, MP4UnsignedDecimalItemMaximumForKey(key), parsed)) {
         return;
     }
     tag->setItem(nativeKey, kind == NativeMP4Codec::Kind::LongLong

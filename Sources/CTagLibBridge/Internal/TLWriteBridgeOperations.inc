@@ -29,8 +29,7 @@
                 @[@"cnID", metadata.itunesCatalogId ?: @""], @[@"geID", metadata.itunesGenreId ?: @""],
             ]) {
                 NSString *text = TrimmedStringOrNil(item[1]);
-                const auto kind = NativeMP4Codec::forKey(item[0]);
-                const auto maximum = MP4UnsignedDecimalItemMaximum(kind);
+                const auto maximum = MP4UnsignedDecimalItemMaximumForKey(item[0]);
                 unsigned long long parsed = 0;
                 if (text && !ParseUnsignedDecimalString(text, maximum, parsed)) {
                     return SetNumericValidationError(error, [NSString stringWithFormat:

@@ -237,6 +237,22 @@ public:
     }
 };
 
+// TagLib renders these six MP4 integer owners as four-byte QuickTime signed
+// type 21 data. The package's readback masks the upper half by casting back to
+// unsigned, but external readers observe negative values above Int32.max.
+static bool IsMP4Signed32BitIdentifierKey(NSString * _Nullable key)
+{
+    if (!key) return false;
+    return [key isEqualToString:@"atID"] || [key isEqualToString:@"geID"] ||
+        [key isEqualToString:@"cmID"] || [key isEqualToString:@"sfID"] ||
+        [key isEqualToString:@"tves"] || [key isEqualToString:@"tvsn"];
+}
+
+static unsigned long long MP4Signed32BitIdentifierMaximum()
+{
+    return static_cast<unsigned long long>(std::numeric_limits<int32_t>::max());
+}
+
 // TagLib's ItemFactory splits a freeform name on every colon and only accepts
 // exactly three components. Parse only the structural `----:<mean>:` prefix so
 // a valid name may itself contain colons while the mean and name stay exact.
