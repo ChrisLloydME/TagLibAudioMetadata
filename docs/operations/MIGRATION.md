@@ -13,6 +13,12 @@ The F-10 repair on `fix-and-rework` narrows MP4 `atID`, `geID`, `cmID`, `sfID`, 
 3. Expect `MetadataPatchValidationError.integerOutOfRange` for typed/Basic/editor overflows and an explicit low-level or structured rejection for the corresponding bridge surfaces.
 4. If you use `stik` values above `127`, revalidate them with the external reader you depend on; the package has not changed that adjacent representation.
 
+## Post-0.8.4 ID3v2.3 flag and UTF-8 policy
+
+Date frames carrying ID3v2.3 status, format, or grouping flags remain readable, but facade writes reject before staging and leave the original bytes unchanged. Unrelated writes report `unsupportedWritePolicy`; typed date edits still report the earlier date-field rejection. The pinned TagLib save path cannot retain those frame headers. The contract entry `C-ID3-V23-FLAGS` now advertises this as a `read_only_reject` outcome instead of `supported`.
+
+Nonstandard ID3v2.3 date text using encoding byte `3` (UTF-8) is accepted on read. Unrelated writes preserve the date values when TagLib can retain them, while independent date edits remain read-only. This is a compatibility decision for non-strict taggers, not a claim that UTF-8 is the standard v2.3 date encoding.
+
 ## Migrating from 0.8.3 to 0.8.4
 
 Version `0.8.4` (2026-11-30) is a feature update over `0.8.3`. It adds public API without removing any, and changes no dependency, mapping-contract identity or TagLib binary. It adds the native MP4 editor and changes MP4 write preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. No full acceptance campaign is recorded for this source; see [Status](STATUS.md), [Writing](../guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) and [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation).

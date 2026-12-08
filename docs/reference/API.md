@@ -11,7 +11,7 @@
 | [`applyMP4MetadataEditorPatch`](#applymp4metadataeditorpatch) | — | [MP4MetadataEditor.swift:46](../../Sources/TagLibAudioMetadata/MP4MetadataEditor.swift#L46) |
 | [`applyMetadataPatch`](#applymetadatapatch) | — | [MetadataSnapshotPatch.swift:350](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L350) |
 | [`applyNumberNormalization`](#applynumbernormalization) | — | [MetadataNumberInventory.swift:494](../../Sources/TagLibAudioMetadata/MetadataNumberInventory.swift#L494) |
-| [`applyRawMetadataPatch`](#applyrawmetadatapatch) | — | [RawMetadataPatch.swift:105](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L105) |
+| [`applyRawMetadataPatch`](#applyrawmetadatapatch) | — | [RawMetadataPatch.swift:109](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L109) |
 | [`bestEffortMetadata`](#besteffortmetadata) | — | [TagLibMetadataManager+Read.swift:671](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L671) |
 | [`bestEffortRawMetadata`](#besteffortrawmetadata) | — | [TagLibMetadataManager+Read.swift:677](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L677) |
 | [`bestEffortRawMetadataText`](#besteffortrawmetadatatext) | — | [TagLibMetadataManager+Read.swift:706](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L706) |
@@ -121,7 +121,7 @@ func applyRawMetadataPatch(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [RawMetadataPatch.swift:105](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L105)
+Source: [RawMetadataPatch.swift:109](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L109)
 
 ### `applyRawMetadataPatch(_:to:expectedVersion:expectedAudioContent:)`
 
@@ -137,7 +137,7 @@ func applyRawMetadataPatch(
 > Guards a rebased raw delta with the baseline audio identity and the exact
 > revision used to decide the merge. Missing identities require explicit reload.
 
-Source: [RawMetadataPatch.swift:116](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L116)
+Source: [RawMetadataPatch.swift:120](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L120)
 
 ## `bestEffortMetadata`
 

@@ -77,6 +77,10 @@ extension TagLibMetadataManager {
         let touchesV23Dates = Set(replacements.keys).union(removals).contains {
             ID3v23DateSafety.datePropertyKeys.contains($0.uppercased())
         }
+        if let beforeStructured, beforeStructured.id3v2MajorVersion == 3,
+           let reason = ID3v23DateSafety.unpreservableReason(in: beforeStructured.id3v2Frames) {
+            throw TagLibManagerError.unsupportedWritePolicy(reason)
+        }
 
         do {
             try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(

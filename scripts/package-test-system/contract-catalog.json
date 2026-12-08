@@ -899,26 +899,15 @@
       ],
       "fixture_id": "fixture.mp3",
       "partition": "concrete_version",
-      "operation": "unrelated edit preserves v2.3 version, flags, grouping and literal dates or rejects safely",
+      "operation": "an unrelated edit rejects safely without changing bytes, flags, grouping, literal dates or audio",
       "oracle": "ContractID3Oracle",
       "runtime_test": "contractV23FlaggedPreservation",
-      "ownership": {
-        "edited": [
-          "TIT2"
-        ],
-        "untouched": [
-          "TYER",
-          "TDAT",
-          "TORY",
-          "TXXX private",
-          "audio"
-        ],
-        "audio": true,
-        "flags": true
-      },
       "modes": {
-        "ownership_mode": [
-          "delta"
+        "write_mode": [
+          "typed_patch"
+        ],
+        "adapter_kind": [
+          "facade"
         ]
       },
       "scenarios": [
@@ -928,9 +917,13 @@
         }
       ],
       "version": "any",
-      "outcome": "supported",
+      "outcome": "read_only_reject",
+      "rejection": {
+        "expected": "unsupportedWritePolicy for tagged v2.3 date frame headers that cannot be preserved",
+        "unchanged_bytes": true
+      },
       "normalization": "test-owned literal expectations; no production-derived targets",
-      "validation_phase": "preflight",
+      "validation_phase": "preflight before staging",
       "evidence_tier": "runtime",
       "additional_surface_ids": []
     },

@@ -148,7 +148,7 @@ try TagLibMetadataManager.applyMetadataPatch(
 
 MP4 YEAR is `©day`. RELEASEDATE and DATE are explicit freeform extensions; nothing is synthesized. Changing or clearing one field never rewrites another. `year` stores complete text and is not truncated to four characters. `updateBasicMetadata` performs no reconciliation, and `MetadataValidationError.conflictingMP4Date` is retained only for source compatibility.
 
-An existing ID3v2.3 tag cannot accept independent date edits. Typed date patches reject before mutation; a Basic replacement rejects only when one of the four date values changes, so an unrelated edit still preserves the native dates. Read `StructuredMetadata.id3v2MajorVersion` for a concrete file. An extension-level `writeSupport` result may describe the verified ID3v2.4 codec and does not override concrete v2.3 read-only behavior.
+An existing ID3v2.3 tag cannot accept independent date edits. Typed date patches reject before mutation; a Basic replacement rejects only when one of the four date values changes, so an unrelated edit still preserves the native dates. Date frames carrying status, format, or grouping flags are read-only and reject facade writes before staging because their frame headers cannot be retained; nonstandard v2.3 UTF-8 date text is readable. Read `StructuredMetadata.id3v2MajorVersion` for a concrete file. An extension-level `writeSupport` result may describe the verified ID3v2.4 codec and does not override concrete v2.3 read-only behavior.
 
 The typed `.date` YEAR alias has been removed. Use `.year` for YEAR and `.standaloneDate` for independent DATE. The old serialized field-key token `date` is rejected rather than redirected.
 

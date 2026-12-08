@@ -117,6 +117,7 @@ static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSU
             const unsigned char encodingByte = bytes[offset + 10 + groupingPrefix];
             if (encodingByte == 0) encoding = NSISOLatin1StringEncoding;
             else if (encodingByte == 1) encoding = NSUTF16StringEncoding;
+            else if (encodingByte == 3) encoding = NSUTF8StringEncoding;
             else return fail();
             NSString *text = [[NSString alloc] initWithBytes:bytes + offset + 11 + groupingPrefix
                                                       length:static_cast<size_t>(length) - 1 - groupingPrefix

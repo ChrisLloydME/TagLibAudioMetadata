@@ -43,11 +43,23 @@ enum ID3v23DateSafety {
         }
     }
 
+    static func hasUnpreservableFrameFlags(_ frame: StructuredID3v2Frame) -> Bool {
+        func flagIsSet(_ key: String) -> Bool {
+            guard let raw = frame.fields[key] else { return false }
+            return (Int(raw) ?? 1) != 0
+        }
+        return flagIsSet("statusFlags") || flagIsSet("formatFlags") ||
+            frame.fields["groupIdentifier"] != nil
+    }
+
     /// Returns a reason when TagLib's v2.3 save cannot be trusted to retain the
     /// tag's existing date owners exactly.
     static func unpreservableReason(in frames: [StructuredID3v2Frame]) -> String? {
         let dates = dateFrames(in: frames)
         guard dates.isEmpty == false else { return nil }
+        if dates.contains(where: hasUnpreservableFrameFlags) {
+            return "ID3v2.3 date frames with status, format, or grouping flags cannot be preserved on save."
+        }
         let ids = dates.map { $0.frameID.uppercased() }
         if ids.contains(where: { ["TDRL", "TDOR", "TDRC"].contains($0) }) {
             return "ID3v2.3 contains a date owner (TDRL/TDOR/TDRC) that TagLib cannot preserve on save."

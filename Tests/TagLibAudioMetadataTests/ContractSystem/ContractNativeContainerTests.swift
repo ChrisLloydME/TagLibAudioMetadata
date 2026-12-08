@@ -26,7 +26,8 @@ struct ContractNativeContainerTests {
             var evidence = ContractCase(
                 scenario: "S-ID3-V23-FLAGS-01",
                 runtimeTest: "contractV23FlaggedPreservation",
-                adapter: "facade.applyPatch"
+                adapter: "facade.applyPatch",
+                outcome: "read_only_reject"
             )
             let audio = try seedV23Flagged(url)
             let seeded = try ContractID3Oracle.read(url)
@@ -45,28 +46,16 @@ struct ContractNativeContainerTests {
                 mutationError = error
             }
             let after = try ContractID3Oracle.read(url)
-            evidence.check("mutation.outcome", true,
-                           mutationError == nil ? "saved" : "rejected safely: \(mutationError!)")
-            if mutationError == nil {
-                evidence.check("version.preserved", after.version == 3)
-                evidence.check("tyer.value", after.frame("TYER")?.text == "2004")
-                evidence.check("tdat.value", after.frame("TDAT")?.text == "0906")
-                evidence.check("tyer.status.flag", after.frame("TYER")?.status == 0x20)
-                evidence.check("tyer.format.flag", after.frame("TYER")?.format == 0x20)
-                evidence.check("tyer.group.identity", after.frame("TYER")?.groupID == 7)
-                evidence.check("tdat.group.identity", after.frame("TDAT")?.groupID == 1)
-                evidence.check("private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
-                evidence.check("audio.unchanged", after.audio == audio)
-            } else {
-                evidence.check("rejected.bytes.unchanged", try Data(contentsOf: url) == bytesBefore)
-                evidence.check("rejected.version.unchanged", after.version == 3)
-                evidence.check("rejected.tyer.value", after.frame("TYER")?.text == "2004")
-                evidence.check("rejected.tdat.value", after.frame("TDAT")?.text == "0906")
-                evidence.check("rejected.tyer.status.flag", after.frame("TYER")?.status == 0x20)
-                evidence.check("rejected.tyer.group.identity", after.frame("TYER")?.groupID == 7)
-                evidence.check("rejected.private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
-                evidence.check("rejected.audio.unchanged", after.audio == audio)
-            }
+            evidence.check("mutation.outcome", mutationError != nil,
+                           mutationError.map { "rejected safely: \($0)" } ?? "unexpectedly saved")
+            evidence.check("rejected.bytes.unchanged", try Data(contentsOf: url) == bytesBefore)
+            evidence.check("rejected.version.unchanged", after.version == 3)
+            evidence.check("rejected.tyer.value", after.frame("TYER")?.text == "2004")
+            evidence.check("rejected.tdat.value", after.frame("TDAT")?.text == "0906")
+            evidence.check("rejected.tyer.status.flag", after.frame("TYER")?.status == 0x20)
+            evidence.check("rejected.tyer.group.identity", after.frame("TYER")?.groupID == 7)
+            evidence.check("rejected.private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
+            evidence.check("rejected.audio.unchanged", after.audio == audio)
             try evidence.finish()
         }
     }

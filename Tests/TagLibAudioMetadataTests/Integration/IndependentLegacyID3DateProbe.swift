@@ -57,6 +57,7 @@ internal enum IndependentLegacyID3DateProbe {
                 switch data[offset + 10] {
                 case 0: encoding = .isoLatin1
                 case 1: encoding = .utf16
+                case 3: encoding = .utf8
                 default: throw TagLibManagerError.invalidFile
                 }
                 guard let value = String(data: data[(offset + 11)..<(offset + 10 + size)], encoding: encoding) else {
