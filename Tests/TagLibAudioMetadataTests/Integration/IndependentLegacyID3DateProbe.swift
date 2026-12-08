@@ -62,7 +62,8 @@ internal enum IndependentLegacyID3DateProbe {
                 guard let value = String(data: data[(offset + 11)..<(offset + 10 + size)], encoding: encoding) else {
                     throw TagLibManagerError.invalidFile
                 }
-                let values = value.components(separatedBy: "\0")
+                let normalized = value.hasSuffix("\0") ? String(value.dropLast()) : value
+                let values = normalized.components(separatedBy: "\0")
                 result.append(["id": id as NSString, "type": "text" as NSString,
                                "values": values as NSArray, "value": values.joined(separator: "; ") as NSString])
             }

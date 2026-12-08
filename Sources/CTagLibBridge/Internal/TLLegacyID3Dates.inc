@@ -123,6 +123,13 @@ static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSU
                                                     encoding:encoding];
             if (!text) return fail();
             const unichar zero = 0;
+            // ID3v2.3 §4.2 permits one trailing NUL terminator on a text
+            // string. It is not an empty value; TagLib drops it on save, so
+            // counting it as a value creates a false date-preservation
+            // mismatch for an unrelated write.
+            if (text.length > 0 && [text characterAtIndex:text.length - 1] == zero) {
+                text = [text substringToIndex:text.length - 1];
+            }
             NSArray *values = [text componentsSeparatedByString:[NSString stringWithCharacters:&zero length:1]];
             NSMutableDictionary *date = [@{@"id":identifier, @"type":@"text",
                 @"value":[values componentsJoinedByString:@"; "], @"values":values,
