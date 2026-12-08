@@ -93,7 +93,7 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `metadataProjections(for:)` | `metadataProjectionsForURL:error:` | Basic, raw, and structured projections from one extraction call (equivalent to `All`). |
 | `metadataProjections(for:options:)` | `metadataProjectionsForURL:options:error:` | Requested subset of `basic`, `raw`, and `structured`. |
 | `writeMetadata(_:to:)` | `writeMetadata:toURL:error:` | Transactional full-model write. |
-| `writeTrackNumberText(_:discNumberText:to:)` | `writeTrackNumberText:discNumberText:toURL:error:` | Formatted track/disc text write. |
+| `writeTrackNumberText(_:discNumberText:to:)` | `writeTrackNumberText:discNumberText:toURL:error:` | Formatted track/disc text write; `nil` leaves a pair unchanged and an empty string removes it. |
 | `writeTrackNumber(_:totalTracks:padWidth:to:)` | `writeTrackNumber:totalTracks:padWidth:toURL:error:` | Numeric track write with optional zero padding. |
 | `writeRawPropertyMap(_:to:)` | `writeRawPropertyMap:toURL:error:` | Whole-map visible `PropertyMap` replacement with single values. |
 | `writeRawPropertyMapValues(_:to:)` | `writeRawPropertyMapValues:toURL:error:` | Whole-map replacement with value arrays. |

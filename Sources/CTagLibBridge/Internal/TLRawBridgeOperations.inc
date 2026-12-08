@@ -695,7 +695,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatFLAC) {
         TagLib::FLAC::File flacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(flacFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               58,
@@ -708,7 +708,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggVorbis) {
         TagLib::Ogg::Vorbis::File vorbisFile(filePath);
         if (!WritePropertyMapNumberTextToFile(vorbisFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               96,
@@ -721,7 +721,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggOpus) {
         TagLib::Ogg::Opus::File opusFile(filePath);
         if (!WritePropertyMapNumberTextToFile(opusFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               98,
@@ -734,7 +734,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggFlac) {
         TagLib::Ogg::FLAC::File oggFlacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(oggFlacFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               100,
@@ -747,7 +747,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggSpeex) {
         TagLib::Ogg::Speex::File speexFile(filePath);
         if (!WritePropertyMapNumberTextToFile(speexFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               102,
@@ -760,7 +760,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatAPE) {
         TagLib::APE::File apeFile(filePath);
         if (!WritePropertyMapNumberTextToFile(apeFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               104,
@@ -773,7 +773,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatWavPack) {
         TagLib::WavPack::File wavPackFile(filePath);
         if (!WritePropertyMapNumberTextToFile(wavPackFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               106,
@@ -786,7 +786,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatMPC) {
         TagLib::MPC::File mpcFile(filePath);
         if (!WritePropertyMapNumberTextToFile(mpcFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               108,
@@ -826,7 +826,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatAIFF) {
         TagLib::RIFF::AIFF::File aiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(aiffFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               66,
@@ -839,7 +839,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatTTA) {
         TagLib::TrueAudio::File ttaFile(filePath);
         if (!WritePropertyMapNumberTextToFile(ttaFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               110,
@@ -852,7 +852,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatASF) {
         TagLib::ASF::File asfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(asfFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               112,
@@ -865,7 +865,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatDSF) {
         TagLib::DSF::File dsfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsfFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               114,
@@ -878,7 +878,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatDSDIFF) {
         TagLib::DSDIFF::File dsdiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsdiffFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               116,
@@ -891,7 +891,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatMOD) {
         TagLib::Mod::File modFile(filePath);
         if (!WritePropertyMapNumberTextToFile(modFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               206,
@@ -904,7 +904,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatS3M) {
         TagLib::S3M::File s3mFile(filePath);
         if (!WritePropertyMapNumberTextToFile(s3mFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               208,
@@ -917,7 +917,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatIT) {
         TagLib::IT::File itFile(filePath);
         if (!WritePropertyMapNumberTextToFile(itFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               210,
@@ -930,7 +930,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatXM) {
         TagLib::XM::File xmFile(filePath);
         if (!WritePropertyMapNumberTextToFile(xmFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               212,
