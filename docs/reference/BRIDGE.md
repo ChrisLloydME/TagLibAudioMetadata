@@ -99,7 +99,7 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `writeRawPropertyMapValues(_:to:)` | `writeRawPropertyMapValues:toURL:error:` | Whole-map replacement with value arrays. |
 | `structuredMetadata(for:)` | `structuredMetadataForURL:error:` | Container-aware structured projection. |
 | `writeStructuredMetadata(_:to:)` | `writeStructuredMetadata:toURL:error:` | Structured mutation; omitted collections are preserved. |
-| `wipeMetadata(from:)` | `wipeMetadataFromURL:error:` | Native metadata-container wipe where TagLib supports stripping. |
+| `wipeMetadata(from:)` | `wipeMetadataFromURL:error:` | Native metadata-container wipe where TagLib supports stripping; FLAC also removes native PICTURE blocks. |
 | `rawMetadata(for:)` | `rawMetadataForURL:error:` | Property-map/frame dictionary. |
 | `dumpMetadataText(from:)` | `dumpMetadataTextFromURL:error:` | Human-readable diagnostic text. See [raw metadata output](../guide/READING.md#read-raw-metadata). |
 | `isSupportedFormat(_:)` | `isSupportedFormat:` | Declared readable-extension lookup. |

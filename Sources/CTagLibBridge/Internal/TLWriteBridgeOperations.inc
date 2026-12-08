@@ -1051,6 +1051,20 @@
 
     if (format == TLTagFileFormatFLAC) {
         TagLib::FLAC::File flacFile(filePath);
+        if (!flacFile.isValid()) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                             code:37
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open FLAC file for wiping metadata" }];
+            }
+            TLog(@"Failed to open FLAC '%@' for wiping", fileURL.lastPathComponent);
+            return NO;
+        }
+        // FLAC pictures are native METADATA_BLOCK_PICTURE blocks, not tag
+        // attachments; strip() alone leaves them in place. Remove them first so
+        // a low-level wipe cannot report success while retaining embedded art.
+        ValidateWritablePrimaryTagSurface(&flacFile);
+        flacFile.removePictures();
         return StripAllTagsAndSave(flacFile,
                                    error,
                                    37,

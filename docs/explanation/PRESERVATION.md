@@ -233,7 +233,7 @@ Verification is not a lossless oracle. Metadata that TagLib does not expose cann
 
 ## Erase
 
-`eraseAllMetadataWithVerification` writes an empty metadata model, clears the raw `PropertyMap`, wipes the native metadata container where supported, and reads the file back. Detected residual fields cause a thrown verification failure before commit.
+`eraseAllMetadataWithVerification` writes an empty metadata model, clears the raw `PropertyMap`, wipes the native metadata container where supported, and reads the file back. Detected residual fields cause a thrown verification failure before commit. The Low-Level `wipeMetadata` path removes FLAC native PICTURE blocks together with its tag and comment blocks; pictures are container metadata, not comment attachments, so stripping tags alone is not sufficient.
 
 Erase is limited to the metadata surfaces exposed by the supported parser. It is not a forensic scrub of every unknown container byte. For ASF, the native attribute and picture map is cleared and verified. Mixed TrueAudio APEv2 surfaces reject before commit. Use a dedicated sanitizer when the requirement goes beyond the package's metadata model.
 
