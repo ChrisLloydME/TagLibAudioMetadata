@@ -283,10 +283,21 @@ extension TagLibMetadataManager {
         _ value: Int, field: MetadataFieldKey, schema: MetadataFieldSchema, formatIdentifier: String
     ) throws {
         guard let constraint = schema.integerConstraint else { return }
-        let maximum = if formatIdentifier == "mp4", field == .itunesArtistID || field == .itunesGenreID {
-            Int(UInt32.max)
+        let maximum: Int
+        if formatIdentifier == "mp4" {
+            switch field {
+            case .bpm:
+                // TagLib renders the native tmpo handler through a signed
+                // 16-bit integer, so the schema's wider text range would be
+                // truncated by the MP4 codec.
+                maximum = Int(Int16.max)
+            case .itunesArtistID, .itunesGenreID:
+                maximum = Int(UInt32.max)
+            default:
+                maximum = constraint.maximum
+            }
         } else {
-            constraint.maximum
+            maximum = constraint.maximum
         }
         guard (constraint.minimum...maximum).contains(value) else {
             throw MetadataPatchValidationError.integerOutOfRange(

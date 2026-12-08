@@ -82,7 +82,7 @@ There is no Year/date reconciliation:
 
 - Field/value kinds are checked against `MetadataFieldRegistry`.
 - Track/disc components and totals accept `1...Int32.max` at the schema layer, with native MP4 pairs further constrained to `1...65535`.
-- Movement numbering accepts `0...Int32.max` at the schema layer, with MP4 movement further constrained to `0...32767`; BPM uses the non-negative schema range.
+- Movement numbering and BPM accept `0...Int32.max` at the schema layer. MP4 movement is further constrained to `0...32767`, and MP4 `tmpo` uses the same signed 16-bit ceiling, so typed and Basic BPM edits reject `32768` and above with `integerOutOfRange` before staging.
 - Store IDs and TV episode/season numbers use their declared non-negative native widths; the MP4 media-kind code is an unsigned 8-bit value.
 - `.artwork`, `.custom`, and `.explicitContent` must use their dedicated patch properties.
 - Role-qualified fields such as `.performer`, `.involvedPeople`, and `.musicianCredits` are rejected; use `RawMetadataPatch` or `StructuredMetadata`.
