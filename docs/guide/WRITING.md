@@ -340,7 +340,9 @@ Supported write types are `text`, `versionedText`, `userText`, `url`, `ufid`, `c
 
 An ID3 `text` or `userText` entry with both empty `values` and empty `value` removes that frame identity. For `userText`, the description identifies the owner. Verification checks absence and preserves unrelated frames. URL/UFID removal has no equivalent empty-payload operation.
 
-`StructuredID3v2Frame.fields` is merged into the bridge payload dictionary and can overwrite reserved dictionary keys. Leave it empty.
+Structured ID3 frames are upserts by identity, not moves. For `text`, URL, `userText` and `UFID`, changing `frameID`, a `TXXX`/`WXXX` description, or a `UFID` owner writes the new identity and leaves the old frame on disk. URL and UFID have no individual structured removal, so the old identity remains; remove or replace it with its original identity where the type supports removal, or use a raw/erase path. `CHAP`/`CTOC` use the same upsert-by-element-ID path, while `versionedText` writes the submitted version-specific identities.
+
+`StructuredID3v2Frame.fields` carries only auxiliary keys that have no typed property, such as ID3v2.3 `statusFlags`, `formatFlags` and `groupIdentifier`. Reads strip reserved/typed keys. Writes merge non-reserved keys first, then typed properties, which always win; a reserved key in `fields` cannot override `id`, `type`, `value`, `values`, `description`, `url`, `owner`, or `data`. Leave `fields` empty unless adding an auxiliary key.
 
 ### MP4 atoms
 

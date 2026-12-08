@@ -14,6 +14,18 @@ private extension String {
     }
 }
 
+/// Bridge payload keys that are represented by a typed `StructuredID3v2Frame`
+/// property. They must never be read into `fields` or override a typed edit.
+/// Auxiliary keys such as ID3v2.3 `statusFlags`, `formatFlags` and
+/// `groupIdentifier` are intentionally not listed here.
+private let structuredID3v2TypedFieldKeys: Set<String> = [
+    "id", "frameID", "type", "value", "values", "description", "language",
+    "url", "owner", "data", "elementID", "startTimeMilliseconds",
+    "endTimeMilliseconds", "startOffset", "endOffset", "isTopLevel",
+    "isOrdered", "children", "embeddedFrameCount", "v23Id", "v24Id",
+    "v23Description", "v24Description",
+]
+
 extension TagLibMetadataManager {
     nonisolated static func stringValue(_ dict: [String: Any], _ key: String) -> String {
         if let value = dict[key] as? String { return value }
@@ -59,12 +71,18 @@ extension TagLibMetadataManager {
 
         if !metadata.id3v2Frames.isEmpty {
             payload["id3v2Frames"] = metadata.id3v2Frames.map { frame in
-                var dict: [String: Any] = [
-                    "id": frame.frameID,
-                    "type": frame.type,
-                    "value": frame.value,
-                    "values": frame.values
-                ]
+                var dict: [String: Any] = [:]
+                // Auxiliary fields are merged first. Typed properties below
+                // always win, and reserved keys are never accepted from the
+                // caller-controlled dictionary.
+                for (key, value) in frame.fields
+                    where !structuredID3v2TypedFieldKeys.contains(key) {
+                    dict[key] = value
+                }
+                dict["id"] = frame.frameID
+                dict["type"] = frame.type
+                dict["value"] = frame.value
+                dict["values"] = frame.values
                 dict["v23Id"] = frame.v23ID
                 dict["v24Id"] = frame.v24ID
                 dict["v23Description"] = frame.v23Description
@@ -74,7 +92,6 @@ extension TagLibMetadataManager {
                 dict["url"] = frame.url
                 dict["owner"] = frame.owner
                 dict["data"] = frame.data
-                for (key, value) in frame.fields { dict[key] = value }
                 dict["elementID"] = frame.elementID
                 dict["startTimeMilliseconds"] = frame.startTimeMilliseconds
                 dict["endTimeMilliseconds"] = frame.endTimeMilliseconds
@@ -436,7 +453,11 @@ extension TagLibMetadataManager {
                 url: stringValue($0, "url").nilIfEmpty,
                 owner: stringValue($0, "owner").nilIfEmpty,
                 data: $0["data"] as? Data,
-                fields: $0.compactMapValues { $0 as? String },
+                fields: $0.reduce(into: [String: String]()) { fields, entry in
+                    guard !structuredID3v2TypedFieldKeys.contains(entry.key),
+                          let value = entry.value as? String else { return }
+                    fields[entry.key] = value
+                },
                 elementID: stringValue($0, "elementID").nilIfEmpty,
                 startTimeMilliseconds: intValue($0, "startTimeMilliseconds"),
                 endTimeMilliseconds: intValue($0, "endTimeMilliseconds"),

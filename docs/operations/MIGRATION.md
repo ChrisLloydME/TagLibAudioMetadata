@@ -235,7 +235,7 @@ These changes implement the package-side `AM-TLAM-MAPPING-2.2` target described 
 - Removing a first track/disc component with a retained total remains supported on MP4 (`0/total`) and ID3-backed formats (`/total`). ASF is the format that rejects a number-zero-plus-total request; earlier documentation that listed most formats was incorrect.
 - `replaceBasicMetadata` and `updateBasicMetadata` validate YEAR text and throw `MetadataValidationError.invalidYearText` for non-date text. The typed `.year` patch path does not run this Basic-specific validator.
 - A Basic replacement always supplies an advisory projection, so it can retire recognized MP4 freeform advisory aliases even when the caller did not intentionally edit the advisory. Use the typed advisory field when alias retirement must be scoped.
-- `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary and can overwrite reserved keys; leave it empty. `versionedText` is a supported ID3 write type alongside `text`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`.
+- `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary. The post-0.8.4 F-02 repair supersedes the original collision behavior: reads filter reserved/typed keys, writes ignore reserved keys in `fields`, and typed properties always win. `versionedText` is a supported ID3 write type alongside `text`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`.
 - Structured comments/lyrics replace-all is limited to ID3-backed formats and TrueAudio. MP4 ignores structured comments/lyrics; APE-family and FLAC/Ogg reject them.
 
 ### New APIs

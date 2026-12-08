@@ -2026,7 +2026,7 @@ Source: [TagLibMetadataModels.swift:18](../../Sources/TagLibAudioMetadata/TagLib
 
 ## `StructuredASFAttribute`
 
-Source: [TagLibMetadataModels.swift:593](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L593)
+Source: [TagLibMetadataModels.swift:595](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L595)
 
 ```swift
 struct StructuredASFAttribute: Identifiable, Hashable, Sendable
@@ -2066,7 +2066,7 @@ init(
 
 ## `StructuredArtwork`
 
-Source: [TagLibMetadataModels.swift:618](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L618)
+Source: [TagLibMetadataModels.swift:620](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L620)
 
 ```swift
 struct StructuredArtwork: Identifiable, Hashable, Sendable
@@ -2100,7 +2100,7 @@ init(
 
 ## `StructuredComment`
 
-Source: [TagLibMetadataModels.swift:650](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L650)
+Source: [TagLibMetadataModels.swift:652](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L652)
 
 ```swift
 struct StructuredComment: Identifiable, Hashable, Sendable
@@ -2149,8 +2149,10 @@ var url: String?
 var owner: String?
 var data: Data?
 
-/// Reserved for future structured frame fields. The bridge currently
-/// leaves this empty; use `values`, `data`, and the typed properties.
+/// Auxiliary bridge fields that have no typed property. Reads exclude
+/// reserved/typed keys; writes merge only non-reserved keys before the
+/// typed properties, which always win. Prefer `values`, `data`, and the
+/// typed properties for normal edits.
 var fields: [String: String]
 var elementID: String?
 var startTimeMilliseconds: Int?
@@ -2203,7 +2205,7 @@ init(
 
 ## `StructuredLyrics`
 
-Source: [TagLibMetadataModels.swift:637](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L637)
+Source: [TagLibMetadataModels.swift:639](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L639)
 
 ```swift
 struct StructuredLyrics: Identifiable, Hashable, Sendable
@@ -2231,7 +2233,7 @@ init(
 
 ## `StructuredMP4Atom`
 
-Source: [TagLibMetadataModels.swift:559](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L559)
+Source: [TagLibMetadataModels.swift:561](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L561)
 
 ```swift
 struct StructuredMP4Atom: Identifiable, Hashable, Sendable
@@ -2272,7 +2274,7 @@ init(
 
 ## `StructuredMetadata`
 
-Source: [TagLibMetadataModels.swift:663](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L663)
+Source: [TagLibMetadataModels.swift:665](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L665)
 
 ```swift
 struct StructuredMetadata: Hashable, Sendable
@@ -2372,7 +2374,7 @@ init(
 
 ## `TagLibManagerError`
 
-Source: [TagLibMetadataModels.swift:698](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L698)
+Source: [TagLibMetadataModels.swift:700](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L700)
 
 ```swift
 enum TagLibManagerError: Error, Sendable, LocalizedError

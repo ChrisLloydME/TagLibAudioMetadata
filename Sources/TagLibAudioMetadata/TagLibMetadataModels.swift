@@ -485,8 +485,10 @@ public struct StructuredID3v2Frame: Identifiable, Hashable, Sendable {
     public var url: String?
     public var owner: String?
     public var data: Data?
-    /// Reserved for future structured frame fields. The bridge currently
-    /// leaves this empty; use `values`, `data`, and the typed properties.
+    /// Auxiliary bridge fields that have no typed property. Reads exclude
+    /// reserved/typed keys; writes merge only non-reserved keys before the
+    /// typed properties, which always win. Prefer `values`, `data`, and the
+    /// typed properties for normal edits.
     public var fields: [String: String]
     public var elementID: String?
     public var startTimeMilliseconds: Int?
