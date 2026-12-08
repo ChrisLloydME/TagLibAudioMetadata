@@ -203,6 +203,48 @@ struct MP4ReadAliasPrecedenceTests {
         }
     }
 
+    @Test func secondaryRegisteredAliasesFallBackWhenNativeOwnersAreAbsent() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}pub", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "PUBLISHER", type: "stringList", values: ["PublisherOnly"]),
+            ], at: url)
+            #expect(try TagLibMetadataExtractor.extractMetadata(from: url).label == "PublisherOnly")
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).publisher == "PublisherOnly")
+        }
+
+        try withM4A { url in
+            try seed([
+                .init(key: "rtng", type: "byte", remove: true),
+                .init(key: Self.freeformPrefix + "ADVISORY", type: "stringList", values: ["1"]),
+            ], at: url)
+            #expect(try TagLibMetadataExtractor.extractMetadata(from: url).explicitAdvisory == .explicit)
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).explicitAdvisory == .explicit)
+        }
+
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}wrk", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "WORK", type: "stringList", values: ["WorkOnly"]),
+                .init(key: "\u{00A9}enc", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "ENCODEDBY", type: "stringList", values: ["EncoderOnly"]),
+                .init(key: "\u{00A9}too", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "ENCODING", type: "stringList", values: ["SettingsOnly"]),
+                .init(key: Self.freeformPrefix + "MEDIA", type: "stringList", values: ["MediaOnly"]),
+            ], at: url)
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.work == "WorkOnly")
+            #expect(bridge.encodedBy == "EncoderOnly")
+            #expect(bridge.encoderSettings == "SettingsOnly")
+            #expect(bridge.mediaType == "MediaOnly")
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.work == "WorkOnly")
+            #expect(swift.encodedBy == "EncoderOnly")
+            #expect(swift.encoderSettings == "SettingsOnly")
+            #expect(swift.mediaType == "MediaOnly")
+        }
+    }
+
     @Test func unrelatedBasicEditPreservesConflictingAtomsAndReads() throws {
         try withM4A { url in
             try seed(conflictingAtoms(), at: url)
