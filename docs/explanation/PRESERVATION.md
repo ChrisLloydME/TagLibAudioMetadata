@@ -81,7 +81,7 @@ There is no Year/date reconciliation:
 `applyMetadataPatch` validates before staging:
 
 - Field/value kinds are checked against `MetadataFieldRegistry`.
-- Track/disc components and totals accept `1...Int32.max` at the schema layer, with native MP4 pairs further constrained to `1...65535`.
+- Track/disc components and totals accept `0...Int32.max` at the schema layer, with native MP4 pairs further constrained to `0...65535`. A zero component is explicit removal; an omitted component preserves the current value.
 - Movement numbering and BPM accept `0...Int32.max` at the schema layer. MP4 movement is further constrained to `0...32767`, and MP4 `tmpo` uses the same signed 16-bit ceiling, so typed and Basic BPM edits reject `32768` and above with `integerOutOfRange` before staging.
 - Store IDs and TV episode/season numbers use their declared non-negative native widths. MP4 `plID`/`cnID` are eight-byte signed type-21 atoms; MP4 `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` are four-byte signed type-21 atoms and are capped at `Int32.max`. The MP4 media-kind byte remains `0...255`; external signed interpretation above 127 is a recorded limitation, not a claimed interoperability guarantee.
 - `.artwork`, `.custom`, and `.explicitContent` must use their dedicated patch properties.

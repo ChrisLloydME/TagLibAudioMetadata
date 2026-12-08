@@ -2013,8 +2013,8 @@ final class FixtureMetadataRoundTripTests: XCTestCase {
 
     func testMetadataPatchEnforcesSharedNumericConstraintsBeforeMutation() throws {
         for (field, value, minimum) in [
-            (MetadataFieldKey.track, -1, 1),
-            (.disc, -1, 1),
+            (MetadataFieldKey.track, -1, 0),
+            (.disc, -1, 0),
             (.bpm, -20, 0),
         ] {
             let url = try copyAudioFixture("flac")
@@ -2038,22 +2038,19 @@ final class FixtureMetadataRoundTripTests: XCTestCase {
 
         for field in [MetadataFieldKey.track, .trackTotal, .disc, .discTotal] {
             let zeroURL = try copyAudioFixture("flac")
-            let originalBytes = try Data(contentsOf: zeroURL)
-            XCTAssertThrowsError(try TagLibMetadataManager.applyMetadataPatch(
+            let result = try TagLibMetadataManager.applyMetadataPatch(
                 MetadataPatch(fields: [field: .integer(0)]),
                 to: zeroURL
-            )) { error in
-                XCTAssertEqual(
-                    error as? MetadataPatchValidationError,
-                    .integerOutOfRange(
-                        field: field,
-                        minimum: 1,
-                        maximum: Int(Int32.max),
-                        actual: 0
-                    )
-                )
+            )
+            XCTAssertTrue(result.warnings.isEmpty)
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: zeroURL)
+            switch field {
+            case .track: XCTAssertEqual(snapshot.basic.track, 0)
+            case .trackTotal: XCTAssertEqual(snapshot.basic.trackTotal, 0)
+            case .disc: XCTAssertEqual(snapshot.basic.disc, 0)
+            case .discTotal: XCTAssertEqual(snapshot.basic.discTotal, 0)
+            default: XCTFail("unexpected field")
             }
-            XCTAssertEqual(try Data(contentsOf: zeroURL), originalBytes)
         }
 
         let zeroBPMURL = try copyAudioFixture("flac")

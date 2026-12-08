@@ -225,9 +225,10 @@ NS_SWIFT_NAME(writeTrackNumberText(_:discNumberText:to:));
 /// Write only the track number (and optionally total tracks) to an audio file.
 /// This is a low-level API used by the auto-renumbering feature.
 ///
-/// - trackNumber: Track index to write.
-/// - totalTracks: Total number of tracks in the release (pass 0 to omit the "/total" part when possible).
+/// - trackNumber: Track index to write. Pass 0 to clear the track number.
+/// - totalTracks: Total number of tracks in the release. Pass 0 to clear the total; pass 0 for both components to clear the pair. A nonnegative nonempty value is always explicit intent.
 /// - padWidth: If > 0, the written TRCK text will be left-padded with zeros to this width (e.g. 2 -> "01/10").
+/// This numeric API has no omitted-component sentinel; use writeTrackNumberText with nil to leave a pair unchanged.
 + (BOOL)writeTrackNumber:(NSInteger)trackNumber
              totalTracks:(NSInteger)totalTracks
                 padWidth:(NSInteger)padWidth

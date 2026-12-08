@@ -254,10 +254,10 @@ Global typed integer constraints are not a guarantee of native precision for eve
 | `.standaloneDate` | `.text` | — | — |
 | `.releaseDate` | `.text` | — | — |
 | `.originalReleaseDate` | `.text` | — | — |
-| `.track` | `.integer` | `1...Int32.max` | — |
-| `.trackTotal` | `.integer` | `1...Int32.max` | — |
-| `.disc` | `.integer` | `1...Int32.max` | — |
-| `.discTotal` | `.integer` | `1...Int32.max` | — |
+| `.track` | `.integer` | `0...Int32.max` | — |
+| `.trackTotal` | `.integer` | `0...Int32.max` | — |
+| `.disc` | `.integer` | `0...Int32.max` | — |
+| `.discTotal` | `.integer` | `0...Int32.max` | — |
 | `.artwork` | none | — | use `MetadataPatch.artwork` |
 | `.lyrics` | `.text` | — | — |
 | `.comment` | `.text` | — | — |

@@ -1336,7 +1336,7 @@
       "displayName" : "Disc Number",
       "integerConstraint" : {
         "maximum" : 2147483647,
-        "minimum" : 1
+        "minimum" : 0
       },
       "isArtworkField" : false,
       "isMultiValue" : false,
@@ -1475,7 +1475,7 @@
       "displayName" : "Disc Total",
       "integerConstraint" : {
         "maximum" : 2147483647,
-        "minimum" : 1
+        "minimum" : 0
       },
       "isArtworkField" : false,
       "isMultiValue" : false,
@@ -5541,7 +5541,7 @@
       "displayName" : "Track Number",
       "integerConstraint" : {
         "maximum" : 2147483647,
-        "minimum" : 1
+        "minimum" : 0
       },
       "isArtworkField" : false,
       "isMultiValue" : false,
@@ -5621,7 +5621,7 @@
       "displayName" : "Track Total",
       "integerConstraint" : {
         "maximum" : 2147483647,
-        "minimum" : 1
+        "minimum" : 0
       },
       "isArtworkField" : false,
       "isMultiValue" : false,

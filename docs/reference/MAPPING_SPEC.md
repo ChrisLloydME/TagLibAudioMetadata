@@ -75,7 +75,7 @@ Native pairs are authoritative:
 | ASF | `WM/TrackNumber` and `WM/PartOfSet` text pairs. |
 | RIFF INFO | `ITRK`; no typed total target in this profile. RIFF INFO targets are read/preserve registrations, not typed write destinations. |
 
-Track and disc components begin at one; BPM and movement numbering begin at zero. MP4 track/disc components accept unsigned 16-bit values through `65535`; MP4 movement atoms and the MP4 `tmpo` BPM codec accept `0...32767` and reject larger values before staging. Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. ASF rejects a number-zero-plus-total pair; remove both components instead.
+Track and disc components accept zero as explicit removal and otherwise begin at one; an omitted component retains its current value. BPM and movement numbering begin at zero. MP4 track/disc components accept unsigned 16-bit values through `65535`; MP4 movement atoms and the MP4 `tmpo` BPM codec accept `0...32767` and reject larger values before staging. Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. ASF rejects a number-zero-plus-total pair; remove both components instead.
 
 `numberingInventory(at:)` reports native components, legacy standalone aliases, and both private MP4 formatting namespaces with exact values and identities. States:
 

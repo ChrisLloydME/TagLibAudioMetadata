@@ -452,7 +452,7 @@ init(
 
 ## `MetadataArtworkPatch`
 
-Source: [MetadataSnapshotPatch.swift:135](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L135)
+Source: [MetadataSnapshotPatch.swift:136](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L136)
 
 ```swift
 enum MetadataArtworkPatch: Hashable, Sendable
@@ -703,7 +703,7 @@ init(
 
 ## `MetadataFieldRegistry`
 
-Source: [MetadataFieldSchema.swift:406](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L406)
+Source: [MetadataFieldSchema.swift:409](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L409)
 
 ```swift
 enum MetadataFieldRegistry
@@ -739,7 +739,7 @@ func schema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:549](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L549)
+Source: [MetadataFieldSchema.swift:552](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L552)
 
 #### `canonicalSchema(forSemanticKey:)`
 
@@ -749,7 +749,7 @@ func canonicalSchema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:553](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L553)
+Source: [MetadataFieldSchema.swift:556](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L556)
 
 #### `schema(forPropertyMapKey:)`
 
@@ -759,7 +759,7 @@ func schema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:557](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L557)
+Source: [MetadataFieldSchema.swift:560](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L560)
 
 #### `schemas(withMappingsFor:)`
 
@@ -769,7 +769,7 @@ func schemas(
 ) -> [MetadataFieldSchema]
 ```
 
-Source: [MetadataFieldSchema.swift:581](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L581)
+Source: [MetadataFieldSchema.swift:584](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L584)
 
 #### `schemas(storableIn:)`
 
@@ -784,7 +784,7 @@ func schemas(
 > typed writes, including property-map-only tracker allowlists; it is not
 > a union of every registered native target.
 
-Source: [MetadataFieldSchema.swift:591](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L591)
+Source: [MetadataFieldSchema.swift:594](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L594)
 
 #### `schema(_:hasMappingFor:)`
 
@@ -795,7 +795,7 @@ func schema(
 ) -> Bool
 ```
 
-Source: [MetadataFieldSchema.swift:599](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L599)
+Source: [MetadataFieldSchema.swift:602](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L602)
 
 #### `shouldDisplayRawPropertyAsMultiValue(_:)`
 
@@ -805,7 +805,7 @@ func shouldDisplayRawPropertyAsMultiValue(
 ) -> Bool
 ```
 
-Source: [MetadataFieldSchema.swift:604](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L604)
+Source: [MetadataFieldSchema.swift:607](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L607)
 
 #### `normalizePropertyMapKey(_:)`
 
@@ -815,7 +815,7 @@ func normalizePropertyMapKey(
 ) -> String
 ```
 
-Source: [MetadataFieldSchema.swift:613](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L613)
+Source: [MetadataFieldSchema.swift:616](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L616)
 
 ## `MetadataFieldSchema`
 
@@ -899,7 +899,7 @@ func targets(
 ) -> [MetadataNativeTarget]
 ```
 
-Source: [MetadataFieldSchema.swift:298](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L298)
+Source: [MetadataFieldSchema.swift:301](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L301)
 
 #### `writeTarget(for:)`
 
@@ -913,7 +913,7 @@ func writeTarget(
 > numeric pair intentionally share a native slot; their semantic keys
 > differ and the patch planner resolves both together.
 
-Source: [MetadataFieldSchema.swift:305](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L305)
+Source: [MetadataFieldSchema.swift:308](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L308)
 
 #### `capability(for:)`
 
@@ -923,7 +923,7 @@ func capability(
 ) -> MetadataMappingCapability
 ```
 
-Source: [MetadataFieldSchema.swift:309](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L309)
+Source: [MetadataFieldSchema.swift:312](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L312)
 
 #### `capability(for:)`
 
@@ -933,7 +933,7 @@ func capability(
 ) -> MetadataMappingCapability
 ```
 
-Source: [MetadataFieldSchema.swift:318](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L318)
+Source: [MetadataFieldSchema.swift:321](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L321)
 
 ## `MetadataFieldStorageKind`
 
@@ -1425,7 +1425,7 @@ case replace(number: Int?, total: Int?)
 
 ## `MetadataNumberTextPatch`
 
-Source: [MetadataSnapshotPatch.swift:144](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L144)
+Source: [MetadataSnapshotPatch.swift:145](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L145)
 
 ```swift
 struct MetadataNumberTextPatch: Hashable, Sendable
@@ -1483,7 +1483,7 @@ init(
 
 ## `MetadataPatch`
 
-Source: [MetadataSnapshotPatch.swift:160](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L160)
+Source: [MetadataSnapshotPatch.swift:161](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L161)
 
 ```swift
 struct MetadataPatch: Hashable, Sendable
@@ -1518,7 +1518,7 @@ init(
 
 ## `MetadataPatchValidationError`
 
-Source: [MetadataSnapshotPatch.swift:74](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L74)
+Source: [MetadataSnapshotPatch.swift:75](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L75)
 
 ```swift
 enum MetadataPatchValidationError: Error, Equatable, Sendable, LocalizedError
@@ -1564,8 +1564,9 @@ enum MetadataPatchValue: Hashable, Sendable
 ```swift
 /// Non-empty text. Leading and trailing whitespace is removed before mutation.
 case text(String)
-/// A schema-constrained integer. Track/disc pair components begin at one;
-/// use `.remove` to unset them. Other numeric fields retain their schema ranges.
+/// A schema-constrained integer. Track/disc pair components accept zero as
+/// explicit removal and otherwise begin at one; use `.remove` to unset them.
+/// Other numeric fields retain their schema ranges.
 case integer(Int)
 case boolean(Bool)
 /// One or more non-empty values. Each value is trimmed before mutation.
