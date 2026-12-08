@@ -143,7 +143,7 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 
 `writeStructuredMetadataWithVerification` edits only the top-level collections present in the payload, except where a collection is explicitly named for replacement.
 
-- With `includeProperties == true`, supplied properties are a **delta**. Omitted keys and native structures are preserved. An empty `values` array removes that key.
+- With `includeProperties == true`, supplied properties are a **delta**. Omitted keys and native structures are preserved. An empty `values` array removes that key. On Xiph and APE, `YEAR` and `DATE` follow the same delta: setting or removing one date applies only to that owner, while an omitted date retains its exact native value, array and unrelated tags.
 - With `includeProperties == false`, a non-empty `properties` array is rejected by the Swift facade.
 - `artwork` uses replace-all semantics when non-empty. Empty arrays are omitted by default; include the collection in `replacingCollections` to remove its final entries.
 - `lyrics` and `comments` use replace-all semantics on ID3-backed formats and TrueAudio. MP4 ignores structured `comments`/`lyrics`; APE-family and FLAC/Ogg reject them. The facade then fails verification if those entries were expected. Use the typed `.comment`/`.lyrics` fields or native atoms for MP4 comments/lyrics, and an ID3-capable API for the others.

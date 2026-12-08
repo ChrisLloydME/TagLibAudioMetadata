@@ -48,7 +48,7 @@ A registered location never proves round-trip behavior. Native codec tests, veri
 
 ## 3. Dates are independent
 
-YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent stored fields and independent edit intents. No field is synthesized from, reconciled with, truncated to, or automatically cleared because another changes.
+YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent stored fields and independent edit intents. No field is synthesized from, reconciled with, truncated to, or automatically cleared because another changes. On Xiph and APE, structured PropertyMap deltas preserve an omitted date owner exactly while applying an explicit set or empty removal only to the named date.
 
 - `.year` is the canonical YEAR identity.
 - The typed `.date` YEAR alias is removed in `0.8.0`. Use `.year` for YEAR; the old serialized `date` field key is rejected rather than reinterpreted.

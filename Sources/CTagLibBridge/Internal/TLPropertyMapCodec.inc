@@ -1503,6 +1503,33 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
     }
 }
 
+// Structured properties are a delta. Apply the merged map while preserving
+// native date owners that were not supplied, then override only the explicitly
+// supplied YEAR/DATE keys so their set, removal or array value is authoritative.
+static void SetStructuredPropertiesPreservingNativeDates(
+    TagLib::File *file,
+    const TagLib::PropertyMap &mergedProperties,
+    NSDictionary<NSString *, NSArray<NSString *> *> *explicitProperties)
+{
+    SetPropertiesPreservingNativeDates(file, mergedProperties);
+    if (!NativeXiphComment(file) && !NativeAPETag(file)) return;
+
+    for (NSString *key in explicitProperties ?: @{}) {
+        NSString *normalized = key.uppercaseString;
+        const bool isYear = [normalized isEqualToString:@"YEAR"];
+        const bool isDate = [normalized isEqualToString:@"DATE"];
+        if (!isYear && !isDate) continue;
+        const char *onlyKey = isYear ? "YEAR" : "DATE";
+        TagLib::PropertyMap dates;
+        TagLib::StringList values;
+        for (NSString *value in explicitProperties[key] ?: @[]) {
+            values.append(NSStringToTagString(value));
+        }
+        dates[NSStringToTagString(normalized)] = values;
+        SetExactNativeDateKeys(file, dates, onlyKey);
+    }
+}
+
 static void SetNativeID3NumberPair(TagLib::ID3v2::Tag *tag, const char *frameID,
                                   NSString *text, NSArray<NSString *> *aliases)
 {

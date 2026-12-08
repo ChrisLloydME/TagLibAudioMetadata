@@ -1240,7 +1240,11 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                 return NO;
             }
             if (propertyValues) {
-                SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
+                SetStructuredPropertiesPreservingNativeDates(
+                    &file,
+                    MergedRawPropertyMapValues(file.properties(), propertyValues),
+                    propertyValues
+                );
             }
             if (!ReplaceStructuredAPEFrontArtwork(file.APETag(true), artwork)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:250 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to apply structured APE-family artwork" }];
@@ -1411,7 +1415,13 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         if (!file || !file->isValid()) {
             return SetStructuredPayloadValidationError(error, @"Unable to open audio file for structured artwork editing");
         }
-        if (propertyValues) SetPropertiesPreservingNativeDates(file, MergedRawPropertyMapValues(file->properties(), propertyValues));
+        if (propertyValues) {
+            SetStructuredPropertiesPreservingNativeDates(
+                file,
+                MergedRawPropertyMapValues(file->properties(), propertyValues),
+                propertyValues
+            );
+        }
         if (!ReplaceStructuredComplexArtwork(file, artwork) || !file->save()) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured artwork");
         }
