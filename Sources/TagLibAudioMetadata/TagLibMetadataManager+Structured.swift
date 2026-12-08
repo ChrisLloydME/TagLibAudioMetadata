@@ -678,6 +678,14 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedWritePolicy("This format requires semantic Comment/Lyrics fields, not ID3 comment/lyric collections.")
         }
         try validateStructuredMetadataForWrite(metadata, includeProperties: includeProperties)
+        if family == "asf", includeProperties, metadata.properties.contains(where: {
+            let key = $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return key == "YEAR" || key == "DATE"
+        }) {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes"
+            )
+        }
         if metadata.id3v2Frames.isEmpty && metadata.mp4Atoms.isEmpty && metadata.asfAttributes.isEmpty &&
             metadata.artwork.isEmpty && metadata.comments.isEmpty && metadata.lyrics.isEmpty &&
             (!includeProperties || metadata.properties.isEmpty) && replacingCollections.isEmpty && riffPolicy == .preserveInfo {

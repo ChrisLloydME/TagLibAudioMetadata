@@ -1389,6 +1389,15 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             return NO;
         }
         if (propertyValues) {
+            for (NSString *key in propertyValues) {
+                NSString *normalized = key.uppercaseString;
+                if ([normalized isEqualToString:@"YEAR"] || [normalized isEqualToString:@"DATE"]) {
+                    return SetStructuredPayloadValidationError(
+                        error,
+                        @"ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes"
+                    );
+                }
+            }
             SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
         }
         if (!ApplyStructuredASFAttributes(file.tag(), asfAttributes, error)) return NO;

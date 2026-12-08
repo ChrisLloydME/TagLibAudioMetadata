@@ -310,7 +310,7 @@ let result = try TagLibMetadataManager.writeStructuredMetadataWithVerification(
 )
 ```
 
-`includeProperties` controls whether `properties` participates. With `false`, a non-empty properties array is rejected; with `true`, non-empty properties are a delta and an empty `values` array removes that key. On Xiph and APE, an explicit `YEAR` or `DATE` set/removal affects only that date; an omitted date and unrelated arrays/tags remain unchanged.
+`includeProperties` controls whether `properties` participates. With `false`, a non-empty properties array is rejected; with `true`, non-empty properties are a delta and an empty `values` array removes that key. On Xiph and APE, an explicit `YEAR` or `DATE` set/removal affects only that date; an omitted date and unrelated arrays/tags remain unchanged. On ASF, structured `YEAR`/`DATE` properties reject before mutation because they cannot safely target `WM/Year` and `DATE`; use typed date fields or exact `asfAttributes`.
 
 Non-empty `artwork` uses replace-all semantics. Empty arrays are omitted by default so a partial edit does not erase existing data. To remove the final entries, name the collections explicitly:
 
