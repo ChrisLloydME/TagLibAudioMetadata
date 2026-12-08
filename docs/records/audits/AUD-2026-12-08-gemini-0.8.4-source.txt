@@ -1,0 +1,403 @@
+# Independent Quality Audit Report: `TagLibAudioMetadata`
+
+- **Repository:** `/Users/lloyd/Developer/Xcode/TagLibAudioMetadata`
+- **Audited Revision:** `ff49c1f89afa7cac13b6b6017d3b1744e060992a` (`main`, tag `0.8.4`)
+- **Binary Dependency:** `TagLibAudioMetadataTagLib.xcframework` (`taglib-binary-2.3.1-r2`, TagLib `v2.3.1` commit `54ae7d8a...`, SHA-256 `d7a36b2492266a17fcd97bd776cd841d9fc85275270bc0c3cb9621395b3178c7`)
+- **Environment:** macOS arm64, Swift 6.4.2 (`--build-system native` in sandbox), repository working tree untouched (`git status` clean)
+- **Audit Scope:** Full read of all production Swift and C/Objective-C++ sources (46/46 files), all Swift test files (86/86 files), all build/packaging/CI/consumer/license files (14/14), all scripts/catalogs (31/31), all active docs (25/25), and key historical records under `docs/records/`; empirical validation via strict build, full test suite, Python policy suite, docs check, standalone consumers, XCFramework inspection, and 26 isolated adversarial probes (stored outside the repository in `scratch/`). `.local/` was not accessed.
+
+---
+
+## Executive Verdict
+
+**Verdict: NOT PRODUCTION-READY AS-IS (High-Risk Conditional).**
+
+`TagLibAudioMetadata` has genuine architectural strengths: disciplined copy-on-write staging with `F_FULLFSYNC`/directory-sync/atomic rename, a process-wide TagLib mutex plus per-directory-entry coordination lock, clean Swift/Objective-C++ isolation, opt-in SHA-256 `MetadataAudioContentIdentity` for WAV/AIFF/FLAC, consistent `PreservingMP4ItemFactory` wiring across non-wipe MP4 writers in `0.8.4`, strict `-warnings-as-errors`/`-Werror` cleanliness, and 181/181 XCTest (2 opt-in skips) + 326/327 Swift Testing tests passing (the lone failure being the documented sandbox setuid precondition).
+
+However, independent source tracing and adversarial execution uncovered **7 confirmed High-severity (P1) defects** (including silent data loss, parental-advisory inversion on the primary Swift facade, silent write no-ops, uneditable standard ID3v2.3 files, broken erase paths, and unvalidated `0.8.2`–`0.8.4` releases), **10 confirmed Medium-severity (P2) defects** (including a process-wide mutex deadlock on `.ogg` FIFOs, `ENAMETOOLONG` on valid filenames >= 210 bytes, MP4 wire-signedness corruption above `Int32.max`, secondary artwork destruction on Basic cover edits, INFO-only WAV false `id3v2MajorVersion == 4` and dropped years, and missing iOS App Store `Info.plist` keys in the shipped XCFramework), and **several Low-severity (P3) documentation/API inconsistencies**.
+
+The repository's extensive contract test system (`914` surface rows, `37` contracts, `82` scenarios, `41` calibration mutants) provides **false assurance** in critical areas because cross-cutting contracts disproportionately execute only on MP4, several defects were frozen into blessed claim files or masked by permissive "save-or-throw" assertions, and `0.8.2`–`0.8.4` were tagged without running the canonical acceptance lane, Release tests, sanitizers, or calibration.
+
+---
+
+## Summary of Validation Commands Executed
+
+| Check | Result | Observed Details |
+| --- | --- | --- |
+| Strict build (`swift build --build-system native -Xswiftc -warnings-as-errors -Xcc -Werror`) | **Pass** | Clean build in 6.96s, 0 warnings/errors |
+| Full test suite (`swift test --build-system native -Xswiftc -warnings-as-errors -Xcc -Werror`) | **Pass except sandbox precondition** | XCTest: 181 executed, 2 opt-in skips (`ExternalCorpusPreservationTests`, `SnapshotThroughputBenchmarkTests`), 0 failures. Swift Testing: 327 tests in 56 suites — 326 passed, 1 failed (`CleanRoomPrivilegeTests.privilegedFilesRejectBeforeCloneInBothTransactionEngines` at `chmod` precondition stripped by sandbox) |
+| Gate-policy Python tests (`python3 -m unittest discover -s scripts/tests`) | **Pass** | 98/98 passed in 58.1s |
+| Test-system reconciliation (`python3 scripts/package_test_system.py`) | **Pass** | Inventories consistent |
+| Docs check (`python3 scripts/check-docs.py`) | **Pass** | 77 Markdown files checked |
+| Commit-message contract (`python3 scripts/check-commit-messages.py --range HEAD~25..HEAD`) | **Fail** | 10 errors, 4 warnings across 121 reachable commits (including `0.8.2`/`0.8.3`/`0.8.4` merge subjects `merge: ...`) |
+| Standalone consumers (isolated copy of `IntegrationTests/Consumer`) | **Pass** | Both `TagLibAudioMetadataConsumer` and `TagLibAudioMetadataLowLevelConsumer` passed real writes, native checks, audio checks |
+| Isolated adversarial probes (`AuditProbe` Rounds 1 & 2 + FIFO probe) | **Reproduced 17 defect groups** | Verified exact on-disk bytes, error codes, and return values; also eliminated 5 false-positive hypotheses |
+
+---
+
+## Part 1: Confirmed Defects (Prioritized)
+
+### High Severity (P1) — Production Blockers
+
+#### F-01: Shadowed MP4 freeform `ITUNESADVISORY` silently overwrites native `rtng` in BOTH the Objective-C bridge and Swift facade (plus `©pub`/`plID`/`©grp` overwritten in direct bridge)
+- **Classification:** Confirmed Defect (P1 — Silent Data / Parental-Advisory Inversion)
+- **Sources:**
+  - [TLContainerExtractors.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLContainerExtractors.inc#L448-L474)
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L261-L345)
+- **Triggering Condition:** An MP4/M4A file contains both a canonical native atom (e.g., `rtng = 1` [Explicit], `©pub`, `plID`, `©grp`) and a shadowed legacy iTunes freeform atom (e.g., `----:com.apple.iTunes:ITUNESADVISORY = "2"` [Clean], `LABEL`, `ITUNESALBUMID`, `CONTENTGROUP`).
+- **Observed Evidence (Probe E13e):** On an M4A seeded with `rtng = 1` (Explicit), `©pub = "NativePub"`, `plID = 12345`, `©grp = "NativeCG"` alongside conflicting freeforms `ITUNESADVISORY = "2"` (Clean), `LABEL = "FreeformPub"`, `ITUNESALBUMID = "99999"`, `CONTENTGROUP = "FreeformCG"`:
+  - Direct bridge `extractMetadata(from:)` returned `label="FreeformPub"`, `itunesAlbumId="99999"`, `contentGroup="FreeformCG"`, `explicitAdvisory=Clean (1)`.
+  - **Swift facade `readMetadataResult(from:)` returned `explicitAdvisory = .clean`**, inverting native Explicit (`rtng = 1`) to Clean because `TLContainerExtractors.inc` unconditionally overwrites `metadata.explicitAdvisory` in its freeform loop after reading `rtng`, and the Swift facade inherits `bridge.explicitAdvisory` without re-deriving from native `rtng`.
+- **Consequence:** Parental advisory semantics are silently inverted on reads (and then propagated into writes on Basic read-modify-write) in the primary Swift API; direct bridge callers also get wrong publisher, album ID, and content group.
+- **Remediation:** In `ExtractMP4Metadata`, only populate fields from freeform aliases when the corresponding native atom was absent (`hasNativeRtng`, `hasNativePublisher`, etc.), and resolve `explicitAdvisory` from native `rtng` first in `TagLibMetadataManager+Read.swift`. Add shadowed-atom precedence tests for every MP4 native/freeform pair.
+
+---
+
+#### F-02: `StructuredID3v2Frame` read-modify-write silently clobbers caller edits (`url`, `owner`, `description`, `frameID`, `type`, `value`)
+- **Classification:** Confirmed Defect (P1 — Broken Core RMW Flow & Silent Data Loss)
+- **Sources:**
+  - [TagLibMetadataManager+Structured.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L62-L77)
+  - [TagLibMetadataManager+Structured.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L439)
+  - [TagLibMetadataModels.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L488-L490)
+  - [PRESERVATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/PRESERVATION.md#L153)
+- **Triggering Condition:** Caller reads a `StructuredID3v2Frame` via `readStructuredMetadataResult(from:)` or `readSnapshot(from:)`, mutates any typed string property (`url`, `owner`, `description`, `frameID`, `type`, `value`), and writes it back with `writeStructuredMetadataWithVerification` without manually clearing `frame.fields = [:]`.
+- **Observed Evidence (Probe E02):**
+  - `readStructuredMetadataResult` populates `frame.fields` with ALL string entries from the bridge dictionary (`WCOM` has `fields = ["id": "WCOM", "type": "url", "url": "https://old.example", "value": "https://old.example"]`, contradicting `TagLibMetadataModels.swift:488-490` and `PRESERVATION.md:153`).
+  - On write, `TagLibMetadataManager+Structured.swift:77` executes `for (key, value) in frame.fields { dict[key] = value }` **after** encoding the typed properties, overwriting the caller's edits with stale read-time strings.
+  - Modifying `wcom.url = "https://new.example"`, `txxx.description = "NEW_DESC"`, `ufid.owner = "https://new.owner"`, or `tit3.frameID = "TIT1"` **failed verification** with `verifyAfterWrite: true` and **silently succeeded while reverting the edit to `https://old.example`** with `verifyAfterWrite: false`.
+- **Consequence:** Every natural read-modify-write workflow on `StructuredID3v2Frame` either fails inexplicably or silently discards edits.
+- **Remediation:** Strip reserved/typed keys (`id`, `type`, `value`, `values`, `description`, `language`, `url`, `owner`, `v23ID`, `v24ID`, `elementID`, etc.) when populating `frame.fields` on read, AND merge `frame.fields` *before* writing typed properties (or exclude reserved keys during serialization). Add RMW regressions for every ID3v2 frame type.
+
+---
+
+#### F-03: `writeStructuredMetadata` / `writeStructuredMetadataWithVerification` silently discards all `YEAR` and `DATE` property updates and removals across all 7 Xiph/APE formats (and fails `YEAR` on ASF)
+- **Classification:** Confirmed Defect (P1 — Silent Dropped Writes / Contract Violation)
+- **Sources:**
+  - [TLStructuredMutation.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLStructuredMutation.inc#L1238)
+  - [TLStructuredMutation.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLStructuredMutation.inc#L1409)
+  - [TLPropertyMapCodec.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc#L1446-L1467)
+- **Triggering Condition:** Calling `writeStructuredMetadata` (bridge) or `writeStructuredMetadataWithVerification(..., includeProperties: true)` (facade) with `YEAR` or `DATE` in `properties` (either updating values or passing `[]` to remove) on `flac`, `ogg`, `opus`, `oga`, `ape`, `wv`, or `mpc` (or `YEAR` on `wma`).
+- **Observed Evidence (Probes E03 & R2-02):**
+  - On all 7 Xiph/APE formats (`flac`, `ogg`, `opus`, `oga`, `ape`, `wv`, `mpc`):
+    - Verified facade fails with `verificationFailed(["Structured property YEAR differs after save.", "Structured property DATE differs after save."])`.
+    - Unverified facade (`verifyAfterWrite: false`) and direct bridge `writeStructuredMetadata` **silently return success while leaving the old `YEAR=2001` and `DATE=2001-02-03` unchanged on disk** — for BOTH updates (`["2025"]`) AND removals (`[]`).
+  - On `wma` (ASF): verified facade fails with `verificationFailed(["Structured property YEAR differs after save."])`.
+  - Root cause: `TLStructuredMutation.inc:1238,1409` calls `SetPropertiesPreservingNativeDates(file, merged)` with default `exactDateReplacement = false`, which strips `YEAR`/`DATE` before `setProperties` and restores the pre-write values. Existing `CrossContainerWriteSurfaceTests` only tested `COMMENT`, never `YEAR` or `DATE`.
+- **Consequence:** Structured `properties` edits to `YEAR` and `DATE` cannot succeed on Xiph/APE/ASF via the verified facade and silently drop edits via the bridge or unverified facade.
+- **Remediation:** Only restore `YEAR` or `DATE` in `SetPropertiesPreservingNativeDates` for keys that were **not** present in the incoming structured `properties` delta (distinguish omitted vs explicitly set/removed keys). Add structured `YEAR`/`DATE` set and remove tests across all container families.
+
+---
+
+#### F-04: Standard ID3v2.3 files with trailing-NUL date frames or legal status flags reject all unrelated facade writes (and UTF-8 `encoding=3` date frames fail even to read)
+- **Classification:** Confirmed Defect (P1 — Widespread Real-World ID3v2.3 Uneditability + Misleading Contract)
+- **Sources:**
+  - [TLLegacyID3Dates.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLLegacyID3Dates.inc#L117-L132)
+  - [ID3v23DateSafety.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/ID3v23DateSafety.swift#L42-L135)
+  - [ContractNativeContainerTests.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Tests/TagLibAudioMetadataTests/ContractSystem/ContractNativeContainerTests.swift#L261-L320)
+  - [contract-catalog.json](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/package-test-system/contract-catalog.json) (`C-ID3-V23-FLAGS`)
+  - [runtime-invocations.json](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/package-test-system/runtime-invocations.json#L191)
+- **Triggering Condition:**
+  1. Any ID3v2.3 file whose `TYER`, `TDAT`, or `TORY` text frame includes a standard trailing NUL terminator (Latin-1 `0x00 "2024\0"` or UTF-16 `0x01 FF FE ... 00 00` — legal under ID3v2.3 §4.2 and emitted by many real-world taggers).
+  2. Any ID3v2.3 file whose `TYER`/`TDAT`/`TORY` frame has a legal ID3v2.3 status flag (`0x20`, `0x40`, `0x80`).
+  3. Any ID3v2.3 file whose date frame uses encoding byte `3` (UTF-8, common in non-strict taggers).
+- **Observed Evidence (Probes E06 & R2-04):**
+  - On Latin-1 `TYER = "2024\0"` + `TDAT = "1508\0"`, `TLLegacyID3Dates.inc:126` splits on `\0` without trimming a trailing terminator, producing `values = ["2024", ""]`, `value = "2024; "` (and `["1508", ""]`).
+  - When TagLib saves an unrelated edit, it serializes without the redundant trailing NUL (`["2024"]`), causing `ID3v23DateSafety` to **reject EVERY facade write API** (`applyMetadataPatch`, `updateBasicMetadata`, `applyRawMetadataPatch`, `writeStructuredMetadataWithVerification`) with `verificationFailed(["ID3v2.3 date frames changed during a write that did not request a date edit."])`. Same failure on UTF-16 NUL-terminated `TYER`.
+  - On `TYER` with legal status flag `0x20`, an unrelated `applyMetadataPatch([.title: .text("Updated")])` **also failed** with `verificationFailed` because TagLib drops the status flag on save. Tellingly, `ContractNativeContainerTests.contractV23FlaggedPreservation` passes only because it accepts EITHER save OR throw, and `runtime-invocations.json:191` records `facade.applyPatch|threw`, yet `contract-catalog.json` classifies `C-ID3-V23-FLAGS` as `"outcome": "supported"`.
+  - On ID3v2.3 `TYER` with encoding byte `3`, `readSnapshot` throws `failedToReadWithUnderlying` (`Code=9281`).
+- **Consequence:** A large fraction of real-world ID3v2.3 libraries cannot be edited for *any* unrelated field (title, artist, album, artwork) through any facade write API, and UTF-8-encoded v2.3 files cannot even be read.
+- **Remediation:** Strip a single trailing NUL terminator in `TLLegacyID3Dates.inc` per ID3v2.3 §4.2 (for both ISO-8859-1 and UTF-16) and consider accepting encoding byte `3` (UTF-8) on read. Either preserve ID3v2.3 frame header flags across TagLib saves or reclassify `C-ID3-V23-FLAGS` in `contract-catalog.json` as an explicit rejection contract instead of `"supported"`.
+
+---
+
+#### F-05: Direct bridge `writeTrackNumberText("", nil)` and `writeTrackNumber(0, 0, 0)` / `(3, 0, 0)` silently no-op across all 7 Xiph/APE formats and ASF
+- **Classification:** Confirmed Defect (P1 for `TagLibAudioMetadataLowLevel` — Silent No-Op Returning Success)
+- **Sources:**
+  - [TagLibMetadataExtractor.h](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/include/TagLibMetadataExtractor.h#L218)
+  - [TLRawBridgeOperations.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLRawBridgeOperations.inc#L698-L855)
+  - [TLBasicBridgeOperations.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLBasicBridgeOperations.inc#L250-L490)
+- **Triggering Condition:** Calling `TagLibMetadataExtractor.writeTrackNumberText("", discNumberText: nil, to:)` (documented as *"Passing an empty string removes the corresponding pair"*), or `writeTrackNumber(0, totalTracks: 0, padWidth: 0, to:)` / `writeTrackNumber(3, totalTracks: 0, padWidth: 0, to:)` on `flac`, `ogg`, `opus`, `oga`, `ape`, `wv`, `mpc`, or `wma`.
+- **Observed Evidence (Probes E04 & R2-03):**
+  - Direct bridge `writeTrackNumberText("", discNumberText: nil, to:)` returned `YES` (success) while leaving `track = 3/12` untouched on **all 8 formats** (`flac`, `ogg`, `opus`, `oga`, `ape`, `wv`, `mpc`, `wma`). Calling `writeTrackNumberText(nil, discNumberText: "", to:)` on the exact same formats cleared disc to `0/0` — confirming the typo where `TLRawBridgeOperations.inc:698,711,724,737,750,763,776,789,855` passes `TrimmedStringOrNil(trackNumberText)` (turning `""` into `nil`) while passing `discNumberText` raw.
+  - Direct bridge `writeTrackNumber(0, totalTracks: 0, padWidth: 0, to:)` and `writeTrackNumber(3, totalTracks: 0, padWidth: 0, to:)` returned `YES` while leaving `track = 3/12` completely untouched on `flac`, `ogg`, `wv`, `wma` (whereas `mp3` and `m4a` cleared to `0/0` and `3/0`). Cause: `BuildTRCKString(0, 0, 0)` returns `nil` (interpreted as unchanged) and `BuildTRCKString(3, 0, 0)` returns `"3"` without `/`, triggering the omitted-total preservation branch.
+  - *(Note: Facade `TagLibMetadataManager.writeTrackNumberText("", nil)` and `MetadataPatch(numberText: .init(trackNumberText: ""))` succeeded cleanly even with `verifyAfterWrite: false`.)*
+- **Consequence:** Low-level bridge consumers cannot clear track numbers or totals on Xiph, APE-family, or ASF files and receive silent false success.
+- **Remediation:** Pass raw `trackNumberText` (matching `discNumberText`) into `WritePropertyMapNumberTextToFile` / ASF writer in `TLRawBridgeOperations.inc`. In `writeTrackNumber`, pass `""` for `(0, 0)` and `"<n>/0"` (or an explicit `totalSpecified = true` flag) when clearing total on PropertyMap/ASF formats. Expand `C-MP4-NUMBER-TEXT` / `NumberingContractRepairTests` to cover empty-string removal and `writeTrackNumber(0, 0)` / `(3, 0)` across all formats.
+
+---
+
+#### F-06: `eraseAllMetadataWithVerification` fails on ID3v2.3 `.aac`/`.aiff`/`.dsf`/`.mp2` with artwork and unconditionally on `fixtureCovered` `.xm`; direct bridge `wipeMetadata` leaves FLAC artwork intact
+- **Classification:** Confirmed Defect (P1 — Broken Erase / Privacy & Scrubbing Failure)
+- **Sources:**
+  - [TagLibMetadataManager+Write.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L591-L636)
+  - [TLWriteBridgeOperations.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLWriteBridgeOperations.inc#L1053-L1062)
+- **Triggering Condition:**
+  1. Calling `eraseAllMetadataWithVerification(from:)` on an `.aac`, `.aiff`, `.dsf`, or `.mp2` file carrying an ID3v2.3 tag with embedded `APIC` artwork.
+  2. Calling `eraseAllMetadataWithVerification(from:)` on a FastTracker `.xm` file (including the repo's own `fixtureCovered` `testAudioFile.xm`).
+  3. Calling direct bridge `TagLibMetadataExtractor.wipeMetadata(from:)` on a FLAC file containing embedded artwork (`METADATA_BLOCK_PICTURE`).
+- **Observed Evidence (Probes E10 & R2-06):**
+  - `eraseAllMetadataWithVerification` **failed** on ID3v2.3+artwork `.mp2`, `.aac`, `.aiff`, and `.dsf` with `verificationFailed(["Artwork was expected to be removed but embedded artwork is still present.", "Some metadata fields still remain after erase: ARTWORK."])`. Cause: `Write.swift:591-599` skips `writeMetadataInPlace` when `id3v2MajorVersion == 3`, `shouldWipeNativeMetadataContainer` (`Write.swift:628-636`) omits `aac`, `aiff`, `dsf`, `mp2`, and `writeRawPropertyMapInPlace([:])` does not strip `APIC` frames.
+  - `eraseAllMetadataWithVerification` **failed** on `testAudioFile.xm` with `verificationFailed(["Some metadata fields still remain after erase: COMMENT.", "Raw metadata still contains 2 key(s) after erase (COMMENT, TITLE)."])`.
+  - Direct bridge `TagLibMetadataExtractor.wipeMetadata(from:)` on FLAC with JPEG cover art **returned `YES` while leaving `remainingArtwork == 1`** because `TLWriteBridgeOperations.inc:1054` calls `flacFile.strip()` without `flacFile.removePictures()`.
+- **Consequence:** Verified metadata erasure is unusable on four supported ID3v2.3 container extensions with artwork and on `fixtureCovered` XM modules; low-level FLAC wipe silently leaks embedded images (potentially sensitive artwork) while reporting success.
+- **Remediation:** Explicitly remove artwork (`writeStructuredMetadataInPlace` with empty `artwork` + `replacingCollections: ["artwork"]`, or extend `wipeMetadata` and `shouldWipeNativeMetadataContainer` to cover `aac`, `aiff`, `dsf`, `mp2`) during `eraseAllMetadataWithVerification`. Call `flacFile.removePictures()` alongside `flacFile.strip()` in `TLWriteBridgeOperations.inc:1054`. Clarify or implement XM erase semantics (or explicitly reject XM erase with an unsupported error rather than failing verification).
+
+---
+
+#### F-07: Releases `0.8.2`, `0.8.3`, and `0.8.4` were published without running the canonical acceptance lane, Release gate, sanitizers, or 41-mutant calibration
+- **Classification:** Confirmed Governance / Verification Defect (P1 — Release Readiness Blocker)
+- **Sources:**
+  - [STATUS.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/operations/STATUS.md#L11-L18)
+  - [STATUS.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/operations/STATUS.md#L176-L178)
+  - [REM-2026-11-29-mp4-editor-preservation.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/records/remediation/REM-2026-11-29-mp4-editor-preservation.md#L112-L135)
+- **Triggering Condition:** Adopting tagged release `0.8.4` (`HEAD` `ff49c1f`).
+- **Observed Evidence:** As disclosed in `STATUS.md` and `REM-2026-11-29`, the last recorded Debug acceptance gate was at `0.8.1` (`558df00`), and the last recorded Release gate + full ASan + full TSan acceptance was at `0.8.0` (`959d688`). Despite `0.8.4` introducing substantial C++ MP4 byte-capture/replay logic (`PreservingMP4ItemFactory`), new freeform reconciliation, and new public API (`applyMP4MetadataEditorPatch`), `0.8.4` was tagged after running only the 17-test `MP4MetadataEditorTests` subset in Debug — with zero full `validate-contracts.sh` run, zero Release test run, zero 41-mutant calibration run, zero ASan/TSan run, zero minimum-platform builds, and zero consumer runs.
+- **Consequence:** Regressions or memory/threading bugs in C++ MP4 preservation code under Release optimization or sanitizers are unverified for the current production tag.
+- **Remediation:** Run `bash scripts/validate-contracts.sh debug`, `bash scripts/validate-contracts.sh release`, full ASan/TSan, `bash scripts/validate-consumers.sh`, and all 5 minimum-platform builds outside the sandbox on the repaired tree before declaring any `0.8.5` release production-ready.
+
+---
+
+### Medium Severity (P2) — Functional, Interoperability, Stability & Packaging Defects
+
+#### F-08: Transactional staging fails with `ENAMETOOLONG` on valid filenames >= ~210 bytes in both facade and bridge
+- **Classification:** Confirmed Defect (P2)
+- **Sources:**
+  - [MetadataFileTransaction.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/Storage/MetadataFileTransaction.swift#L218-L220)
+  - [TLBridgeTransactions.mm](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/TLBridgeTransactions.mm#L274-L276)
+- **Triggering Condition:** Any write, patch, or erase on a regular audio file whose basename length exceeds ~209 bytes/code units (well within APFS/POSIX `NAME_MAX = 255`).
+- **Observed Evidence (Probe E05):** Both facade `applyMetadataPatch` and bridge `writeMetadata` succeeded at 208 ASCII bytes and failed at 212, 220, and 245 ASCII bytes with `NSPOSIXErrorDomain Code=63 "File name too long"` because `.\(baseName).taglib-\(UUID).\(ext)` appends 45 bytes to the full original filename.
+- **Consequence:** Classical music tracks, podcasts, and verbose media filenames silently fail every metadata edit.
+- **Remediation:** Generate fixed-length sibling temp filenames (e.g., `.taglib-\(UUID().uuidString).\(ext)` — <= 50 bytes regardless of source basename length) in both transaction engines, while retaining extension preservation for TagLib parser selection.
+
+---
+
+#### F-09: INFO-only WAV drops `ICRD` year, falsely reports `id3v2MajorVersion == 4`, and fails multi-value `ARTIST` raw patches; ID3v1-only MP3 drops `basic.year`
+- **Classification:** Confirmed Defect (P2)
+- **Sources:**
+  - [TLUnifiedExtraction.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLUnifiedExtraction.inc#L253)
+  - [TLUnifiedExtraction.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLUnifiedExtraction.inc#L391-L405)
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L173-L176)
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L249-L260)
+  - [TLPropertyMapDelta.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLPropertyMapDelta.inc#L424-L473)
+  - [wavfile.h](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/.build/artifacts/taglibaudiometadata/TagLib/TagLibAudioMetadataTagLib.xcframework/macos-arm64_x86_64/TagLibAudioMetadataTagLib.framework/Versions/A/Headers/wavfile.h#L118-L124)
+- **Triggering Condition:** Reading a RIFF INFO-only WAV (containing `ICRD`, no `ID3 ` chunk) or an ID3v1-only MP3 (no ID3v2 tag), or applying a multi-value `RawMetadataPatch` (`ARTIST: ["A", "B"]`) to an INFO-only WAV.
+- **Observed Evidence (Probes E08 & E09):**
+  - INFO-only WAV with `ICRD = "1998"`, zero `ID3 ` chunk:
+    - `snap.structured.id3v2MajorVersion == Optional(4)` (FALSE! TagLib's `wav->ID3v2Tag()` always returns a non-null empty tag pointer; `wavfile.h:118-120` explicitly instructs callers to check `wav->hasID3v2Tag()`).
+    - `snap.basic.year == ""` and `bridge.year == nil` despite `raw.properties` containing `DATE = ["1998"]`.
+    - `applyRawMetadataPatch(["ARTIST": ["Artist A", "Artist B"]])` failed with `verificationFailed(["PropertyMap field ARTIST differs from the requested delta."])` because `TLPropertyMapDelta.inc:424-473` routes existing INFO keys exclusively to single-valued RIFF INFO `IART`.
+  - ID3v1-only MP3 with year `"1999"`: `bridge.year == "1999"` and `raw.properties` has `DATE = ["1999"]`, but `snap.basic.year == ""` because `TagLibMetadataManager+Read.swift:249-260` ignores `bridge.year` for `isID3` even when `id3v2MajorVersion == nil`.
+- **Consequence:** Legacy WAV and MP3 files silently lose their year in library UIs, callers inspecting `id3v2MajorVersion` get false ID3v2.4 presence on INFO-only WAVs, and raw multi-value updates fail on INFO-only WAVs.
+- **Remediation:** Guard `wav->ID3v2Tag()` with `wav->hasID3v2Tag()` in `TLUnifiedExtraction.inc:253`. When `id3v2MajorVersion == nil` (INFO-only WAV or ID3v1-only MP3), fall back to RIFF INFO `ICRD` / ID3v1 year in `TLUnifiedExtraction.inc` and `TagLibMetadataManager+Read.swift`. For multi-value WAV raw deltas on an existing INFO key, either promote the key to ID3v2 or document/reject single-value INFO limitation explicitly.
+
+---
+
+#### F-10: MP4 Store IDs & TV numbers (`atID`, `geID`, `cmID`, `sfID`, `tves`, `tvsn`) above `Int32.max` are written with QuickTime signed integer type `21` (`0x15`), encoding negative values on disk
+- **Classification:** Confirmed Defect (P2 — Wire-Format / External Interoperability Violation)
+- **Sources:**
+  - [mp4atom.h](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/.build/artifacts/taglibaudiometadata/TagLib/TagLibAudioMetadataTagLib.xcframework/macos-arm64_x86_64/TagLibAudioMetadataTagLib.framework/Versions/A/Headers/mp4atom.h#L70-L71)
+  - [MAPPING_SPEC.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/reference/MAPPING_SPEC.md#L111)
+  - [MIGRATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/operations/MIGRATION.md#L24)
+  - [MetadataFieldSchema.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L266-L280)
+  - [MP4MetadataEditor.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MP4MetadataEditor.swift#L240-L275)
+- **Triggering Condition:** Writing any value in `2_147_483_648...4_294_967_295` (`Int32.max + 1 ... UInt32.max`) to MP4 `atID`, `geID`, `cmID`, `sfID`, `tves`, or `tvsn` via `applyMetadataPatch`, `applyMP4MetadataEditorPatch`, or direct bridge.
+- **Observed Evidence (Probe R2-09):** Inspecting raw `ilst` `data` atom bytes written on disk for `4294967295` (`UInt32.max`) across all 6 atoms (`atID`, `geID`, `cmID`, `sfID`, `tves`, `tvsn`) revealed **`dataType = 21` (`0x15`, QuickTime Big-Endian SIGNED Integer — `mp4atom.h:70`) with payload `0xffffffff`** (= **`-1`** as a signed 32-bit integer). TagLib 2.3.1 has no `TypeUInt` (`22` / `0x16`) in `AtomDataType`; TagLib masks this internally by casting the 4 bytes back to `uint` in `parseUInt`, but spec-compliant external readers interpret `type=21, 0x80000000..0xffffffff` as negative numbers.
+- **Consequence:** `0.8.3`/`0.8.4` advertise `0...UInt32.max` as "unsigned 32-bit atoms", yet produce wire-incompatible negative signed integers for the upper half of the range.
+- **Remediation:** Either restrict MP4 `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` to `0...Int32.max` (matching QuickTime `type=21` signed semantics), OR override `renderUInt` in `PreservingMP4ItemFactory` to emit QuickTime unsigned `dataType = 22` (`0x16`) (or 8-byte signed `type=21`) if `> Int32.max` must be supported interoperably. At minimum, document the signed-wire interoperability caveat clearly (as already done for `trkn`/`disk` `32768...65535`).
+
+---
+
+#### F-11: Direct bridge `writeMetadata` writes `TXXX:CONTENTGROUP` instead of `TIT1` on WAV, AIFF, TTA, DSF, and DSDIFF
+- **Classification:** Confirmed Defect (P2 — Non-Canonical Frame Mapping in Low-Level Bridge)
+- **Sources:**
+  - [TLWriteBridgeOperations.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLWriteBridgeOperations.inc#L642-L882)
+- **Triggering Condition:** Calling `TagLibMetadataExtractor.writeMetadata(_:to:)` with `contentGroup` set on `wav`, `aiff`, `tta`, `dsf`, or `dff`.
+- **Observed Evidence (Probes E08 & R2-05):** On `mp3`, `writeMetadata` emits `TIT1: ["MyContentGroup"]` and reads back `basic.contentGroup == "MyContentGroup"`. On `wav`, `aiff`, `tta`, `dsf`, and `dff`, `writeMetadata` omits `ApplyWritableTextMappingsToID3v2Tag` and writes `TXXX(CONTENTGROUP): ["MyContentGroup"]` with no `TIT1` frame, causing Swift facade `readMetadataResult` to return `contentGroup == ""`.
+- **Consequence:** Low-level bridge writes produce non-standard ID3v2 tags on 5 of 6 ID3 containers that are invisible to the Swift facade's `contentGroup` reader and external ID3 tools expecting `TIT1`.
+- **Remediation:** Apply `ApplyWritableTextMappingsToID3v2Tag` consistently on the ID3v2 tag for WAV, AIFF, TTA, DSF, and DSDIFF in `TLWriteBridgeOperations.inc`.
+
+---
+
+#### F-12: Blocking `open(..., O_RDONLY)` without `O_NONBLOCK` in `DetectOggCodecAtURL` deadlocks the process-wide TagLib mutex on `.ogg` FIFOs
+- **Classification:** Confirmed Defect (P2 — Process-Wide Denial of Service / Deadlock)
+- **Sources:**
+  - [TLMetadataCore.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLMetadataCore.inc#L1155-L1167)
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L646-L650)
+- **Triggering Condition:** Calling `TagLibMetadataManager.bestEffortRawMetadataText(from:)` or ANY direct `TagLibMetadataExtractor` reader (`extractMetadata`, `rawMetadata`, `structuredMetadata`, `dumpMetadataText`, `metadataProjections`) on a POSIX FIFO named pipe with an Ogg extension (`.ogg`, `.oga`, `.opus`, `.spx`).
+- **Observed Evidence (FIFO Probe):** `bestEffortRawMetadataText` and direct bridge `extractMetadata` both **hung indefinitely** (timed out at 2s) inside `DetectOggCodecAtURL`'s blocking `open(..., O_RDONLY)` while holding `TAGLIB_BRIDGE_SERIAL_GUARD()`. Because the mutex is process-wide, every other TagLib read or write across all threads in the process permanently deadlocks. (`readMetadataResult` and `readStructuredMetadataResult` did not hang because they pre-check `MetadataFileIdentity.read(at:)` -> `S_IFREG`.)
+- **Consequence:** Pointing a directory scanner or inspector at a path containing a FIFO with an Ogg extension freezes all audio metadata operations in the entire application permanently.
+- **Remediation:** In `DetectOggCodecAtURL`, open with `O_RDONLY | O_NONBLOCK` (and verify `fstat` `S_ISREG(st.st_mode)` before `read`), and enforce `MetadataFileIdentity.read(at:)` (or `lstat` `S_IFREG`) at the entry of `bestEffortRawMetadataText` and all bridge readers before acquiring `TAGLIB_BRIDGE_SERIAL_GUARD()`.
+
+---
+
+#### F-13: `replaceBasicMetadata` silently wipes secondary artwork (e.g., Back Cover) when updating `artworkData`
+- **Classification:** Confirmed Defect (P2 — Silent Data Loss on Basic Cover Replacement)
+- **Sources:**
+  - [TagLibMetadataManager+Write.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L678-L685)
+  - [TLPropertyMapCodec.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc) (`MergingBasicPictureComplexProperties`)
+- **Triggering Condition:** A file contains multiple artwork entries (e.g., Front Cover + Back Cover), and the caller replaces `basic.artworkData` through `replaceBasicMetadata` or `updateBasicMetadata`.
+- **Observed Evidence (Probe E12):** On both `mp3` and `m4a` seeded with Front Cover + Back Cover, modifying `basic.artworkData` and calling `replaceBasicMetadata` reduced `structured.artwork.count` from **2 to 1**, silently deleting Back Cover. Existing `FixtureMetadataRoundTripTests.testBasicReadWritePreservesUnmodifiedAdditionalArtwork` only tested editing `title`, never replacing `artworkData`.
+- **Consequence:** Ordinary cover-art edits via the Basic API silently destroy booklet/back-cover/artist images, regressing the secondary-picture preservation behavior implemented in the bridge's `MergingBasicPictureComplexProperties`.
+- **Remediation:** When `replaceBasicMetadata` detects an `artworkData` change on a file with existing multi-image artwork, replace only the primary/front-cover entry and preserve secondary artwork entries in the `MetadataArtworkPatch.replace(...)` payload (or explicitly document that changing `BasicMetadata.artworkData` deletes all non-front images).
+
+---
+
+#### F-14: MP4 read/write edge defects (case-variant freeform drops, colon-in-freeform-description rejection, binary `ByteVectorList` opacity, untyped BPM overflow error)
+- **Classification:** Confirmed Defects (P2)
+- **Sources:**
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L309-L331)
+  - [TLStructuredMutation.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLStructuredMutation.inc#L194-L196)
+  - [TLStructuredMutation.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLStructuredMutation.inc#L230-L232)
+  - [TLStructuredInspection.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLStructuredInspection.inc#L78-L112)
+  - [MetadataSnapshotPatch.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L240-L295)
+- **Observed Evidence (Probes E13a, E13b, E13g, R2-07, R2-08):**
+  1. **Case-variant freeforms dropped by facade read:** `----:com.apple.iTunes:Grouping`, `Work`, and `EncodedBy` read back as `""` in `readMetadataResult` (even though `extractMetadata` reads `grouping="CaseGroup"`, `work="CaseWork"`), because `TagLibMetadataManager+Read.swift:309-331` matches freeform descriptions case-sensitively against uppercase literals.
+  2. **Colon in freeform description rejected even for removal:** A valid MP4 freeform `----:com.apple.iTunes:foo:bar` is read and preserved across unrelated patches, yet `writeStructuredMetadataWithVerification` rejects BOTH writing AND `remove: true` with bridge error `Code=243` because `ValidateMP4NativeEncoding` splits on `:` and requires `parts.count == 3`.
+  3. **Binary `type=0` freeform opacity:** A binary `ByteVectorList` freeform inspects as `type="byteVectorList", value="<unavailable>", values=[]` with no byte count or `Data` accessor on `StructuredMP4Atom`, and `dumpMetadataText` prints an empty `BIN_ATOM = ` line in `[TagLib Properties]`.
+  4. **MP4 BPM > 32767 throws untyped bridge error instead of `integerOutOfRange`:** `applyMetadataPatch([.bpm: .integer(32768)])` fails with `operationFailedWithUnderlying(Code=243)` rather than `MetadataPatchValidationError.integerOutOfRange` (inconsistent with `trkn`/`disk`/`movement`/Store ID preflight).
+- **Remediation:** Use case-insensitive freeform description lookup in `TagLibMetadataManager+Read.swift:309-331`. Parse freeform keys in `ValidateMP4NativeEncoding` by splitting only the first two `:` separators (`----:<mean>:<name>` where `<name>` may contain `:`), and allow `remove: true` on any existing valid freeform key. Add preflight `0...32767` (or `0...65535` if unsigned `tmpo` is intended) MP4 BPM range validation returning `integerOutOfRange`. Optionally surface `data`/`byteCount` on `StructuredMP4Atom` for `byteVectorList`.
+
+---
+
+#### F-15: Multi-value `TXXX` readback drops earlier values; ASF drops `REPLAYGAIN_*_PEAK` and multi-value custom attributes on read
+- **Classification:** Confirmed Defect (P2)
+- **Sources:**
+  - [TLContainerExtractors.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLContainerExtractors.inc#L29)
+  - [TagLibMetadataManager+Read.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L353-L354)
+  - [TLPropertyMapCodec.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc#L1268-L1305)
+- **Observed Evidence (Probes E14a & E14e):**
+  - On MP3 with multi-value `TXXX:BARCODE = ["FirstBC", "SecondBC"]`, BOTH `extractMetadata` and `readMetadataResult` returned ONLY `"SecondBC"` (silently dropping `"FirstBC"`) because `TLContainerExtractors.inc:29` takes `userFields.back()`.
+  - On WMA/ASF with `REPLAYGAIN_TRACK_PEAK = "0.9876"`, `readSnapshot` returned `basic.replayGainTrackPeak == ""` because `TagLibMetadataManager+Read.swift:353-354` reads only `rawText` and ignores `asfText`.
+  - On WMA/ASF with two `CUSTOM_MULTI_ASF` attributes (`"One"`, `"Two"`), BOTH `basic.customFields["CUSTOM_MULTI_ASF"]` and `basic.customFieldValues["CUSTOM_MULTI_ASF"]` returned ONLY `"Two"` / `["Two"]` because `ExtractASFCustomAttributes` overwrites the dictionary key on each attribute and Swift does not aggregate repeated ASF custom attributes into `customFieldValues`.
+- **Remediation:** Join all payload entries (`userFields[1...]`) in `TLContainerExtractors.inc:29` instead of taking `back()`. Include `asfText` fallback for `replayGainTrackPeak` / `replayGainAlbumPeak` in `TagLibMetadataManager+Read.swift:353-354`. Aggregate repeated ASF custom attributes into `customFieldValues` in `TagLibMetadataManager+Read.swift`.
+
+---
+
+#### F-16: `writeTagMetadata` verification (`textFieldValue`) false-fails for `artists`, `replayGainTrackPeak`, `replayGainAlbumPeak`, and all 16 MP4-exclusive fields
+- **Classification:** Confirmed Defect (P2)
+- **Sources:**
+  - [TagLibMetadataManager+Verification.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Verification.swift#L325-L399)
+- **Triggering Condition:** Calling `writeTagMetadata(_:to:verification:)` with `expectedTextFields` containing `"artists"`, `"replayGainTrackPeak"`, `"replayGainAlbumPeak"`, or any MP4-exclusive field name (`"director"`, `"tvShow"`, etc.).
+- **Observed Evidence (Probe R2-11):** Writing `bm.artists = "Alice"` and `bm.replayGainTrackPeak = "0.95"` to MP3 with matching `expectedTextFields` **falsely failed verification and rolled back the valid write** (`expected "Alice", got ""`; `expected "0.95", got ""`) because `textFieldValue(_:from:)` omits those keys and returns `""` via `default: ""`.
+- **Remediation:** Add the missing `BasicMetadata` property cases to `textFieldValue(_:from:)` and add a unit test ensuring every `BasicMetadata` editable field name resolves in `textFieldValue`.
+
+---
+
+#### F-17: Incomplete/inconsistent read, capability, and diagnostic surfaces (`raw.id3v2Frames` empty on AAC/DSF/DSDIFF; `probeFile` misclassifies misnamed Ogg codecs; `dumpMetadataText` omits native sections; AIFF falsely declares `riffInfo`)
+- **Classification:** Confirmed Defects (P2/P3)
+- **Sources:**
+  - [TLUnifiedExtraction.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLUnifiedExtraction.inc#L131-L137)
+  - [TLUnifiedExtraction.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLUnifiedExtraction.inc#L310-L329)
+  - [FormatCapability.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/FormatCapability.swift#L206-L212)
+  - [TLRawInspection.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLRawInspection.inc#L158-L285)
+  - [TLMetadataCore.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLMetadataCore.inc#L1268)
+- **Observed Evidence (Probes E11, E14b, E14c, E14g):**
+  1. `raw.id3v2Frames` is always empty (`0`) on `.aac`, `.dsf`, and `.dff` even when `structured.id3v2Frames` has frames (unlike `.mp3`, `.wav`, `.aiff`, `.tta`), because `AppendUnifiedRawID3v2Frames` is omitted in those three branches of `TLUnifiedExtraction.inc`.
+  2. `probeFile(at:)` on an Opus file named `.ogg` returns `ogg-vorbis` (`fixtureCovered`), on Opus named `.spx` returns `ogg-speex` (`upstreamSupported`), and on Ogg FLAC named `.ogg` returns `ogg-vorbis`, because `probeFile` returns extension-only lookup instead of the detected codec family.
+  3. `dumpMetadataText(from:)` / `bestEffortRawMetadataText(from:)` omits native container sections for `.aac`, `.wma` (ASF), `.dsf`, and `.dff`, emitting only `[TagLib Properties]`.
+  4. `capability(forExtension: "aiff").containers` includes `"riffInfo"` (`TLMetadataCore.inc:1268`), even though AIFF has no RIFF INFO surface; `FORMATS.md:171` acknowledges this bug and `scripts/package-test-system/format-capability-claims.json:8-11` froze it into the blessed claims snapshot.
+- **Remediation:** Call `AppendUnifiedRawID3v2Frames` for AAC/DSF/DSDIFF in `TLUnifiedExtraction.inc`; return the detected Ogg codec capability from `probeFile(at:)`; add AAC/ASF/DSF/DSDIFF sections to `dumpMetadataTextFromURL`; remove `TLMetadataContainerRIFFInfo` from `ContainerMaskForFormat(TLTagFileFormatAIFF)` and regenerate `FORMATS.md` and `format-capability-claims.json`.
+
+---
+
+#### F-18: Packaging, CI, and Contract Test System Systemic Weaknesses
+- **Classification:** Confirmed Defects (P2 — iOS App Store Submission Risk & Test-System False Assurance)
+- **Sources:**
+  - [build-taglib-xcframework.sh](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/build-taglib-xcframework.sh#L218-L227)
+  - [contract-catalog.json](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/package-test-system/contract-catalog.json)
+  - [format-capability-claims.json](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/package-test-system/format-capability-claims.json#L8-L11)
+  - [calibration-mutants.json](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/calibration-mutants.json)
+  - [taglib-binary-release.yml](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/.github/workflows/taglib-binary-release.yml#L136)
+  - [generate-mapping-matrix.py](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/scripts/generate-mapping-matrix.py#L188)
+- **Observed Evidence:**
+  1. **Shipped iOS XCFramework `Info.plist` missing `MinimumOSVersion` & `CFBundleSupportedPlatforms`:** Direct inspection of the shipped `taglib-binary-2.3.1-r2` XCFramework (`ios-arm64/TagLibAudioMetadataTagLib.framework/Info.plist` and `ios-arm64_x86_64-simulator/TagLibAudioMetadataTagLib.framework/Info.plist`) confirms both keys are absent (matching `build-taglib-xcframework.sh:218-227`). App Store Connect / Transporter validation (`ITMS-90057` / `ITMS-90208`) rejects embedded iOS dynamic frameworks lacking these keys.
+  2. **MP4-centric contract-catalog blind spot:** Almost all cross-cutting contracts (erase-reopen, `writeTrackNumberText`, `writeStructuredMetadata`, full-model write, raw delta/replace, normalization, bridge wipe, stale guards) run ONLY on `mp4`. Five `fixtureCovered` formats (`mpeg-aac`, `dsf`, `dsdiff`, `trueaudio`, `ogg-flac`) have zero contract scenarios; `musepack` cites `C-NATIVE-TEXT-OTHER` even though `C-NATIVE-TEXT-OTHER` does not execute on `musepack`.
+  3. **Misleading contract & narrow calibration:** `C-ID3-V23-FLAGS` is classified `"supported"` while actually throwing (`F-04`); `TAGLIB_WRITE_CLAIMS=1` froze the AIFF `riffInfo` defect; all 41 calibration mutants target single-line regressions already paired with specific tests, missing all defects F-01–F-17.
+  4. **Workflow & script issues:** `.github/workflows/taglib-binary-release.yml:136` generates commit subject `"fix(spm): point to published TagLib binary"`, violating `AGENTS.md` / `COMMIT_MESSAGES.md` (no scopes). `scripts/generate-mapping-matrix.py:188` counts family buckets (`len(profile['targets'])`) rather than total target registrations (currently coincidentally equal at 499, but will drift if any profile registers >1 target in one family).
+- **Remediation:** Add `MinimumOSVersion` (`16.0`) and `CFBundleSupportedPlatforms` (`iPhoneOS` / `iPhoneSimulator`) to iOS framework `Info.plist` generation in `build-taglib-xcframework.sh` and publish `taglib-binary-2.3.1-r3`; expand cross-cutting contracts beyond MP4 to cover Xiph/APE/ID3/ASF/XM; remove permissive pass-or-throw contract assertions; fix the workflow commit message and `generate-mapping-matrix.py` total count.
+
+---
+
+### Low Severity (P3) — Documentation Contradictions, API Friction & Minor Performance
+
+#### F-19: Current documentation contradictions, stale error/doc comments, API footguns, and FLAC write overhead
+- **Classification:** Confirmed Defects & Design Friction (P3)
+- **Sources & Evidence:**
+  1. **Contradictory readability-mask docs:** [ARCHITECTURE.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/ARCHITECTURE.md#L230) claims transaction readability checks request *"only Basic bridge evidence"*, contradicting [TRANSACTIONS.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/TRANSACTIONS.md#L21), [MetadataProjectionReader.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/Reads/MetadataProjectionReader.swift#L51), and [TLBridgeTransactions.mm](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/TLBridgeTransactions.mm#L193) (all use zero mask `options: 0`).
+  2. **Stale `replaceBasicMetadata` MP4 advisory-retirement claim:** [PRESERVATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/PRESERVATION.md#L109) and [FORMATS.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/reference/FORMATS.md#L161) state that `replaceBasicMetadata` always runs the advisory writer and can retire MP4 freeform advisory aliases even when unchanged. Probe E12 proved this false (`hasFreeform=true, hasRtng=false`) after `0.8.0` moved Basic writes to diff-based `applyMetadataPatch`.
+  3. **Stale `replaceBasicMetadata` MP4-exclusive claim:** [MIGRATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/operations/MIGRATION.md#L344) & [MIGRATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/operations/MIGRATION.md#L358) state `replaceBasicMetadata` does not write MP4-exclusive fields, contradicting [PRESERVATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/PRESERVATION.md#L50) & [PRESERVATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/PRESERVATION.md#L252).
+  4. **Self-contradictory `numberText` mixing prose:** [WRITING.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/guide/WRITING.md#L59) & [GETTING_STARTED.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/guide/GETTING_STARTED.md#L109) say a patch *"cannot mix `numberText` with typed track/disc fields"*, while [WRITING.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/guide/WRITING.md#L97) clarifies they *may* be combined across different pairs.
+  5. **Bridge vs facade MP4 atom type mismatch in docs:** [PRESERVATION.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/explanation/PRESERVATION.md#L156) says unsupported structured MP4 atom types are *"ignored by the writer"*, while [WRITING.md](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/docs/guide/WRITING.md#L360) says they are *"rejected by structured-payload validation"*.
+  6. **Public header typo:** [TagLibMetadataExtractor.h](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/include/TagLibMetadataExtractor.h#L208) references nonexistent `TagLibMetadataErrorCommittedButDurabilityUncertain` instead of `TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain`.
+  7. **Redundant lstat & inconsistent mid-read error:** [TagLibMetadataManager+Structured.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L527-L540) calls `MetadataFileIdentity.read(at:)` twice before extraction and throws `failedToReadWithUnderlying` instead of `TagLibManagerError.fileChanged` on mid-read change (unlike `readSnapshot`).
+  8. **Unnecessary full structured read (including artwork) on every FLAC write:** [ID3v23DateSafety.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/ID3v23DateSafety.swift#L102-L114) runs full `readStructuredMetadataResult` on every FLAC mutation because `flac` declares `"id3v2"` in `containers`, decoding embedded FLAC pictures on every tag edit just to inspect `id3v2MajorVersion`.
+  9. **Documented API footguns (intentional, not bugs, but sharp edges):**
+     - Empty `MetadataPatch` / `RawMetadataPatch` returns `.durable` without checking `expectedVersion`, `expectedAudioContent`, or file existence ([MetadataSnapshotPatch.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L444), [RawMetadataPatch.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L135), Probe E07), directly inconsistent with `applyMP4MetadataEditorPatch` ([MP4MetadataEditor.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MP4MetadataEditor.swift#L60-L69)), though documented in `PRESERVATION.md:37`.
+     - `updateBasicMetadata(at:) { $0.customFields.removeValue(forKey: "K") }` silently no-ops (documented in `PRESERVATION.md:43`, counterintuitive for Swift `inout` mutation).
+     - `MetadataFieldRegistry.schema(.title, hasMappingFor: .tagLibPropertyMap)` returns `false` while `MetadataFieldRegistry.schemas(withMappingsFor: .tagLibPropertyMap)` includes `.title` (Probe E14d; documented retained quirk in `REM-2026-11-15`).
+- **Remediation:** Align the six documentation statements and header typo; remove the redundant `lstat` and throw `.fileChanged` in `readStructuredMetadataResult`; add a lightweight `id3v2MajorVersion` query or skip artwork decoding in `ID3v23DateSafety.swift`.
+
+---
+
+## Part 2: Suspected Risks (Source-Supported, Not Empirically Reproduced)
+
+1. **C++ ABI / Symbol Interposition & Uninstrumented Precompiled Dependency:** Although `TagLibAudioMetadataTagLib.framework` is namespaced, it exports global `TagLib::*` C++ symbols. Any host application that transitively loads another TagLib build risks ODR violations/crashes. Furthermore, the precompiled XCFramework is not sanitizer-instrumented, so upstream TagLib C++ memory-safety defects on untrusted/malformed files are outside ASan/TSan visibility.
+2. **Process-Local Concurrency Only:** Same-entry coordination ([TLBridgeTransactions.mm](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/TLBridgeTransactions.mm)) is strictly intra-process. Another process editing the same file can race the window between the final `lstat` identity check and `rename()`. (Explicitly documented in `TRANSACTIONS.md`.)
+3. **Filesystem Metadata Beyond APFS Regular Files:** `copyfile(COPYFILE_CLONE | COPYFILE_ACL)` staging does not validate retention of macOS quarantine xattrs, BSD `UF_IMMUTABLE` flags, or security-scoped bookmark behavior across network filesystems (SMB/NFS) or App Sandbox containers.
+4. **Malformed UTF-8 / Embedded NUL Truncation on Untrusted Input Reads:** [TLMetadataCore.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLMetadataCore.inc#L531-L562) (`TagStringToNSString`) constructs `NSString` from C-string (`UTF8String` / `toCString(true)`), truncating at embedded NUL bytes or returning `nil` on invalid UTF-8 sequences in corrupt third-party tags.
+5. **Exotic External MP4 Container Variants:** `0.8.4`'s `PreservingMP4ItemFactory` ([TLMetadataCore.inc](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/Internal/TLMetadataCore.inc#L250-L520)) relies on TagLib's `ilst` parsing and atom-offset updates (`stco`/`co64`). Behavior on >4 GiB `co64` MP4 files, non-Apple `mean` namespaces, fragmented MP4 (`moof`), or third-party exotic `data` flags beyond the constructed test vectors remains unproven.
+6. **BWF `bext` Time-Reference Blindness in `MetadataAudioContentIdentity`:** Excluding WAVE `bext` and `iXML` chunks ([MetadataAudioContentIdentity.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/MetadataAudioContentIdentity.swift#L128)) avoids TagLib relocation false positives, but means changes to BWF time-reference / coding-history fields are invisible to the continuity token (documented in `AUDIO_CONTENT_CONTINUITY.md:78`).
+
+---
+
+## Part 3: Insufficient Verification & Explicit Disclosures
+
+The following areas **were not verified** during this audit (and are also unverified at `0.8.4` in the repository's own records):
+
+1. **Release Configuration (`-c release`):** Full test suite and `validate-contracts.sh release` were not executed at `0.8.4`.
+2. **Sanitizers (ASan / TSan):** Neither AddressSanitizer nor ThreadSanitizer was run at `0.8.4` (last full run recorded was `0.8.0`).
+3. **41-Mutant Calibration (`scripts/calibrate-test-system.py`):** Not executed at `0.8.4` (takes ~15–30 minutes of isolated rebuilds).
+4. **Minimum-Platform Builds & Target Runtimes:** macOS 13 (arm64/x86_64), iOS 16 device (arm64), and iOS 16 Simulator (arm64/x86_64) builds and runtime executions were not run; real App Store Connect / Xcode Archive validation of the embedded iOS framework was not tested.
+5. **Setuid/Setgid Privilege Rejection Test:** `CleanRoomPrivilegeTests.privilegedFilesRejectBeforeCloneInBothTransactionEngines` could not be verified at runtime because the sandbox strips setuid/setgid bits on `chmod` (`0o4644` -> `0o644`). Source inspection of [MetadataFileTransaction.swift](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/TagLibAudioMetadata/Storage/MetadataFileTransaction.swift) and [TLBridgeTransactions.mm](file:///Users/lloyd/Developer/Xcode/TagLibAudioMetadata/Sources/CTagLibBridge/TLBridgeTransactions.mm) confirms the `S_ISUID | S_ISGID` guards are present in both engines.
+6. **Opt-In Suites:** `ExternalCorpusPreservationTests` (requires FFmpeg-generated corpus) and `SnapshotThroughputBenchmarkTests` were skipped as configured.
+7. **Unverified Format Families & Extension Aliases:** Zero committed runtime fixtures exist for `spx` (Ogg Speex), `s3m`, `it`, `shn` (Shorten), `mod`/`module`/`nst`/`wow`, `m4b`, `m4p`, `m4v`, `asf`, `aif`, `aifc`, DST-compressed DSDIFF, or target-only Matroska. (`OPEN-003` negative audio-identity layouts RIFX and malformed AIFF/AIFF-C also remain untested; leading-ID3 FLAC and RF64 were empirically verified to return `nil` in Probe R2-12.)
+8. **False Positives Eliminated by Empirical Testing (Disclosed for Transparency):**
+   - Untagged/post-wipe FLAC, APE, WavPack, and MPC `applyMetadataPatch` / `updateBasicMetadata`: **Not a defect** (Probes E01 & R2-01 confirmed TagLib 2.3.1 succeeds even with zero `VORBIS_COMMENT` block / zero `APETAGEX` bytes).
+   - `ExtractMP4Metadata` `©lyr` / `©too` Latin-1 constructor concern: **Not a defect** (Probe E13d confirmed round-trip).
+   - Direct bridge `writeMetadata` MP4 date overwrite concern: **Not a defect** (Probe E13f confirmed all 4 dates round-trip).
+   - Empty-value `TXXX` returning description as value: **Not a defect** (Probe R2-10 confirmed `nil`/`""`).
+   - `writeTrackNumberText` negative input `"-5/10"` / embedded NUL: **Not a defect** (Probes E14f & E14i confirmed rejection).
+   - `PreservingMP4ItemFactory` coverage across MP4 write paths: **Verified consistent** across all non-wipe `MP4::File` mutators.
+   - `MODELS.md` public extension coverage: **Verified complete** (no public members declared in extensions outside `TagLibMetadataManager` / `FormatCapability`).
+
+---
+
+## Part 4: Review Coverage Record (279 / 279 Tracked Files Accounted For)
+
+| Category | Tracked Files | Coverage Level | Exact Scope & Notes |
+| --- | ---: | --- | --- |
+| Root config & docs (`Package.swift`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`) | 6 | **100% Read in Full** | All 6 files read line-by-line |
+| `.github/workflows/` (`ci.yml`, `taglib-binary-release.yml`) | 2 | **100% Read in Full** | Both workflows read line-by-line |
+| `IntegrationTests/Consumer/` | 3 | **100% Read in Full + Executed** | Manifest + both consumer mains read and executed in isolated scratch copy |
+| `ThirdParty/TagLib/` | 3 | **100% Read in Full** | LGPL, MPL, utfcpp licenses read |
+| `Sources/CTagLibBridge/` (22 files) & `Sources/CTagLibBridgeInternalAPI/` (2 files) | 24 | **100% Read in Full** | Every `.h`, `.hpp`, `.m`, `.mm`, and `.inc` file (12,265 lines) read completely |
+| `Sources/TagLibAudioMetadata/` | 22 | **100% Read in Full** | Every Swift source file (10,017 lines) read completely |
+| `Tests/TagLibAudioMetadataTests/` (Swift + `Audio/README.md`) | 86 | **100% Read in Full + Executed** | All 86 Swift test files across `ContractSystem/`, `Capabilities/`, `Integration/`, `Transactions/`, `Concurrency/`, `ModelSemantics/`, `Performance/`, and root read completely (including `FixtureMetadataRoundTripTests.swift` and `MP4MetadataEditorTests.swift`) |
+| `Tests/TagLibAudioMetadataTests/Audio/` & `Artwork/` | 21 | **Metadata/Provenance Inspected + Exercised** | `Audio/README.md` read in full; 20 binary audio/image fixtures exercised in tests and adversarial probes |
+| `scripts/` (code, configs, tests, JSON catalogs) | 31 | **26 Read in Full, 5 Large JSON Catalogs Structurally Audited** | All Python/shell scripts, unit tests, `calibration-mutants.json`, `fixture-catalog.json`, `execution-adapters.json`, `runtime-invocations.json`, `format-capability-claims.json` read in full; `required-test-inventory.json`, `contract-catalog.json`, `public-surface-inventory.json`, `field-schema-claims.json`, `scenario-assertions.json` audited via targeted slices + Python programmatic verification |
+| `docs/` Active Docs (`docs/README.md`, `explanation/` [4], `guide/` [4], `operations/` [8], `reference/` [8]) | 25 | **21 Read in Full, 4 Large Matrix/Generated Refs Structurally Audited** | All 17 hub/explanation/guide/operations docs + `BRIDGE.md`, `FIELDS.md`, `FORMATS.md`, `MAPPING_SPEC.md` read in full; `WRITE_VALIDATION.md` (prose, findings F1–F11, validation, representative rows), `API.md`, `MODELS.md`, `MAPPING_MATRIX.md` structurally audited & cross-checked programmatically against Swift source |
+| `docs/records/` (Historical Archive) | 56 | **10 Key Records Read in Full/Substantially; 46 Indexed Only** | Read `README.md`, `CONVENTIONS.md`, `AUD-2026-11-17-pre-release.md`, `AUD-2026-11-11-package-audit.md`, `AUD-2026-10-19-audio-content-identity.md` (L1–300), `REM-2026-11-29-mp4-editor-preservation.md`, `REM-2026-11-17-numbering-contract-repairs.md`, `REM-2026-11-15-public-write-contract.md`, `REM-2026-11-15-test-system-acceptance.md`, `VER-2026-11-15-package-test-system.md`. Remaining 46 older historical records (assignments, older docs/migration/maintenance/pre-`0.8.0` remediation records & JSON benchmark dumps) were not individually read beyond their entries in `docs/records/README.md` |
+| **Total Tracked Files** | **279** | **100% Accounted For** | Also inspected TagLib 2.3.1 C++ headers (`mp4itemfactory.h`, `mp4tag.h`, `mp4atom.h`, `flacfile.h`, `wavfile.h`, `apefile.h`, `wavpackfile.h`) and shipped XCFramework `Info.plist`/Mach-O headers via `otool` |
+| Untracked `.local/` | Excluded | **Intentionally Not Read** | Excluded to preserve audit independence |
+
+---
+
+## Prioritized Remediation Roadmap
+
+1. **Immediate (Before Any Production Use / Next Release):**
+   - Fix **F-01** (MP4 native atom precedence over shadowed freeforms, especially `rtng` vs `ITUNESADVISORY`), **F-02** (`StructuredID3v2Frame.fields` clobbering on RMW), **F-03** (`writeStructuredMetadata` `YEAR`/`DATE` drop on Xiph/APE/ASF), **F-04** (ID3v2.3 trailing-NUL date parsing & `C-ID3-V23-FLAGS` contract honesty), **F-05** (bridge `writeTrackNumberText("", nil)` & `writeTrackNumber(0/total=0)` no-op), and **F-06** (`eraseAllMetadataWithVerification` on ID3v2.3 `.aac`/`.aiff`/`.dsf`/`.mp2` + `.xm`, and FLAC `wipeMetadata` `removePictures()`).
+   - Fix **F-12** (`O_NONBLOCK` + `S_ISREG` guard in `DetectOggCodecAtURL` & `bestEffortRawMetadataText` to eliminate process-wide deadlock) and **F-08** (fixed-length temp staging filename to eliminate `ENAMETOOLONG` >= 210 bytes).
+2. **Short-Term (Interoperability, Data Fidelity & Distribution):**
+   - Fix **F-09** (`wav->hasID3v2Tag()`, INFO-only WAV `ICRD` & ID3v1-only MP3 year readback), **F-10** (MP4 signed `dataType=21` wire mismatch above `Int32.max`), **F-11** (bridge `writeMetadata` `TIT1` on WAV/AIFF/TTA/DSF/DFF), **F-13** (`replaceBasicMetadata` secondary artwork preservation), **F-14** (MP4 case-variant freeforms, colon-in-freeform keys, BPM preflight), **F-15** (multi-value `TXXX` & ASF peaks/custom arrays), **F-16** (`textFieldValue` completeness), **F-17** (`raw.id3v2Frames` on AAC/DSF/DFF, `probeFile` Ogg codec, `dumpMetadataText`, AIFF `riffInfo`), and **F-18** (iOS XCFramework `Info.plist` keys + republish binary `2.3.1-r3`).
+3. **Release Gate & Verification (**F-07**, **F-18**, **F-19**):**
+   - Expand contract scenarios beyond MP4, add regression tests and calibration mutants for every fixed defect, resolve the documentation contradictions in **F-19**, and execute the full acceptance suite (**Debug + Release `validate-contracts.sh`**, **full ASan/TSan**, **all calibration mutants**, **both consumers**, **all 5 minimum-platform builds**, and **privilege test outside sandbox**) before tagging the remediated release.
