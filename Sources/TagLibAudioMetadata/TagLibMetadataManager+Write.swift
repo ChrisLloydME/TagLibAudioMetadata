@@ -461,15 +461,34 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func isAcceptedXMStructuralResidual(_ entry: RawPropertyEntry, for url: URL) -> Bool {
+        guard url.pathExtension.lowercased() == "xm" else { return false }
+        let key = entry.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard ["TITLE", "COMMENT", "TRACKERNAME"].contains(key) else { return false }
+        return entry.values.allSatisfy {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    nonisolated private static func xmStructuralResidualsAtErase(for url: URL) -> [String] {
+        guard url.pathExtension.lowercased() == "xm",
+              let rawDump = bestEffortRawMetadata(from: url) else { return [] }
+        return rawDump.properties
+            .filter { isAcceptedXMStructuralResidual($0, for: url) }
+            .map(\.key)
+            .sorted()
+    }
+
     nonisolated private static func residualWarningsAfterErase(for url: URL) -> [String] {
         var warnings: [String] = []
+        let isXM = url.pathExtension.lowercased() == "xm"
 
         if let metadata = bestEffortMetadata(from: url) {
             var residualFields: [String] = []
-            if !metadata.title.isEmpty { residualFields.append("TITLE") }
+            if !metadata.title.isEmpty && !(isXM && metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("TITLE") }
             if !metadata.artist.isEmpty { residualFields.append("ARTIST") }
             if !metadata.album.isEmpty { residualFields.append("ALBUM") }
-            if !metadata.comment.isEmpty { residualFields.append("COMMENT") }
+            if !metadata.comment.isEmpty && !(isXM && metadata.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("COMMENT") }
             if !metadata.genre.isEmpty { residualFields.append("GENRE") }
             if !metadata.isrc.isEmpty { residualFields.append("ISRC") }
             if !metadata.barcode.isEmpty { residualFields.append("BARCODE") }
@@ -496,6 +515,7 @@ extension TagLibMetadataManager {
 
         if let rawDump = bestEffortRawMetadata(from: url) {
             let remainingKeys = rawDump.properties
+                .filter { !(isXM && isAcceptedXMStructuralResidual($0, for: url)) }
                 .map(\.key)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !isHiddenInternalRawFieldKey($0) && !$0.isEmpty }
@@ -588,7 +608,20 @@ extension TagLibMetadataManager {
             // unparsed atoms (such as UTF-16BE ©cmt) cleanly in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
         } else {
-            if try readSnapshot(from: url).structured.id3v2MajorVersion == 3 {
+            if url.pathExtension.lowercased() == "xm" {
+                // XM stores title/comment/tracker-name in fixed header fields.
+                // Blanking the values and removing the tracker name is the
+                // supported erase surface; the fixed title/comment slots remain
+                // as empty/whitespace structural placeholders.
+                try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(
+                    [
+                        "TITLE": [""],
+                        "COMMENT": [""],
+                        "TRACKERNAME": [""],
+                    ],
+                    to: url
+                )
+            } else if try readSnapshot(from: url).structured.id3v2MajorVersion == 3 {
                 // A full-model write is intentionally unavailable for a
                 // concrete ID3v2.3 tag. Remove the erasable artwork collection
                 // directly; raw clearing and native wipe handle the remaining
@@ -636,6 +669,14 @@ extension TagLibMetadataManager {
         }
         warnings.append(contentsOf: residualWarningsAfterErase(for: url))
         try throwOnVerificationFailures(warnings)
+        if url.pathExtension.lowercased() == "xm" {
+            let residuals = xmStructuralResidualsAtErase(for: url)
+            if !residuals.isEmpty {
+                warnings.append(
+                    "XM fixed-size metadata slots remain as structural placeholders after erase: \(residuals.joined(separator: ", "))."
+                )
+            }
+        }
         return MetadataWriteResult(warnings: warnings)
     }
 

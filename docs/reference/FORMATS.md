@@ -199,7 +199,7 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 
 ### Tracker modules
 
-- MOD is read-only. S3M and IT are experimental: readable fields are `title`, `comment`, and `trackerName`; writable fields are `title` and `comment` only. XM is fixture-covered and additionally allows `trackerName` writes.
+- MOD is read-only. S3M and IT are experimental: readable fields are `title`, `comment`, and `trackerName`; writable fields are `title` and `comment` only. XM is fixture-covered and additionally allows `trackerName` writes. Verified XM erase blanks title/comment and clears tracker name; the fixed-width empty TITLE and COMMENT slots remain as structural placeholders and are reported as an accepted residual advisory.
 - `BasicMetadata` has no `trackerName` property; use `MetadataPatch(fields: [.trackerName: ...])` or structured properties where the capability allows it.
 - Fixed-width storage can normalize text; no artwork path exists.
 - These labels are not runtime proof for arbitrary tracker files.
