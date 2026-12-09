@@ -294,3 +294,103 @@ suite proves interoperation with external applications.
   `.build/test-calibration/V02-20261209T145111Z/calibration.json`,
   `.build/test-evidence/debug-V03-20261209T150004Z/`,
   `.build/test-evidence/release-V04-20261209T150521Z/`
+
+## Addendum - V01 host privilege preflight (2026-12-09)
+
+This addendum records the V01 host-privilege preflight that was run before the
+V02-V04 campaign on the same frozen candidate. It does not change the V02-V04
+verdict or the existing findings; it supplies the process and evidence behind
+the host-access decision already referenced in this record.
+
+### Candidate and environment
+
+- Candidate: `cd0fc70c4be54326a85fd74ea58727a2f6d2d881`
+- Worktree: clean at V01 start; no source, test or documentation changes were
+  made by V01.
+- Host: macOS 27.2.0 on arm64; Xcode 27.2; Swift 6.4.2.
+- Successful host path: `/Users/lloyd/Developer/Xcode/TagLibAudioMetadata`.
+- Evidence directory: `.build/acceptance-evidence/V01-20261209T130836/`.
+
+### Preflight observations
+
+Under the workspace-write sandbox, `chmod` returned success for the requested
+modes but the resulting `st_mode & 0o7777` was always `0644`:
+
+```text
+workspace and /tmp:
+4644 -> 0644
+2644 -> 0644
+6644 -> 0644
+```
+
+With full-access host execution in the repository workspace, the requested
+setuid/setgid modes were preserved:
+
+```text
+4644 -> 4644
+2644 -> 2644
+6644 -> 6644
+```
+
+The same full-access probe found that direct `/tmp` files did not reliably
+preserve setgid (`2644 -> 644`, `6644 -> 4644`), so the successful regression
+used the repository workspace rather than direct `/tmp` files.
+
+Evidence files:
+
+- `preflight-workspace.log`
+- `preflight-tmp.log`
+- `preflight-full-access-python.log`
+- `environment.txt`
+
+### Repository regression
+
+The unchanged existing test was run in the restricted sandbox:
+
+```sh
+swift test --disable-sandbox --disable-keychain --disable-netrc \
+  --filter CleanRoomPrivilegeTests
+```
+
+Result: exit `1`, at `CleanRoomPrivilegeTests.swift:16:21`:
+
+```text
+before.st_mode & 0o7777 == permissions
+observed 420 (0644), requested 2468 (04644)
+```
+
+This is the known host-sandbox precondition failure, not a production defect.
+The test assertion was not weakened or skipped.
+
+The same command was retried with full host access:
+
+```sh
+swift test --disable-sandbox --disable-keychain --disable-netrc \
+  --filter CleanRoomPrivilegeTests
+```
+
+Result: exit `0`, one test passed:
+
+```text
+Test privilegedFilesRejectBeforeCloneInBothTransactionEngines() passed
+1 test passed
+```
+
+Evidence files:
+
+- `privilege-regression.log`
+- `privilege-regression.status`
+- `privilege-regression-full-access.log`
+- `privilege-regression-full-access.status`
+
+### Interpretation and limits
+
+V01 establishes that the candidate's unchanged privilege regression passes on
+a host path that preserves setuid/setgid bits, and that the restricted sandbox
+cannot satisfy the test's precondition. This supports the V02-V04 full-access
+host decision recorded above; V01 was not re-executed during V02-V04.
+
+V01 did not run the full contract lane, calibration, sanitizers, release gate,
+consumers, minimum-platform builds, iOS Archive, App Store or distribution
+validation. Its result is host-specific and is not evidence that every sandbox
+or filesystem preserves privilege bits.
