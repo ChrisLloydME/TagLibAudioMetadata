@@ -227,6 +227,10 @@ public struct BasicMetadata: Sendable {
     public var channels: Int
     public var bitDepth: Int
     public var format: String
+    /// Primary-image projection. A changed value supplied through Basic
+    /// replacement owns the whole embedded collection: the supplied image
+    /// replaces all existing pictures, while nil clears them. Unchanged data
+    /// and MIME preserve the existing collection, including additional images.
     public var artworkData: Data?
     /// The declared media type for `artworkData`, normalized to lowercase when known.
     /// When a container omits it, reads infer common image types from reliable magic bytes.

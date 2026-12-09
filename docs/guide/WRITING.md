@@ -207,7 +207,7 @@ let result = try TagLibMetadataManager.replaceBasicMetadata(
 )
 ```
 
-Empty strings and zero numbers clear modeled fields where the container allows it. A custom field key removed from `customFields` is not a deletion request; use `MetadataPatch(customFields: [key: .remove])` or a raw API. An explicitly supplied empty custom value clears that entry.
+Empty strings and zero numbers clear modeled fields where the container allows it. A custom field key removed from `customFields` is not a deletion request; use `MetadataPatch(customFields: [key: .remove])` or a raw API. An explicitly supplied empty custom value clears that entry. Basic artwork is single-image: changing `artworkData` replaces every existing embedded image with the supplied image, nil clears the whole collection, and an unrelated Basic edit preserves the existing collection including additional images.
 
 For read/modify/write, prefer the version-checked convenience:
 
