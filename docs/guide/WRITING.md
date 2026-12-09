@@ -56,7 +56,7 @@ Rules enforced before staging:
 - Role-qualified fields `.performer`, `.involvedPeople`, and `.musicianCredits` are rejected because their keys carry roles. Use a raw or structured API.
 - `customFields` accepts only unknown keys. Known keys, aliases, case variants, and a typed/custom collision are rejected.
 - `.text` and `.values` are trimmed once; empty text, empty arrays, and empty elements are errors. `.remove` is the explicit deletion request.
-- A patch cannot mix `numberText` with typed track/disc fields.
+- A patch cannot mix `numberText` with typed track/disc fields for the same pair. `numberText` and typed fields may be combined when they address different pairs.
 - The old serialized `date` field key is rejected; use `.year` or `.standaloneDate`.
 - A format's explicit writable-field allowlist is checked before staging.
 

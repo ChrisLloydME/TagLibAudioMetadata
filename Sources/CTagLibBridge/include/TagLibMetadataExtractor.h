@@ -205,7 +205,7 @@ NS_SWIFT_NAME(metadataProjections(for:options:));
 
 /// Write metadata back to an audio file.
 ///
-/// If this throws `TagLibMetadataErrorCommittedButDurabilityUncertain`, the
+/// If this throws `TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain`, the
 /// replacement has already committed and must not be treated as a rollback.
 + (BOOL)writeMetadata:(TagLibAudioMetadata *)metadata
                 toURL:(NSURL *)fileURL

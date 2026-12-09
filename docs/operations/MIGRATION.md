@@ -226,7 +226,7 @@ These changes implement the package-side `AM-TLAM-MAPPING-2.2` target described 
 - `MetadataFieldKey.standaloneDate` is the independent DATE identity. It is not a YEAR projection. `BasicMetadata.date` carries this standalone DATE value; it is not the typed `.date` legacy YEAR alias.
 - `contentGroup`, `artists`, `replayGainTrackPeak`, and `replayGainAlbumPeak` are new semantic fields.
 - `director`, `itunesAccount`, `itunesComposerID`, `itunesCountryID`, `itunesGapless`, `itunesHDVideo`, `itunesOwner`, `rate`, `showMovement`, `storeDescription`, `tvEpisode`, `tvEpisodeID`, `tvNetwork`, `tvSeason`, `tvShow`, and `tvShowSort` register the MP4-exclusive identities. `rate` is read-only for typed writes; the media-kind label vocabulary is not bound to numeric codes.
-- The MP4-exclusive properties are readable through `BasicMetadata`, but `replaceBasicMetadata`/`updateBasicMetadata` do not write them. Use `MetadataPatch` or structured writes.
+- The MP4-exclusive properties are readable and writable through `BasicMetadata`; `replaceBasicMetadata`/`updateBasicMetadata` route changed fields through the same typed planner as `MetadataPatch`. `.rate` remains read-only for typed writes.
 
 ### Behavioral changes
 
@@ -240,7 +240,7 @@ These changes implement the package-side `AM-TLAM-MAPPING-2.2` target described 
 - Typed pair edits recover a sole valid orphan total before writing, so `TRCK=3` plus `TXXX:TRACKTOTAL=12` becomes `3/12`. Contradictory aliases are `.ambiguous` and block the edit without mutation.
 - Removing a first track/disc component with a retained total remains supported on MP4 (`0/total`) and ID3-backed formats (`/total`). ASF is the format that rejects a number-zero-plus-total request; earlier documentation that listed most formats was incorrect.
 - `replaceBasicMetadata` and `updateBasicMetadata` validate YEAR text and throw `MetadataValidationError.invalidYearText` for non-date text. The typed `.year` patch path does not run this Basic-specific validator.
-- A Basic replacement always supplies an advisory projection, so it can retire recognized MP4 freeform advisory aliases even when the caller did not intentionally edit the advisory. Use the typed advisory field when alias retirement must be scoped.
+- Basic replacement is diff-based: an unchanged advisory preserves its native code and recognized MP4 freeform aliases, while an explicit advisory change retires the aliases. Use the typed advisory field when alias retirement must be scoped.
 - `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary. The post-0.8.4 F-02 repair supersedes the original collision behavior: reads filter reserved/typed keys, writes ignore reserved keys in `fields`, and typed properties always win. `versionedText` is a supported ID3 write type alongside `text`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`.
 - Structured comments/lyrics replace-all is limited to ID3-backed formats and TrueAudio. MP4 ignores structured comments/lyrics; APE-family and FLAC/Ogg reject them.
 
@@ -261,8 +261,8 @@ These changes implement the package-side `AM-TLAM-MAPPING-2.2` target described 
 4. Stop writing or renaming private `AUDIOMATOR_*_TEXT`/`TAGLIBAUDIOMETADATA_*_TEXT` atoms. At `0.7.0`, if cleanup was required, present `planNumberNormalization` output for preview and apply that exact plan under the captured version. The `0.8.1` change also retires selected-group provenance during ordinary edits; use the explicit plan only for headless cleanup.
 5. Replace any assumption that zero is absence for `ITUNESADVISORY`, `pgap`, `hdvd`, or `shwm`. Present `0` as a present false/not-explicit value.
 6. Read `numberingInventory` before a number edit when the file may contain legacy standalone totals; surface `.ambiguous` instead of choosing a value. Under the `0.8.1` behavior, complete canonical pairs resolve automatically; the inventory remains the read model for unresolved components.
-7. Treat the MP4-exclusive fields as container-specific and patch-only at the Basic surface. Do not advertise them for non-MP4 families; `rate` is read-only for typed writes.
-8. Do not expect `replaceBasicMetadata` to write MP4-exclusive fields; use `applyMetadataPatch` or `writeStructuredMetadataWithVerification`.
+7. Treat the MP4-exclusive fields as container-specific. Do not advertise them for non-MP4 families; `rate` is read-only for typed writes.
+8. `replaceBasicMetadata`/`updateBasicMetadata` write changed MP4-exclusive fields through the typed planner; use `applyMetadataPatch` or structured writes when you need their explicit typed or native form.
 
 ## Migrating from 0.5.3 to 0.6.0
 
@@ -318,7 +318,7 @@ Deprecated declarations remain callable where source compatibility is practical.
 9. **Durability status.** High-level writes return `commitStatus`. `.durabilityUncertain` means the rename already committed. Do not retry blindly.
 10. **ASF and structured removal.** ASF attributes are upserts. ID3 URL/UFID frames have no individual structured removal; empty payloads reject. (Structured ID3 *text* removal uses empty values and is supported.)
 11. **Structured writes are collection-scoped.** Omitted collections are preserved; non-empty artwork/lyrics/comments replace their collection where supported. Empty collections require `replacingCollections` to remove the final entries.
-12. **`writeTagMetadata` is not a patch.** It writes the bridge model's mapped fields. Read current values first if you intend a partial edit, and supply a verification context if you need readback. It cannot write the MP4-exclusive facade fields.
+12. **`writeTagMetadata` is not a patch.** It writes the bridge model's mapped fields. Read current values first if you intend a partial edit, and supply a verification context if you need readback. The bridge model does not expose the MP4-exclusive facade fields; use `replaceBasicMetadata` or `applyMetadataPatch` for those.
 13. **RIFF policy scope.** `RIFFMetadataWritePolicy` is meaningful only for structured WAV and AIFF/AIFF-C writes. `.syncBasicFieldsToInfo` rejects for those extensions; other formats ignore the policy value.
 
 ### Source-compatibility caveat: untyped function references
