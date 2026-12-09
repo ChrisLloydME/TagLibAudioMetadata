@@ -545,19 +545,24 @@ extension TagLibMetadataManager {
     }
 
     public nonisolated static func readStructuredMetadataResult(from url: URL) throws -> StructuredMetadata {
-        guard MetadataFileIdentity.read(at: url) != nil else {
+        try readStructuredMetadataResult(from: url, afterExtraction: {})
+    }
+
+    nonisolated static func readStructuredMetadataResult(
+        from url: URL,
+        afterExtraction: () throws -> Void
+    ) throws -> StructuredMetadata {
+        guard let identityBeforeRead = MetadataFileIdentity.read(at: url) else {
             throw TagLibManagerError.invalidFile
         }
-        let identityBeforeRead = MetadataFileIdentity.read(at: url)
         let projections = try MetadataProjectionReader.extract(from: url, options: .structured)
+        try afterExtraction()
+        guard identityBeforeRead.hasSameReadableContents(as: MetadataFileIdentity.read(at: url)) == true else {
+            throw TagLibManagerError.fileChanged
+        }
         guard let bridgeStructured = projections["structured"] as? [String: NSObject] else {
             throw TagLibManagerError.failedToReadWithUnderlying(
                 "The bridge returned an incomplete structured metadata projection set."
-            )
-        }
-        guard identityBeforeRead?.hasSameReadableContents(as: MetadataFileIdentity.read(at: url)) == true else {
-            throw TagLibManagerError.failedToReadWithUnderlying(
-                "The audio file changed while structured metadata was being read."
             )
         }
         return structuredMetadata(fromBridgeDictionary: bridgeStructured)

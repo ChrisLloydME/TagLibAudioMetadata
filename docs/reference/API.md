@@ -34,7 +34,7 @@
 | [`updateBasicMetadata`](#updatebasicmetadata) | — | [TagLibMetadataManager+Write.swift:785](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L785) |
 | [`writeRawMetadataPropertyMapValuesWithVerification`](#writerawmetadatapropertymapvalueswithverification) | — | [TagLibMetadataManager+Write.swift:398](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L398) |
 | [`writeRawMetadataPropertyMapWithVerification`](#writerawmetadatapropertymapwithverification) | — | [TagLibMetadataManager+Write.swift:334](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L334) |
-| [`writeStructuredMetadataWithVerification`](#writestructuredmetadatawithverification) | — | [TagLibMetadataManager+Structured.swift:652](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L652) |
+| [`writeStructuredMetadataWithVerification`](#writestructuredmetadatawithverification) | — | [TagLibMetadataManager+Structured.swift:657](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L657) |
 | [`writeTagMetadata`](#writetagmetadata) | — | [TagLibMetadataManager+Write.swift:176](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L176) |
 | [`writeTrackNumberText`](#writetracknumbertext) | — | [TagLibMetadataManager+Write.swift:215](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L215) |
 
@@ -465,7 +465,7 @@ func writeStructuredMetadataWithVerification(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Structured.swift:652](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L652)
+Source: [TagLibMetadataManager+Structured.swift:657](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L657)
 
 ## `writeTagMetadata`
 
