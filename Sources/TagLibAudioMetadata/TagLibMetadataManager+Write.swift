@@ -588,7 +588,21 @@ extension TagLibMetadataManager {
             // unparsed atoms (such as UTF-16BE ©cmt) cleanly in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
         } else {
-            if try readSnapshot(from: url).structured.id3v2MajorVersion != 3 {
+            if try readSnapshot(from: url).structured.id3v2MajorVersion == 3 {
+                // A full-model write is intentionally unavailable for a
+                // concrete ID3v2.3 tag. Remove the erasable artwork collection
+                // directly; raw clearing and native wipe handle the remaining
+                // property-map and container surfaces.
+                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(
+                    bridgePayload(
+                        from: StructuredMetadata(),
+                        includeProperties: false,
+                        replacingCollections: [.artwork],
+                        riffPolicy: .preserveInfo
+                    ),
+                    to: url
+                )
+            } else {
                 try TagLibMetadataExtractor.writeMetadataInPlace(meta, to: url)
             }
 
