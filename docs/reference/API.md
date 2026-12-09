@@ -12,9 +12,9 @@
 | [`applyMetadataPatch`](#applymetadatapatch) | — | [MetadataSnapshotPatch.swift:351](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L351) |
 | [`applyNumberNormalization`](#applynumbernormalization) | — | [MetadataNumberInventory.swift:494](../../Sources/TagLibAudioMetadata/MetadataNumberInventory.swift#L494) |
 | [`applyRawMetadataPatch`](#applyrawmetadatapatch) | — | [RawMetadataPatch.swift:109](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L109) |
-| [`bestEffortMetadata`](#besteffortmetadata) | — | [TagLibMetadataManager+Read.swift:682](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L682) |
-| [`bestEffortRawMetadata`](#besteffortrawmetadata) | — | [TagLibMetadataManager+Read.swift:688](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L688) |
-| [`bestEffortRawMetadataText`](#besteffortrawmetadatatext) | — | [TagLibMetadataManager+Read.swift:717](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L717) |
+| [`bestEffortMetadata`](#besteffortmetadata) | — | [TagLibMetadataManager+Read.swift:694](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L694) |
+| [`bestEffortRawMetadata`](#besteffortrawmetadata) | — | [TagLibMetadataManager+Read.swift:700](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L700) |
+| [`bestEffortRawMetadataText`](#besteffortrawmetadatatext) | — | [TagLibMetadataManager+Read.swift:729](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L729) |
 | [`bestEffortStructuredMetadata`](#besteffortstructuredmetadata) | — | [TagLibMetadataManager+Structured.swift:543](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L543) |
 | [`capability`](#capability) | — | [FormatCapability.swift:189](../../Sources/TagLibAudioMetadata/FormatCapability.swift#L189) |
 | [`eraseAllMetadataWithVerification`](#eraseallmetadatawithverification) | — | [TagLibMetadataManager+Write.swift:535](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L535) |
@@ -25,9 +25,9 @@
 | [`numberingInventory`](#numberinginventory) | — | [MetadataNumberInventory.swift:298](../../Sources/TagLibAudioMetadata/MetadataNumberInventory.swift#L298) |
 | [`planNumberNormalization`](#plannumbernormalization) | — | [MetadataNumberInventory.swift:441](../../Sources/TagLibAudioMetadata/MetadataNumberInventory.swift#L441) |
 | [`probeFile`](#probefile) | — | [FormatCapability.swift:206](../../Sources/TagLibAudioMetadata/FormatCapability.swift#L206) |
-| [`rawMetadataResult`](#rawmetadataresult) | — | [TagLibMetadataManager+Read.swift:693](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L693) |
-| [`readBasicSnapshot`](#readbasicsnapshot) | — | [TagLibMetadataManager+Read.swift:654](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L654) |
-| [`readMetadataResult`](#readmetadataresult) | — | [TagLibMetadataManager+Read.swift:647](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L647) |
+| [`rawMetadataResult`](#rawmetadataresult) | — | [TagLibMetadataManager+Read.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L705) |
+| [`readBasicSnapshot`](#readbasicsnapshot) | — | [TagLibMetadataManager+Read.swift:666](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L666) |
+| [`readMetadataResult`](#readmetadataresult) | — | [TagLibMetadataManager+Read.swift:659](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L659) |
 | [`readSnapshot`](#readsnapshot) | — | [MetadataSnapshotPatch.swift:317](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L317) |
 | [`readStructuredMetadataResult`](#readstructuredmetadataresult) | — | [TagLibMetadataManager+Structured.swift:547](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L547) |
 | [`replaceBasicMetadata`](#replacebasicmetadata) | — | [TagLibMetadataManager+Write.swift:695](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L695) |
@@ -149,7 +149,7 @@ func bestEffortMetadata(
 ) -> BasicMetadata?
 ```
 
-Source: [TagLibMetadataManager+Read.swift:682](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L682)
+Source: [TagLibMetadataManager+Read.swift:694](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L694)
 
 ## `bestEffortRawMetadata`
 
@@ -161,7 +161,7 @@ func bestEffortRawMetadata(
 ) -> RawMetadataDump?
 ```
 
-Source: [TagLibMetadataManager+Read.swift:688](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L688)
+Source: [TagLibMetadataManager+Read.swift:700](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L700)
 
 ## `bestEffortRawMetadataText`
 
@@ -180,7 +180,7 @@ func bestEffortRawMetadataText(
 > Use `readStructuredMetadataResult(from:)` to inspect native values programmatically.
 > Returns `nil` if neither read succeeds.
 
-Source: [TagLibMetadataManager+Read.swift:717](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L717)
+Source: [TagLibMetadataManager+Read.swift:729](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L729)
 
 ## `bestEffortStructuredMetadata`
 
@@ -328,7 +328,7 @@ func rawMetadataResult(
 ) throws -> RawMetadataDump
 ```
 
-Source: [TagLibMetadataManager+Read.swift:693](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L693)
+Source: [TagLibMetadataManager+Read.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L705)
 
 ## `readBasicSnapshot`
 
@@ -345,7 +345,7 @@ func readBasicSnapshot(
 > Streams encoded audio for continuity checks as part of the same observed
 > revision. This adds O(audio size) I/O and returns nil for unsupported layouts.
 
-Source: [TagLibMetadataManager+Read.swift:654](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L654)
+Source: [TagLibMetadataManager+Read.swift:666](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L666)
 
 ## `readMetadataResult`
 
@@ -357,7 +357,7 @@ func readMetadataResult(
 ) throws -> BasicMetadata
 ```
 
-Source: [TagLibMetadataManager+Read.swift:647](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L647)
+Source: [TagLibMetadataManager+Read.swift:659](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L659)
 
 ## `readSnapshot`
 

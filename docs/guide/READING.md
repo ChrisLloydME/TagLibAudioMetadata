@@ -135,6 +135,8 @@ For ID3v2 text frames, `values` is the ordered native string list; `value` is a 
 
 Opaque ID3 frames are returned with `type == "unknown"` and are inspection-only. Omit them from a write payload; supplying one throws `MetadataValidationError.unsupportedID3v2FrameType`.
 
+ASF Basic and Low-Level scalar custom fields aggregate repeated Unicode attributes in native order with `"; "`. `StructuredMetadata.asfAttributes` retains the individual values, language, and stream context. ReplayGain track and album peaks prefer their native ASF attributes and do not depend on the generic raw projection.
+
 ## Capture a file version
 
 ```swift

@@ -1,0 +1,56 @@
+import Foundation
+import Testing
+import CTagLibBridge
+import TagLibAudioMetadata
+
+/// R23/F-15: ASF Basic and bridge display must include ReplayGain peaks and
+/// aggregate repeated Unicode custom attributes, while Structured retains the
+/// individual language/stream-bearing attributes.
+struct F15ASFProjectionTests {
+    private static func textAttributes(_ attributes: [IndependentASF.Attribute], key: String) -> [IndependentASF.Attribute] {
+        attributes.filter { $0.name.caseInsensitiveCompare(key) == .orderedSame }
+    }
+
+    private static func text(_ attribute: IndependentASF.Attribute) -> String {
+        (String(data: attribute.value, encoding: .utf16LittleEndian) ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
+    }
+
+    @Test func repeatedASFCustomAttributesAndPeaksProjectWithoutLosingNativeValues() throws {
+        try HardeningFixture.withCopy("wma", name: "testAudioFile") { url in
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(.init(asfAttributes: [
+                .init(key: "CUSTOM_MULTI_ASF", type: "string", value: "One", language: 1, stream: 1),
+                .init(key: "CUSTOM_MULTI_ASF", type: "string", value: "Two", language: 2, stream: 1),
+                .init(key: "REPLAYGAIN_TRACK_PEAK", type: "string", value: "0.9876"),
+                .init(key: "REPLAYGAIN_ALBUM_PEAK", type: "string", value: "0.8765"),
+            ]), to: url)
+
+            let disk = try IndependentASF.attributes(Data(contentsOf: url))
+            let nativeCustom = Self.textAttributes(disk, key: "CUSTOM_MULTI_ASF")
+            #expect(nativeCustom.map(Self.text) == ["One", "Two"])
+            #expect(nativeCustom.map(\.language) == [1, 2])
+            #expect(nativeCustom.map(\.stream) == [1, 1])
+            #expect(Self.textAttributes(disk, key: "REPLAYGAIN_TRACK_PEAK").map(Self.text) == ["0.9876"])
+            #expect(Self.textAttributes(disk, key: "REPLAYGAIN_ALBUM_PEAK").map(Self.text) == ["0.8765"])
+
+            let basic = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(basic.replayGainTrackPeak == "0.9876")
+            #expect(basic.replayGainAlbumPeak == "0.8765")
+            #expect(basic.customFields["CUSTOM_MULTI_ASF"] == "One; Two")
+            #expect(basic.customFieldValues["CUSTOM_MULTI_ASF"] == ["One", "Two"])
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.replayGainTrackPeak == "0.9876")
+            #expect(bridge.replayGainAlbumPeak == "0.8765")
+            #expect(bridge.customFields?["CUSTOM_MULTI_ASF"] == "One; Two")
+
+            let structured = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+            let structuredCustom = structured.asfAttributes.filter {
+                $0.key.caseInsensitiveCompare("CUSTOM_MULTI_ASF") == .orderedSame
+            }
+            #expect(structuredCustom.map(\.value) == ["One", "Two"])
+            #expect(structuredCustom.map(\.language) == [1, 2])
+            #expect(structuredCustom.map(\.stream) == [1, 1])
+        }
+    }
+}

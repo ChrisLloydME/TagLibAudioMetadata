@@ -1304,7 +1304,12 @@ static void ExtractASFPicture(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metada
 static void ExtractASFCustomAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metadata)
 {
     if (!tag || !metadata) return;
-    NSMutableDictionary<NSString *, NSString *> *custom = [NSMutableDictionary dictionary];
+    // Basic/low-level models are scalar. Keep all Unicode values for an
+    // unknown custom key and project them in native order with "; ", matching
+    // the generic PropertyMap custom-field display convention. Structured
+    // reads retain the individual language/stream-bearing attributes.
+    NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *customValues =
+        [NSMutableDictionary dictionary];
     const TagLib::ASF::AttributeListMap &attributes = tag->attributeListMap();
     for (auto it = attributes.begin(); it != attributes.end(); ++it) {
         NSString *key = TagStringToNSString(it->first);
@@ -1332,10 +1337,26 @@ static void ExtractASFCustomAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadat
             if ([normalized isEqualToString:@"ALBUM"]) { if (!metadata.album.length) metadata.album = value; continue; }
             if ([normalized isEqualToString:@"COMMENT"]) { if (!metadata.comment.length) metadata.comment = value; continue; }
             if ([normalized isEqualToString:@"GENRE"]) { if (!metadata.genre.length) metadata.genre = value; continue; }
-            custom[key] = value;
+            // ReplayGain peaks are known scalar fields but are not WM/-prefixed
+            // in common ASF writers. Keep other non-WM names as custom keys.
+            if ([normalized isEqualToString:@"REPLAYGAIN_TRACK_PEAK"] ||
+                [normalized isEqualToString:@"REPLAYGAIN_ALBUM_PEAK"]) {
+                ApplyKnownCustomMetadataField(key, value, metadata);
+                continue;
+            }
+            NSMutableArray<NSString *> *values = customValues[key];
+            if (!values) {
+                values = [NSMutableArray array];
+                customValues[key] = values;
+            }
+            [values addObject:value];
         }
     }
-    if (custom.count > 0) {
+    if (customValues.count > 0) {
+        NSMutableDictionary<NSString *, NSString *> *custom = [NSMutableDictionary dictionary];
+        for (NSString *key in customValues) {
+            custom[key] = [customValues[key] componentsJoinedByString:@"; "];
+        }
         metadata.customFields = [custom copy];
     }
 }

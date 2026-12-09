@@ -21,7 +21,7 @@ The package edits metadata through TagLib and commits a sibling staging copy wit
 | Raw | `RawMetadataDump`, `RawMetadataPatch` | Exact visible `PropertyMap` keys, value arrays, and raw ID3 frame summaries where exposed. Opaque native data may be summarized. | Power-user key/value editors and exact deltas. |
 | Structured | `StructuredMetadata` | Container-aware frames, atoms, attributes, artwork, comments, lyrics, and observed primary ID3 version. Unsupported records are summarized or omitted. | Frame/atom-level editors. |
 
-`BasicMetadata` cannot represent every frame, atom, attribute, comment, lyric, or artwork record. Its scalar multi-value fields are display strings; do not split them to reconstruct arrays. ID3 generally joins values with `", "`; MP4 artist/genre and generic/Xiph projections use `"; "`, while some native MP4 fields/freeforms use `", "`.
+`BasicMetadata` cannot represent every frame, atom, attribute, comment, lyric, or artwork record. Its scalar multi-value fields are display strings; do not split them to reconstruct arrays. ID3 generally joins values with `", "`; MP4 artist/genre and generic/Xiph projections use `"; "`, while some native MP4 fields/freeforms use `", "`. Repeated ASF Unicode custom attributes use `"; "` for the Basic/Low-Level scalar display; Structured retains each language/stream-bearing attribute. ASF ReplayGain peaks read their native attributes before any raw fallback.
 
 ## Omission, removal, and empty values
 

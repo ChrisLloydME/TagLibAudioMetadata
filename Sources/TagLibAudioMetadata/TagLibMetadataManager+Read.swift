@@ -411,8 +411,10 @@ extension TagLibMetadataManager {
         let tvSeason = mp4Integer("tvsn") ?? 0
         let tvShow = mp4Text("tvsh") ?? ""
         let tvShowSort = mp4Text("sosn") ?? ""
-        let replayGainTrackPeak = firstRawValue(for: ["REPLAYGAIN_TRACK_PEAK"]) ?? ""
-        let replayGainAlbumPeak = firstRawValue(for: ["REPLAYGAIN_ALBUM_PEAK"]) ?? ""
+        let replayGainTrackPeak = (isASF ? asfText("REPLAYGAIN_TRACK_PEAK") : nil)
+            ?? firstRawValue(for: ["REPLAYGAIN_TRACK_PEAK"]) ?? ""
+        let replayGainAlbumPeak = (isASF ? asfText("REPLAYGAIN_ALBUM_PEAK") : nil)
+            ?? firstRawValue(for: ["REPLAYGAIN_ALBUM_PEAK"]) ?? ""
         let trackNumberText = meta.trackNumberText ?? ""
         let discNumberText = meta.discNumberText ?? ""
         let needsTrackTextFallback =
@@ -472,6 +474,16 @@ extension TagLibMetadataManager {
         }
         let customFields = meta.customFields ?? [:]
         let customFieldValues = customFields.reduce(into: [String: [String]]()) { result, field in
+            if isASF {
+                let nativeValues = structured.asfAttributes
+                    .filter {
+                        $0.key.caseInsensitiveCompare(field.key) == .orderedSame &&
+                            $0.type == "string"
+                    }
+                    .map(\.value)
+                result[field.key] = nativeValues.isEmpty ? [field.value] : nativeValues
+                return
+            }
             let rawValues = rawEntry(for: field.key)?.values ?? []
             result[field.key] = rawValues.isEmpty ? [field.value] : rawValues
         }
