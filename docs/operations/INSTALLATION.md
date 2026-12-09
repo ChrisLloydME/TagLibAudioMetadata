@@ -83,6 +83,8 @@ The asset contains the TagLib and utf8cpp license texts and generated headers. S
 | iOS device | `arm64` | 16.0 |
 | iOS Simulator | `arm64`, `x86_64` | 16.0 |
 
+The binary build recipe writes `MinimumOSVersion` and `CFBundleSupportedPlatforms` (`iPhoneOS` or `iPhoneSimulator`) into each iOS framework `Info.plist`, and `LSMinimumSystemVersion` plus `CFBundleSupportedPlatforms` (`MacOSX`) into the macOS plist. The script validates those keys, the deployment targets, `DTPlatformName`, `DTSDKName`, bundle versions, and slice architectures after packaging. A published artifact must be rebuilt by the maintainer before these keys appear in the package's pinned download.
+
 ## Embedding and signing
 
 The selected slice is a dynamic framework. SwiftPM supplies it to the linker, but the final app or archive must embed and sign `TagLibAudioMetadataTagLib.framework`. In Xcode, inspect the application target's Frameworks, Libraries, and Embedded Content and select **Embed & Sign** when Xcode has not inferred it.
