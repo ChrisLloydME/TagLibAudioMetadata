@@ -246,6 +246,53 @@ struct ContractMP4ScenarioTests {
     // MARK: - Raw write modes and deltas
 
     @Test func contractRawValueModes() throws {
+        var crossEvidence = ContractCase(
+            scenario: "S-CROSS-RAW-01",
+            runtimeTest: "contractRawValueModes",
+            adapter: "facade.writeRawMapValues"
+        )
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "TITLE": ["Seed"], "ALBUM": ["Seed Album"], "CONTRACT": ["keep"],
+            ], to: url)
+            let before = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.seed.title", before.values("TITLE") == ["Seed"])
+            crossEvidence.check("flac.seed.album", before.values("ALBUM") == ["Seed Album"])
+            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
+                .rawValues(["TITLE": ["Raw Cross"]], mode: .replace, verify: false))
+            if case .write = result { crossEvidence.check("flac.raw.replace.returned", true) } else {
+                crossEvidence.check("flac.raw.replace.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.raw.title", after.values("TITLE") == ["Raw Cross"])
+            crossEvidence.check("flac.raw.album.absent", after.values("ALBUM").isEmpty)
+            crossEvidence.check("flac.raw.unknown.absent", after.values("CONTRACT").isEmpty)
+            crossEvidence.check("flac.audio.unchanged", after.audio == before.audio)
+        }
+
+        try ContractFixture.withCopy("mp3") { url in
+            let txxx = Data([3]) + Data("CONTRACT".utf8) + Data([0]) + Data("keep".utf8)
+            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + (try ContractID3Seed.v24Frame("TXXX", txxx))
+            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
+            let before = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.seed.title", before.frame("TIT2")?.text == "Seed")
+            crossEvidence.check("id3.seed.unknown", before.frames("TXXX").count == 1)
+            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
+                .rawValues(["TITLE": ["Raw Cross"]], mode: .merge, verify: false))
+            if case .write = result { crossEvidence.check("id3.raw.merge.returned", true) } else {
+                crossEvidence.check("id3.raw.merge.returned", false)
+            }
+            let after = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.raw.title", after.frame("TIT2")?.text == "Raw Cross")
+            crossEvidence.check("id3.raw.unknown.preserved",
+                                after.frames("TXXX").map(\.payload) == before.frames("TXXX").map(\.payload))
+            crossEvidence.check("id3.audio.unchanged", after.audio == before.audio)
+        }
+
+        try crossEvidence.finish()
+
         for (scenario, mode) in [("S-MP4-RAW-01", TagLibMetadataManager.RawPropertyMapWriteMode.replace),
                                  ("S-MP4-RAW-02", .merge)] {
             try ContractFixture.withCopy("m4a") { url in
@@ -280,52 +327,6 @@ struct ContractMP4ScenarioTests {
             }
         }
 
-        var crossEvidence = ContractCase(
-            scenario: "S-CROSS-RAW-01",
-            runtimeTest: "contractRawValueModes",
-            adapter: "facade.writeRawMapValues"
-        )
-
-        try ContractFixture.withCopy("flac") { url in
-            try ContractFLACSeed.seed(comments: [
-                "TITLE": ["Seed"], "ALBUM": ["Seed Album"], "CONTRACT": ["keep"],
-            ], to: url)
-            let before = try ContractFLACOracle.read(url)
-            crossEvidence.check("flac.seed.title", before.values("TITLE") == ["Seed"])
-            crossEvidence.check("flac.seed.album", before.values("ALBUM") == ["Seed Album"])
-            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
-                .rawValues(["TITLE": ["Raw Cross"]], mode: .replace, verify: true))
-            if case .write = result { crossEvidence.check("flac.raw.replace.returned", true) } else {
-                crossEvidence.check("flac.raw.replace.returned", false)
-            }
-            let after = try ContractFLACOracle.read(url)
-            crossEvidence.check("flac.raw.title", after.values("TITLE") == ["Raw Cross"])
-            crossEvidence.check("flac.raw.album.absent", after.values("ALBUM").isEmpty)
-            crossEvidence.check("flac.raw.unknown.absent", after.values("CONTRACT").isEmpty)
-            crossEvidence.check("flac.audio.unchanged", after.audio == before.audio)
-        }
-
-        try ContractFixture.withCopy("mp3") { url in
-            let txxx = Data([3]) + Data("CONTRACT".utf8) + Data([0]) + Data("keep".utf8)
-            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
-                + (try ContractID3Seed.v24Frame("TXXX", txxx))
-            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
-            let before = try ContractID3Oracle.read(url)
-            crossEvidence.check("id3.seed.title", before.frame("TIT2")?.text == "Seed")
-            crossEvidence.check("id3.seed.unknown", before.frames("TXXX").count == 1)
-            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
-                .rawValues(["TITLE": ["Raw Cross"]], mode: .merge, verify: true))
-            if case .write = result { crossEvidence.check("id3.raw.merge.returned", true) } else {
-                crossEvidence.check("id3.raw.merge.returned", false)
-            }
-            let after = try ContractID3Oracle.read(url)
-            crossEvidence.check("id3.raw.title", after.frame("TIT2")?.text == "Raw Cross")
-            crossEvidence.check("id3.raw.unknown.preserved",
-                                after.frames("TXXX").map(\.payload) == before.frames("TXXX").map(\.payload))
-            crossEvidence.check("id3.audio.unchanged", after.audio == before.audio)
-        }
-
-        try crossEvidence.finish()
     }
 
     @Test func contractRawDeltaAndBridgeReplace() throws {

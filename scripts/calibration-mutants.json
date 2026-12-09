@@ -578,7 +578,7 @@
         }
       ],
       "test_filter": "contractRawValueModes",
-      "witness": "Raw property-map replacement did not persist"
+      "witness": "flac.raw.album.absent"
     },
     {
       "id": "cross-format-normalization-ignores-replace",
