@@ -183,6 +183,9 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
+        for field in verification.expectedTextFields.keys where !isSupportedTextField(field) {
+            throw MetadataValidationError.unsupportedVerificationTextField(field)
+        }
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
             let before = try readSnapshot(from: mutationURL)

@@ -1772,6 +1772,7 @@ case knownFieldRequiresRawAPI(String)
 case invalidCustomFieldKey(String)
 case conflictingMP4Date(year: String, releaseDate: String)
 case invalidYearText(String)
+case unsupportedVerificationTextField(String)
 ```
 
 ### Properties
@@ -2032,7 +2033,7 @@ Source: [TagLibMetadataModels.swift:18](../../Sources/TagLibAudioMetadata/TagLib
 
 ## `StructuredASFAttribute`
 
-Source: [TagLibMetadataModels.swift:599](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L599)
+Source: [TagLibMetadataModels.swift:602](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L602)
 
 ```swift
 struct StructuredASFAttribute: Identifiable, Hashable, Sendable
@@ -2072,7 +2073,7 @@ init(
 
 ## `StructuredArtwork`
 
-Source: [TagLibMetadataModels.swift:624](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L624)
+Source: [TagLibMetadataModels.swift:627](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L627)
 
 ```swift
 struct StructuredArtwork: Identifiable, Hashable, Sendable
@@ -2106,7 +2107,7 @@ init(
 
 ## `StructuredComment`
 
-Source: [TagLibMetadataModels.swift:656](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L656)
+Source: [TagLibMetadataModels.swift:659](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L659)
 
 ```swift
 struct StructuredComment: Identifiable, Hashable, Sendable
@@ -2134,7 +2135,7 @@ init(
 
 ## `StructuredID3v2Frame`
 
-Source: [TagLibMetadataModels.swift:481](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L481)
+Source: [TagLibMetadataModels.swift:484](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L484)
 
 ```swift
 struct StructuredID3v2Frame: Identifiable, Hashable, Sendable
@@ -2211,7 +2212,7 @@ init(
 
 ## `StructuredLyrics`
 
-Source: [TagLibMetadataModels.swift:643](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L643)
+Source: [TagLibMetadataModels.swift:646](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L646)
 
 ```swift
 struct StructuredLyrics: Identifiable, Hashable, Sendable
@@ -2239,7 +2240,7 @@ init(
 
 ## `StructuredMP4Atom`
 
-Source: [TagLibMetadataModels.swift:565](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L565)
+Source: [TagLibMetadataModels.swift:568](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L568)
 
 ```swift
 struct StructuredMP4Atom: Identifiable, Hashable, Sendable
@@ -2280,7 +2281,7 @@ init(
 
 ## `StructuredMetadata`
 
-Source: [TagLibMetadataModels.swift:669](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L669)
+Source: [TagLibMetadataModels.swift:672](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L672)
 
 ```swift
 struct StructuredMetadata: Hashable, Sendable
@@ -2319,7 +2320,7 @@ init(
 
 ## `StructuredMetadataReplaceableCollection`
 
-Source: [TagLibMetadataModels.swift:464](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L464)
+Source: [TagLibMetadataModels.swift:467](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L467)
 
 ```swift
 enum StructuredMetadataReplaceableCollection: String, Hashable, Sendable
@@ -2354,7 +2355,7 @@ case container
 
 ## `StructuredPropertyEntry`
 
-Source: [TagLibMetadataModels.swift:470](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L470)
+Source: [TagLibMetadataModels.swift:473](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L473)
 
 ```swift
 struct StructuredPropertyEntry: Identifiable, Hashable, Sendable
@@ -2380,7 +2381,7 @@ init(
 
 ## `TagLibManagerError`
 
-Source: [TagLibMetadataModels.swift:704](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L704)
+Source: [TagLibMetadataModels.swift:707](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L707)
 
 ```swift
 enum TagLibManagerError: Error, Sendable, LocalizedError

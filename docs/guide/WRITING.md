@@ -458,7 +458,7 @@ The comparison scope differs by API:
 | `replaceBasicMetadata` / `updateBasicMetadata` | Basic fields (including MP4-exclusive typed fields where supported), custom values, number/advisory expectations, artwork, and preserved raw values. `.rate` remains read-only. |
 | `writeStructuredMetadataWithVerification` | Requested structured collections and properties, including ordered frame values and artwork semantics. |
 | `writeTrackNumberText` | Track/disc numbers and text where the container preserves exact text. |
-| `writeTagMetadata` | Only the checks in `MetadataWriteVerificationContext`; `.none` checks no metadata values. |
+| `writeTagMetadata` | Only the checks in `MetadataWriteVerificationContext`; `.none` checks no metadata values. `expectedTextFields` accepts exact camel-case Low-Level fields such as `title`, `artists`, and `replayGainTrackPeak`; unknown, raw, and Basic-only MP4 keys reject before staging. |
 | Direct bridge mutators | Staged-file readability only, not semantic readback. |
 
 A successful write may return `.durable` or `.durabilityUncertain(detail)`. The latter means the rename committed but the final directory sync failed; surface it as a committed state and do not retry blindly. `.durable` means the requested OS-level flush completed, not a hardware or power-loss guarantee.

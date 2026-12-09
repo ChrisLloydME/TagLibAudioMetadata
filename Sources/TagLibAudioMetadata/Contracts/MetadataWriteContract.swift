@@ -31,9 +31,11 @@ extension TagLibMetadataManager {
         /// present, verification compares the value instead of only checking
         /// that the key still exists.
         public var customFieldValues: [String: String]
-        /// Supported keys are the camel-case names in `textFieldValue`, such as
-        /// `title`, `artist`, `encodedBy`, and `encoderSettings`. Passing a raw
-        /// PropertyMap key such as `TITLE` produces a false mismatch.
+        /// Supported keys are the exact camel-case string projections exposed
+        /// by `textFieldValue` and the Low-Level model, such as `title`,
+        /// `artist`, `artists`, `encodedBy`, `encoderSettings`, and
+        /// `replayGainTrackPeak`. Unknown keys, raw PropertyMap keys such as
+        /// `TITLE`, and Basic-only MP4 fields are rejected before staging.
         public var expectedTextFields: [String: String]
 
         public init(

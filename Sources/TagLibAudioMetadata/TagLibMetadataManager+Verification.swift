@@ -190,8 +190,12 @@ extension TagLibMetadataManager {
 
         if let afterWrite {
             for (field, expectedValue) in verification.expectedTextFields {
+                guard let actualValue = textFieldValue(field, from: afterWrite) else {
+                    warnings.append("Expected text field \(field) is not supported by the Low-Level verification context.")
+                    continue
+                }
                 let expected = normalizedTrimmed(expectedValue)
-                let actual = normalizedTrimmed(textFieldValue(field, from: afterWrite))
+                let actual = normalizedTrimmed(actualValue)
                 if expected != actual {
                     warnings.append(
                         "\(field) differs after save (expected \"\(expected)\", got \"\(actual)\")."
@@ -322,10 +326,15 @@ extension TagLibMetadataManager {
         return warnings
     }
 
-    nonisolated static func textFieldValue(_ field: String, from metadata: BasicMetadata) -> String {
+    nonisolated static func isSupportedTextField(_ field: String) -> Bool {
+        textFieldValue(field, from: .empty) != nil
+    }
+
+    nonisolated static func textFieldValue(_ field: String, from metadata: BasicMetadata) -> String? {
         switch field {
         case "title": metadata.title
         case "artist": metadata.artist
+        case "artists": metadata.artists
         case "album": metadata.album
         case "composer": metadata.composer
         case "genre": metadata.genre
@@ -361,6 +370,8 @@ extension TagLibMetadataManager {
         case "musicalKey": metadata.musicalKey
         case "replayGainTrack": metadata.replayGainTrack
         case "replayGainAlbum": metadata.replayGainAlbum
+        case "replayGainTrackPeak": metadata.replayGainTrackPeak
+        case "replayGainAlbumPeak": metadata.replayGainAlbumPeak
         case "mediaType": metadata.mediaType
         case "itunesAlbumID": metadata.itunesAlbumID
         case "itunesArtistID": metadata.itunesArtistID
@@ -394,7 +405,7 @@ extension TagLibMetadataManager {
         case "movementCount": String(metadata.movementCount)
         case "bpm": String(metadata.bpm)
         case "isCompilation": String(metadata.isCompilation)
-        default: ""
+        default: nil
         }
     }
 

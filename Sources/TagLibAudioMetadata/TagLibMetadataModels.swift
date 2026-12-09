@@ -435,6 +435,7 @@ public enum MetadataValidationError: Error, Equatable, Sendable, LocalizedError 
     case invalidCustomFieldKey(String)
     case conflictingMP4Date(year: String, releaseDate: String)
     case invalidYearText(String)
+    case unsupportedVerificationTextField(String)
 
     public var errorDescription: String? {
         switch self {
@@ -455,6 +456,8 @@ public enum MetadataValidationError: Error, Equatable, Sendable, LocalizedError 
             return "MP4 year (\(year)) and releaseDate (\(releaseDate)) share ©day and must agree. Use updateBasicMetadata for a single-field edit, or set both projections consistently."
         case .invalidYearText(let value):
             return "YEAR text \(value.debugDescription) is not a valid year or complete date; preserve existing text on read but supply a representable value for an explicit write."
+        case .unsupportedVerificationTextField(let field):
+            return "Expected text field '\(field)' is not supported by the Low-Level verification context; use a supported camel-case Basic field or verify through the facade."
         }
     }
 }

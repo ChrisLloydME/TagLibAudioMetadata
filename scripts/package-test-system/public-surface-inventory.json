@@ -9256,6 +9256,19 @@
       "rationale": "Public value-model declaration; behavior is covered by the owning entry-point contracts and claims snapshots."
     },
     {
+      "id": "swift.MetadataValidationError.case.case.8",
+      "module": "swift",
+      "kind": "case",
+      "owner": "MetadataValidationError",
+      "signature_key": "swift:MetadataValidationError:case:case unsupportedVerificationTextField(String)",
+      "signature": "case unsupportedVerificationTextField(String)",
+      "source": "TagLibMetadataModels.swift:434",
+      "decision": "model",
+      "adapters": [],
+      "catalog_contracts": [],
+      "rationale": "Public value-model declaration; behavior is covered by the owning entry-point contracts and claims snapshots."
+    },
+    {
       "id": "swift.MetadataValidationError.var.errorDescription",
       "module": "swift",
       "kind": "var",
