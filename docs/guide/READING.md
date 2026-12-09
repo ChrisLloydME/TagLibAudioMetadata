@@ -131,7 +131,7 @@ Structured collections are container-specific. A format may populate `properties
 
 Direct `CTagLibBridge` reads follow the same ownership rule for dates: on MP4, ID3, Xiph, and APE they resolve YEAR and standalone DATE from their native owners and leave an owner absent when it is absent. The low-level model is scalar, so it is not a full-fidelity view of multi-value native arrays. Use `readSnapshot`, raw value arrays, or structured collections when cardinality matters. See [Bridge reference](../reference/BRIDGE.md).
 
-For ID3v2 text frames, `values` is the ordered native string list; `value` is a display projection. `TXXX.description` identifies the user-text frame and is not duplicated into `values`. `APIC`, `COMM`, and `USLT` are returned in the dedicated `artwork`, `comments`, and `lyrics` collections rather than `id3v2Frames`.
+For ID3v2 text frames, `values` is the ordered native string list; `value` is a display projection. `TXXX.description` identifies the user-text frame and is not duplicated into `values`. Basic and Low-Level scalar TXXX fields join all payload values with `", "`; an empty payload yields no custom scalar. Raw and structured value arrays remain authoritative. `APIC`, `COMM`, and `USLT` are returned in the dedicated `artwork`, `comments`, and `lyrics` collections rather than `id3v2Frames`.
 
 Opaque ID3 frames are returned with `type == "unknown"` and are inspection-only. Omit them from a write payload; supplying one throws `MetadataValidationError.unsupportedID3v2FrameType`.
 
