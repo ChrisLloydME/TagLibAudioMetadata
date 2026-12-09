@@ -109,15 +109,27 @@ enum ID3v23DateSafety {
         }
     }
 
-    /// A prefix check avoids materializing structured/artwork views for modern
-    /// ID3 files. Container-backed/unknown layouts use the normal native reader.
+    /// A leading ID3v2.3 tag is the only supported layout that needs date
+    /// protection. Read only its four-byte header first so ordinary FLAC and
+    /// v2.4-prefixed files do not materialize embedded artwork.
     static func baseline(at url: URL) throws -> [StructuredID3v2Frame]? {
+        try baseline(at: url, readStructured: {
+            try TagLibMetadataManager.readStructuredMetadataResult(from: $0)
+        })
+    }
+
+    static func baseline(
+        at url: URL,
+        readStructured: (URL) throws -> StructuredMetadata
+    ) throws -> [StructuredID3v2Frame]? {
         guard TagLibMetadataManager.capability(forExtension: url.pathExtension)?.metadataFieldFormats.contains(.id3v2) == true else { return nil }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let prefix = try file.read(upToCount: 4) ?? Data()
-        if prefix.count == 4, prefix.prefix(3) == Data("ID3".utf8), prefix[3] != 3 { return nil }
-        let structured = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+        guard prefix.count == 4,
+              prefix.prefix(3) == Data("ID3".utf8),
+              prefix[3] == 3 else { return nil }
+        let structured = try readStructured(url)
         guard structured.id3v2MajorVersion == 3 else { return nil }
         if let reason = unpreservableReason(in: structured.id3v2Frames) {
             throw TagLibManagerError.unsupportedWritePolicy(reason)
