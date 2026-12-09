@@ -7,7 +7,6 @@
       "containers" : [
         "id3v2",
         "propertyMap",
-        "riffInfo",
         "tag"
       ],
       "displayName" : "AIFF",

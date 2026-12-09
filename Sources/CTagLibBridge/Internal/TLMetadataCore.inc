@@ -1371,11 +1371,14 @@ static TLMetadataContainerMask ContainerMaskForFormat(TLTagFileFormat format)
                  | TLMetadataContainerPropertyMap
                  | TLMetadataContainerAPE;
         case TLTagFileFormatWAV:
-        case TLTagFileFormatAIFF:
             return TLMetadataContainerTag
                  | TLMetadataContainerPropertyMap
                  | TLMetadataContainerID3v2
                  | TLMetadataContainerRIFFInfo;
+        case TLTagFileFormatAIFF:
+            return TLMetadataContainerTag
+                 | TLMetadataContainerPropertyMap
+                 | TLMetadataContainerID3v2;
         case TLTagFileFormatTTA:
             return TLMetadataContainerTag
                  | TLMetadataContainerPropertyMap
