@@ -643,6 +643,8 @@
         auto wavProperties = BuildGenericPropertyMap(metadata, &wavExistingID3);
         for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) wavProperties.erase(key);
         wavID3v2Tag->setProperties(wavProperties);
+        ApplyWritableTextMappingsToID3v2Tag(wavID3v2Tag, metadata);
+        RemoveID3v2UserTextFrames(wavID3v2Tag, @[ @"CONTENTGROUP", @"GROUPING" ]);
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.year, @"TYER", @"TDRC");
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.standaloneDate, @"TDAT", nil, @"DATE");
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.originalReleaseDate, @"TORY", @"TDOR");
@@ -684,6 +686,10 @@
         }
 
         ApplyGenericPropertyMapToFile(aiffFile, metadata);
+        if (TagLib::ID3v2::Tag *aiffTag = aiffFile.tag()) {
+            ApplyWritableTextMappingsToID3v2Tag(aiffTag, metadata);
+            RemoveID3v2UserTextFrames(aiffTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(aiffFile.tag(),
                                            metadata,
                                            error,
@@ -718,6 +724,10 @@
         }
 
         ApplyGenericPropertyMapToFile(ttaFile, metadata);
+        if (TagLib::ID3v2::Tag *ttaTag = ttaFile.ID3v2Tag(true)) {
+            ApplyWritableTextMappingsToID3v2Tag(ttaTag, metadata);
+            RemoveID3v2UserTextFrames(ttaTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(ttaFile.ID3v2Tag(true),
                                            metadata,
                                            error,
@@ -845,6 +855,10 @@
         }
 
         ApplyGenericPropertyMapToFile(dsfFile, metadata);
+        if (TagLib::ID3v2::Tag *dsfTag = dsfFile.tag()) {
+            ApplyWritableTextMappingsToID3v2Tag(dsfTag, metadata);
+            RemoveID3v2UserTextFrames(dsfTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(dsfFile.tag(),
                                            metadata,
                                            error,
@@ -879,6 +893,10 @@
         }
 
         ApplyGenericPropertyMapToFile(dsdiffFile, metadata);
+        if (TagLib::ID3v2::Tag *dsdiffTag = dsdiffFile.ID3v2Tag(true)) {
+            ApplyWritableTextMappingsToID3v2Tag(dsdiffTag, metadata);
+            RemoveID3v2UserTextFrames(dsdiffTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(dsdiffFile.ID3v2Tag(true),
                                            metadata,
                                            error,

@@ -163,7 +163,7 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 ### Content Group, encoder, and MP4 ownership
 
 - `contentGroup` owns MP4 `©grp`; `grouping` owns `----:com.apple.iTunes:GROUPING`; `work` owns `©wrk` (with the registered `WORK` freeform as a read alias). They remain independent, and a missing `©grp` does not fall back to Grouping.
-- ID3 uses `TIT1`, `GRP1`, and `TXXX:WORK`; Xiph/APE use `CONTENTGROUP`, `GROUPING`, and `WORK`. TagLib may project an edited owner through a different PropertyMap key; verification permits only that known projection and checks untouched native siblings.
+- ID3 uses `TIT1`, `GRP1`, and `TXXX:WORK`; Xiph/APE use `CONTENTGROUP`, `GROUPING`, and `WORK`. TagLib may project an edited owner through a different PropertyMap key; verification permits only that known projection and checks untouched native siblings. The Low-Level full-model writer applies the same `TIT1`/`GRP1` owners on MP3, WAV, AIFF, TTA, DSF and DSDIFF and removes the old `TXXX:CONTENTGROUP`/`TXXX:GROUPING` fallbacks.
 - Encoded By and Encoder Settings are independent. `ENCODEDBY` maps to ID3 `TENC`, MP4 `©enc` and ASF `WM/EncodedBy`; `ENCODING` (with the `ENCODERSETTINGS` read alias) maps to `TSSE`, `©too` and `WM/EncodingSettings`. Neither is a fallback for the other.
 - Basic verification covers standalone Date and Content Group, structured ID3 text removals, ASF Content Group projections and APE Album Artist/Remixer engine aliases.
 
