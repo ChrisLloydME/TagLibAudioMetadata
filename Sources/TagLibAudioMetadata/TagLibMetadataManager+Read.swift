@@ -122,7 +122,8 @@ extension TagLibMetadataManager {
 
     /// The facade and bundled bridge use one compile-time API contract.
     nonisolated static func bridgeTextDumpIfAvailable(for url: URL) -> String? {
-        guard let text = try? TagLibMetadataExtractor.dumpMetadataText(from: url) else { return nil }
+        guard MetadataFileIdentity.read(at: url) != nil,
+              let text = try? TagLibMetadataExtractor.dumpMetadataText(from: url) else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }

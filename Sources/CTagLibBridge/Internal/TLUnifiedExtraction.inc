@@ -55,6 +55,10 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         if (error) *error = UnifiedExtractionError(9200, @"Metadata extraction requires a file URL");
         return nil;
     }
+    if (!IsRegularFileAtURL(fileURL)) {
+        if (error) *error = UnifiedExtractionError(9204, @"Metadata extraction requires an existing regular file");
+        return nil;
+    }
 
     NSString *extension = fileURL.pathExtension.lowercaseString;
     TLTagFileFormat format = DetectTagFileFormat(fileURL);

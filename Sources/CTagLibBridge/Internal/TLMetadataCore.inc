@@ -1,3 +1,11 @@
+static BOOL IsRegularFileAtURL(NSURL *fileURL)
+{
+    if (!fileURL || !fileURL.isFileURL) return NO;
+    struct stat information = {};
+    return lstat(fileURL.path.fileSystemRepresentation, &information) == 0 &&
+        S_ISREG(information.st_mode);
+}
+
 static TagLib::Ogg::XiphComment *NativeXiphComment(TagLib::File *file)
 {
     if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) return flac->xiphComment(false);
@@ -1245,8 +1253,13 @@ static TLTagFileFormat DetectOggCodecAtURL(NSURL * _Nullable fileURL, bool &isOg
         return TLTagFileFormatUnknown;
     }
 
-    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY);
+    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK);
     if (descriptor < 0) {
+        return TLTagFileFormatUnknown;
+    }
+    struct stat information = {};
+    if (fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode)) {
+        close(descriptor);
         return TLTagFileFormatUnknown;
     }
 

@@ -103,6 +103,8 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `rawMetadata(for:)` | `rawMetadataForURL:error:` | Property-map/frame dictionary. |
 | `dumpMetadataText(from:)` | `dumpMetadataTextFromURL:error:` | Human-readable diagnostic text. See [raw metadata output](../guide/READING.md#read-raw-metadata). |
 | `isSupportedFormat(_:)` | `isSupportedFormat:` | Declared readable-extension lookup. |
+
+Read methods require an existing regular file. Nonregular paths are rejected before parser selection and before the process-wide TagLib guard.
 | `isWritableFormat(_:)` | `isWritableFormat:` | Declared writable-extension lookup. |
 | `supportedExtensions()` | `supportedExtensions` | All registered extensions in registry order. |
 | `writableExtensions()` | `writableExtensions` | Extensions of writable families in registry order. |

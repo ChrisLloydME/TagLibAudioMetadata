@@ -184,6 +184,8 @@ A nil identity never establishes continuity. Availability is limited to native F
 | `TagLibManagerError.fileChanged` | The file changed during a snapshot read; reload. |
 | `MetadataAudioContentError.unavailable` | The layout cannot be guarded; do not infer continuity. |
 
+Diagnostic and Low-Level readers require an existing regular file. FIFOs, sockets, and other nonregular paths are rejected before parser selection and before acquiring the process-wide TagLib guard, so an Ogg-named FIFO cannot block an unrelated read.
+
 ## Related references
 
 - [Writing metadata](WRITING.md) — patches, raw deltas, Basic replacement, structured writes, erase.

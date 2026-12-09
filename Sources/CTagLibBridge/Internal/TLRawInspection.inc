@@ -11,15 +11,23 @@
                                        error:(NSError **)error
 {
     try {
-    TAGLIB_BRIDGE_SERIAL_GUARD();
     if (!fileURL || !fileURL.isFileURL) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:20
-                                     userInfo:@{ NSLocalizedDescriptionKey: @"Invalid file URL" }];
+                                     userInfo:@{ NSLocalizedDescriptionKey : @"Invalid file URL" }];
         }
         return nil;
     }
+    if (!IsRegularFileAtURL(fileURL)) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                         code:9204
+                                     userInfo:@{ NSLocalizedDescriptionKey : @"Metadata diagnostics require an existing regular file" }];
+        }
+        return nil;
+    }
+    TAGLIB_BRIDGE_SERIAL_GUARD();
 
     const char *filePath = fileURL.path.UTF8String;
     if (!filePath) {
