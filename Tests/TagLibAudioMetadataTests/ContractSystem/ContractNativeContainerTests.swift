@@ -556,6 +556,43 @@ struct ContractNativeContainerTests {
             evidence.check("audio.unchanged", after.audio == audio)
             try evidence.finish()
         }
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "TRACKNUMBER": ["3"], "TRACKTOTAL": ["12"],
+                "DISCNUMBER": ["1"], "DISCTOTAL": ["2"],
+                "CONTRACT": ["keep"],
+            ], to: url)
+            var evidence = ContractCase(
+                scenario: "S-CROSS-NORM-01",
+                runtimeTest: "contractNormalizationPlan",
+                adapter: "facade.planNormalization+facade.applyNormalization"
+            )
+            let before = try ContractFLACOracle.read(url)
+            evidence.check("flac.norm.seed.track",
+                           before.values("TRACKNUMBER") == ["3"] && before.values("TRACKTOTAL") == ["12"])
+            let planResult = try PublicSurfaceAdapters.invoke(
+                .facadePlanNormalization, url: url,
+                input: .normalization(.replace(number: 5, total: 10), [.track])
+            )
+            guard case .plan(let plan) = planResult else {
+                evidence.check("flac.norm.plan.returned", false); try evidence.finish(); return
+            }
+            evidence.check("flac.norm.plan.returned", true)
+            evidence.check("flac.norm.plan.track", plan.trackNumber == 5 && plan.trackTotal == 10)
+            let applyResult = try PublicSurfaceAdapters.invoke(.facadeApplyNormalization, url: url, input: .applyPlan(plan))
+            if case .write = applyResult { evidence.check("flac.norm.apply.returned", true) } else {
+                evidence.check("flac.norm.apply.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            evidence.check("flac.norm.track",
+                           after.values("TRACKNUMBER") == ["5"] && after.values("TRACKTOTAL") == ["10"])
+            evidence.check("flac.norm.disc.preserved",
+                           after.values("DISCNUMBER") == ["1"] && after.values("DISCTOTAL") == ["2"])
+            evidence.check("flac.norm.unknown.preserved", after.values("CONTRACT") == ["keep"])
+            evidence.check("flac.audio.unchanged", after.audio == before.audio)
+            try evidence.finish()
+        }
     }
 }
 

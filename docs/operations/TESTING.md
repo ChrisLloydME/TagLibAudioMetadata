@@ -16,7 +16,7 @@ The canonical gate is no longer only a collection of named matrices. Five indepe
 | Builders and oracles | `ContractFixtureBuilders.swift`, `ContractNativeOracles.swift` and the retained independent probes | Bounded native readers that never decide expected values through the package reader. Builders are self-tested on literal synchsafe, atom-size, chunk-alignment, flag/grouping, integer and malformed-input vectors. Every seed is independently verified; a failed seed fails the test. |
 | Evidence gate | `scripts/test_manifest.py`, `scripts/summarize-test-run.py`, `scripts/validate-tests.sh`, `scripts/validate-contracts.sh` | Fresh commit/diff/source/toolchain manifests, exact scenario-set and assertion-budget comparison, complete framework outcomes, exact optional-skip identities, and runner exit status. Counts and suite banners are supporting evidence only. |
 
-The catalog declares 37 contracts, 84 metadata-operation scenarios and four audit scenarios. The audit scenarios reconcile all 100 advertised fields, all advertised writable format families, and the catalog/declaration/adapter sets at runtime. The reviewed inventory covers 914 public-surface rows and 63 execution adapters. The required minima are **181 XCTest declarations** (179 passed and the two reviewed opt-in skips), **327 Swift Testing declarations in 56 suites** and **98 Python policy regressions**. The gate also requires evidence from all 88 catalog scenarios and all 41 calibration mutants.
+The catalog declares 37 contracts, 88 metadata-operation scenarios and four audit scenarios. The audit scenarios reconcile all 100 advertised fields, all advertised writable format families, and the catalog/declaration/adapter sets at runtime. The reviewed inventory covers 914 public-surface rows and 63 execution adapters. The required minima are **181 XCTest declarations** (179 passed and the two reviewed opt-in skips), **327 Swift Testing declarations in 56 suites** and **98 Python policy regressions**. The gate also requires evidence from all 92 catalog scenarios and all 45 calibration mutants.
 
 ### Contract commands
 
@@ -78,7 +78,7 @@ The contract lane (`scripts/validate-contracts.sh`) runs the policy and inventor
 
 The current upgraded gate requires the legacy sparse-state matrices, the new
 contract scenarios and the calibration set. The reviewed floors are 181 XCTest,
-327 Swift Testing declarations in 56 suites and 98 Python policy regressions. All 88 declared catalog scenarios and all 41 calibration mutants must run.
+327 Swift Testing declarations in 56 suites and 98 Python policy regressions. All 92 declared catalog scenarios and all 45 calibration mutants must run.
 The latest observed result and environment belong to [Status](STATUS.md);
 historical counts below certify only their recorded revisions. Do not compare
 counts across revisions without checking scope and opt-ins.

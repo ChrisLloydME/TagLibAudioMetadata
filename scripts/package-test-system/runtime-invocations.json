@@ -104,7 +104,9 @@
     ],
     "contractFullModelRetention": [
       "bridge.writeMetadata|returned",
-      "facade.writeTagMetadata|returned"
+      "facade.writeTagMetadata|returned",
+      "facade.writeTagMetadata|returned",
+      "bridge.writeMetadata|returned"
     ],
     "contractFullModelRetiresEditedReleaseAlias": [
       "bridge.writeMetadata|returned"
@@ -149,7 +151,9 @@
       "facade.planNormalization|returned",
       "facade.planNormalization|returned",
       "facade.planNormalization|returned",
-      "facade.planNormalization|returned"
+      "facade.planNormalization|returned",
+      "facade.planNormalization|returned",
+      "facade.applyNormalization|returned"
     ],
     "contractNumberTextSurfaces": [
       "bridge.writeTrackNumberText|returned",
@@ -173,10 +177,13 @@
     ],
     "contractRawValueModes": [
       "facade.writeRawMapValues|returned",
+      "facade.writeRawMapValues|returned",
+      "facade.writeRawMapValues|returned",
       "facade.writeRawMapValues|returned"
     ],
     "contractStaleGuards": [
       "bridge.writeMetadata|returned",
+      "facade.applyPatchGuarded|threw",
       "facade.applyPatchGuarded|threw"
     ],
     "contractTrackerRoute": [

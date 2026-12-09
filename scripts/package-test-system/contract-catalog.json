@@ -156,6 +156,8 @@
         "custom"
       ],
       "format_family": [
+        "flac",
+        "id3v24",
         "mp4"
       ],
       "encoding_families": [
@@ -163,8 +165,8 @@
       ],
       "fixture_id": "fixture.m4a",
       "partition": "preservation",
-      "operation": "full-model replacement retains unmodeled freeform and album owners",
-      "oracle": "ContractMP4Oracle",
+      "operation": "full-model replacement retains unmodeled owners across MP4, FLAC and ID3",
+      "oracle": "ContractMP4Oracle+ContractFLACOracle+ContractID3Oracle",
       "runtime_test": "contractFullModelRetention",
       "ownership": {
         "edited": [
@@ -198,6 +200,10 @@
         {
           "scenario_id": "S-MP4-FULL-01",
           "expected_assertions": 13
+        },
+        {
+          "scenario_id": "S-CROSS-FULL-01",
+          "expected_assertions": 11
         }
       ],
       "version": "any",
@@ -223,6 +229,8 @@
         "album"
       ],
       "format_family": [
+        "flac",
+        "id3v24",
         "mp4"
       ],
       "encoding_families": [
@@ -230,8 +238,8 @@
       ],
       "fixture_id": "fixture.m4a",
       "partition": "sequence",
-      "operation": "raw value-map replace and merge modes",
-      "oracle": "ContractMP4Oracle",
+      "operation": "raw value-map replace and merge modes across MP4, FLAC and ID3",
+      "oracle": "ContractMP4Oracle+ContractFLACOracle+ContractID3Oracle",
       "runtime_test": "contractRawValueModes",
       "ownership": {
         "edited": [
@@ -265,6 +273,10 @@
         {
           "scenario_id": "S-MP4-RAW-02",
           "expected_assertions": 9
+        },
+        {
+          "scenario_id": "S-CROSS-RAW-01",
+          "expected_assertions": 13
         }
       ],
       "version": "any",
@@ -741,6 +753,7 @@
         "title"
       ],
       "format_family": [
+        "flac",
         "mp4"
       ],
       "encoding_families": [
@@ -748,7 +761,7 @@
       ],
       "fixture_id": "fixture.m4a",
       "partition": "transaction",
-      "operation": "stale version and mismatched audio-content guard rejection",
+      "operation": "stale version and mismatched audio-content guard rejection across MP4 and FLAC",
       "oracle": "byte equality",
       "runtime_test": "contractStaleGuards",
       "validation_phase": "inside atomic transaction before staging commit",
@@ -774,6 +787,10 @@
         },
         {
           "scenario_id": "S-MP4-STALE-02",
+          "expected_assertions": 2
+        },
+        {
+          "scenario_id": "S-CROSS-GUARD-01",
           "expected_assertions": 2
         }
       ],
@@ -1644,6 +1661,7 @@
         "discTotal"
       ],
       "format_family": [
+        "flac",
         "mp4"
       ],
       "encoding_families": [
@@ -1651,8 +1669,8 @@
       ],
       "fixture_id": "fixture.m4a",
       "partition": "sequence",
-      "operation": "normalization preview/apply with private cleanup and untouched disc group",
-      "oracle": "ContractMP4Oracle",
+      "operation": "normalization preview/apply with private cleanup, untouched sibling and FLAC target pair",
+      "oracle": "ContractMP4Oracle+ContractFLACOracle",
       "runtime_test": "contractNormalizationPlan",
       "ownership": {
         "edited": [
@@ -1688,6 +1706,10 @@
         {
           "scenario_id": "S-NORM-04",
           "expected_assertions": 4
+        },
+        {
+          "scenario_id": "S-CROSS-NORM-01",
+          "expected_assertions": 8
         }
       ],
       "version": "any",
@@ -4143,7 +4165,7 @@
     {
       "scenario_id": "S-CATALOG-RECONCILIATION-01",
       "runtime_test": "contractCatalogReconciliation",
-      "expected_assertions": 237,
+      "expected_assertions": 241,
       "purpose": "contracts, adapters, scenario declarations and assertion budgets reconcile without duplicates"
     },
     {

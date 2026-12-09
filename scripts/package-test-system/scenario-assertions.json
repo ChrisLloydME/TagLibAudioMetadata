@@ -228,12 +228,14 @@
       "contract.C-MP4-FULL-MODEL.outcome",
       "contract.C-MP4-FULL-MODEL.adapters",
       "scenario.S-MP4-FULL-01.budget",
+      "scenario.S-CROSS-FULL-01.budget",
       "contract.C-MP4-RAW-VALUES-MODES.id",
       "contract.C-MP4-RAW-VALUES-MODES.unique",
       "contract.C-MP4-RAW-VALUES-MODES.outcome",
       "contract.C-MP4-RAW-VALUES-MODES.adapters",
       "scenario.S-MP4-RAW-01.budget",
       "scenario.S-MP4-RAW-02.budget",
+      "scenario.S-CROSS-RAW-01.budget",
       "contract.C-MP4-RAW-DELTA.id",
       "contract.C-MP4-RAW-DELTA.unique",
       "contract.C-MP4-RAW-DELTA.outcome",
@@ -285,6 +287,7 @@
       "contract.C-MP4-STALE-GUARDS.adapters",
       "scenario.S-MP4-STALE-01.budget",
       "scenario.S-MP4-STALE-02.budget",
+      "scenario.S-CROSS-GUARD-01.budget",
       "contract.C-MP4-BATCH.id",
       "contract.C-MP4-BATCH.unique",
       "contract.C-MP4-BATCH.outcome",
@@ -369,6 +372,7 @@
       "scenario.S-NORM-01.budget",
       "scenario.S-NORM-03.budget",
       "scenario.S-NORM-04.budget",
+      "scenario.S-CROSS-NORM-01.budget",
       "contract.C-NORMALIZATION-STALE-REJECT.id",
       "contract.C-NORMALIZATION-STALE-REJECT.unique",
       "contract.C-NORMALIZATION-STALE-REJECT.outcome",
@@ -1603,6 +1607,64 @@
       "mpc.native.title",
       "mpc.untouched.items",
       "mpc.audio.unchanged"
+    ]
+  },
+  "S-CROSS-FULL-01": {
+    "runtime_test": "contractFullModelRetention",
+    "adapter_label": "facade.writeTagMetadata+bridge.writeMetadata",
+    "checks": [
+      "flac.seed.title",
+      "flac.seed.unknown",
+      "flac.write.returned",
+      "flac.native.title",
+      "flac.unknown.preserved",
+      "flac.audio.unchanged",
+      "id3.seed.title",
+      "id3.write.returned",
+      "id3.native.title",
+      "id3.unknown.preserved",
+      "id3.audio.unchanged"
+    ]
+  },
+  "S-CROSS-RAW-01": {
+    "runtime_test": "contractRawValueModes",
+    "adapter_label": "facade.writeRawMapValues",
+    "checks": [
+      "flac.seed.title",
+      "flac.seed.album",
+      "flac.raw.replace.returned",
+      "flac.raw.title",
+      "flac.raw.album.absent",
+      "flac.raw.unknown.absent",
+      "flac.audio.unchanged",
+      "id3.seed.title",
+      "id3.seed.unknown",
+      "id3.raw.merge.returned",
+      "id3.raw.title",
+      "id3.raw.unknown.preserved",
+      "id3.audio.unchanged"
+    ]
+  },
+  "S-CROSS-NORM-01": {
+    "runtime_test": "contractNormalizationPlan",
+    "adapter_label": "facade.planNormalization+facade.applyNormalization",
+    "checks": [
+      "flac.norm.seed.track",
+      "flac.norm.plan.returned",
+      "flac.norm.plan.track",
+      "flac.norm.apply.returned",
+      "flac.norm.track",
+      "flac.norm.disc.preserved",
+      "flac.norm.unknown.preserved",
+      "flac.audio.unchanged"
+    ]
+  },
+  "S-CROSS-GUARD-01": {
+    "runtime_test": "contractStaleGuards",
+    "adapter_label": "facade.applyPatchGuarded",
+    "checks": [
+      "flac.stale.reject",
+      "flac.stale.unchanged"
     ]
   }
 }
