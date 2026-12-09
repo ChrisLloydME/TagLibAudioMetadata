@@ -30,11 +30,11 @@
       "runtime_test": "contractMP4TypedVertical",
       "ownership": {
         "edited": [
-          "\u00a9nam",
+          "©nam",
           "trkn"
         ],
         "untouched": [
-          "\u00a9alb",
+          "©alb",
           "----:com.apple.iTunes:CONTRACT_UNKNOWN",
           "mdat"
         ],
@@ -98,7 +98,7 @@
       "runtime_test": "contractMP4PublicSequence",
       "ownership": {
         "edited": [
-          "\u00a9nam"
+          "©nam"
         ],
         "untouched": [
           "trkn",
@@ -168,10 +168,10 @@
       "runtime_test": "contractFullModelRetention",
       "ownership": {
         "edited": [
-          "\u00a9nam"
+          "©nam"
         ],
         "untouched": [
-          "\u00a9alb",
+          "©alb",
           "----:com.apple.iTunes:CONTRACT_UNKNOWN",
           "mdat"
         ],
@@ -235,7 +235,7 @@
       "runtime_test": "contractRawValueModes",
       "ownership": {
         "edited": [
-          "\u00a9nam"
+          "©nam"
         ],
         "untouched": [
           "mdat"
@@ -303,8 +303,8 @@
       "runtime_test": "contractRawDeltaAndBridgeReplace",
       "ownership": {
         "edited": [
-          "\u00a9nam",
-          "\u00a9alb"
+          "©nam",
+          "©alb"
         ],
         "untouched": [
           "----:com.apple.iTunes:CONTRACT_UNKNOWN",
@@ -456,7 +456,7 @@
       "ownership": {
         "edited": [
           "trkn",
-          "\u00a9mvi"
+          "©mvi"
         ],
         "untouched": [
           "mdat"
@@ -627,10 +627,10 @@
       "runtime_test": "contractVerificationDisabled",
       "ownership": {
         "edited": [
-          "\u00a9nam"
+          "©nam"
         ],
         "untouched": [
-          "\u00a9alb",
+          "©alb",
           "----:com.apple.iTunes:CONTRACT_UNKNOWN",
           "mdat"
         ],
@@ -673,7 +673,10 @@
         "trackTotal"
       ],
       "format_family": [
-        "mp4"
+        "flac",
+        "id3v24",
+        "mp4",
+        "xm"
       ],
       "encoding_families": [
         "text",
@@ -681,16 +684,17 @@
       ],
       "fixture_id": "fixture.m4a",
       "partition": "sequence",
-      "operation": "erase then fresh reopen",
-      "oracle": "ContractMP4Oracle",
+      "operation": "erase then fresh reopen across MP4, ID3 APIC, FLAC and XM surfaces",
+      "oracle": "ContractMP4Oracle+ContractID3Oracle+ContractFLACOracle+RepairXMHeader",
       "runtime_test": "contractEraseAndReopen",
       "ownership": {
         "edited": [
-          "\u00a9nam",
+          "©nam",
           "trkn"
         ],
         "untouched": [
-          "mdat"
+          "format-specific residual metadata",
+          "audio"
         ],
         "audio": true,
         "flags": false
@@ -707,6 +711,10 @@
         {
           "scenario_id": "S-MP4-ERASE-01",
           "expected_assertions": 9
+        },
+        {
+          "scenario_id": "S-CROSS-ERASE-01",
+          "expected_assertions": 19
         }
       ],
       "version": "any",
@@ -800,7 +808,7 @@
       "runtime_test": "contractBatchPerFile",
       "ownership": {
         "edited": [
-          "\u00a9nam"
+          "©nam"
         ],
         "untouched": [
           "----:com.apple.iTunes:CONTRACT_UNKNOWN",
@@ -948,14 +956,15 @@
         "originalReleaseDate"
       ],
       "format_family": [
-        "id3v23"
+        "id3v23",
+        "wav"
       ],
       "encoding_families": [
         "text"
       ],
       "fixture_id": "fixture.mp3",
       "partition": "validation_execution",
-      "operation": "typed, facade-structured and direct-bridge v2.3 date edits reject",
+      "operation": "typed, facade-structured and direct-bridge v2.3 date edits reject, including WAV ID3",
       "oracle": "byte equality",
       "runtime_test": "contractV23DateRejections",
       "validation_phase": "preflight before staging",
@@ -984,6 +993,10 @@
         },
         {
           "scenario_id": "S-ID3-V23-DATE-03",
+          "expected_assertions": 2
+        },
+        {
+          "scenario_id": "S-V23-CONTAINER-DATE-01",
           "expected_assertions": 2
         }
       ],
@@ -1109,10 +1122,12 @@
       "contract_id": "C-FLAC-REMOVAL",
       "surface_id": "swift.TagLibMetadataManager.func.applyMetadataPatch",
       "surface_ids": [
-        "swift.TagLibMetadataManager.func.applyMetadataPatch"
+        "swift.TagLibMetadataManager.func.applyMetadataPatch",
+        "swift.TagLibMetadataManager.func.writeStructuredMetadataWithVerification"
       ],
       "adapters": [
-        "facade.applyPatch"
+        "facade.applyPatch",
+        "facade.writeStructured"
       ],
       "field_family": [
         "standaloneDate",
@@ -1126,7 +1141,7 @@
       ],
       "fixture_id": "fixture.flac",
       "partition": "preservation",
-      "operation": "explicit DATE removal leaves YEAR, private and unknown owners",
+      "operation": "explicit DATE removal and structured DATE replacement preserve YEAR, private and unknown owners",
       "oracle": "ContractFLACOracle",
       "runtime_test": "contractFLACExplicitRemoval",
       "ownership": {
@@ -1154,6 +1169,10 @@
         {
           "scenario_id": "S-FLAC-REMOVE-01",
           "expected_assertions": 5
+        },
+        {
+          "scenario_id": "S-FLAC-STRUCTURED-DATE-01",
+          "expected_assertions": 7
         }
       ],
       "version": "any",
@@ -1575,7 +1594,7 @@
       "runtime_test": "contractBridgeWipe",
       "ownership": {
         "edited": [
-          "\u00a9nam",
+          "©nam",
           "trkn"
         ],
         "untouched": [
@@ -1976,9 +1995,11 @@
         "title"
       ],
       "format_family": [
-        "ogg-vorbis",
-        "ogg-opus",
         "ape",
+        "id3v24",
+        "musepack",
+        "ogg-opus",
+        "ogg-vorbis",
         "wavpack"
       ],
       "encoding_families": [
@@ -1987,8 +2008,8 @@
       ],
       "fixture_id": "fixture.ogg",
       "partition": "concrete_version",
-      "operation": "title update on Ogg Vorbis, Opus, APE and WavPack preserves sibling collections and audio",
-      "oracle": "IndependentOggProbe+HardeningFixture.apeState",
+      "operation": "title update on ID3, Ogg Vorbis, Opus, APE, WavPack and Musepack preserves sibling collections and audio",
+      "oracle": "ContractID3Oracle+IndependentOggProbe+HardeningFixture.apeState",
       "runtime_test": "contractNativeTextOtherFamilies",
       "ownership": {
         "edited": [
@@ -2021,6 +2042,14 @@
         },
         {
           "scenario_id": "S-WV-01",
+          "expected_assertions": 5
+        },
+        {
+          "scenario_id": "S-ID3-NATIVE-01",
+          "expected_assertions": 4
+        },
+        {
+          "scenario_id": "S-MPC-01",
           "expected_assertions": 5
         }
       ],
@@ -2301,15 +2330,18 @@
         "discTotal"
       ],
       "format_family": [
-        "id3v24"
+        "asf",
+        "flac",
+        "id3v24",
+        "ogg-vorbis"
       ],
       "encoding_families": [
         "text"
       ],
       "fixture_id": "fixture.mp3",
       "partition": "numeric_boundary",
-      "operation": "package-written explicit-zero ID3 text and total-only follow-up edits",
-      "oracle": "ContractID3Oracle",
+      "operation": "ID3 and cross-container explicit-zero, omission and unrepresentable number intent",
+      "oracle": "ContractID3Oracle+ContractFLACOracle+IndependentOggProbe+IndependentASF",
       "runtime_test": "contractID3NumberIntent",
       "ownership": {
         "edited": [
@@ -2343,6 +2375,10 @@
         {
           "scenario_id": "S-ID3-INTENT-02",
           "expected_assertions": 7
+        },
+        {
+          "scenario_id": "S-CROSS-NUM-01",
+          "expected_assertions": 19
         }
       ],
       "version": "any",
@@ -4107,7 +4143,7 @@
     {
       "scenario_id": "S-CATALOG-RECONCILIATION-01",
       "runtime_test": "contractCatalogReconciliation",
-      "expected_assertions": 231,
+      "expected_assertions": 237,
       "purpose": "contracts, adapters, scenario declarations and assertion budgets reconcile without duplicates"
     },
     {

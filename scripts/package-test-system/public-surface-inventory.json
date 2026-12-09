@@ -11974,6 +11974,7 @@
       "catalog_contracts": [
         "C-ARTWORK-QUALIFIED",
         "C-ENCODING-FAMILIES",
+        "C-FLAC-REMOVAL",
         "C-ID3-V23-DATE-REJECT",
         "C-MP4-SEQUENCE",
         "C-MP4-VERIFICATION-DISABLED"

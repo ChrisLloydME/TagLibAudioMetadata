@@ -169,5 +169,95 @@ struct ContractNumberIntentTests {
                 try evidence.finish()
             }
         }
+
+        var crossEvidence = ContractCase(
+            scenario: "S-CROSS-NUM-01",
+            runtimeTest: "contractID3NumberIntent",
+            adapter: "facade.applyPatch"
+        )
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "TRACKNUMBER": ["5"], "TRACKTOTAL": ["12"],
+                "DISCNUMBER": ["1"], "DISCTOTAL": ["2"],
+                "CONTRACT": ["keep"],
+            ], to: url)
+            let before = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.seed.track",
+                                before.values("TRACKNUMBER") == ["5"] && before.values("TRACKTOTAL") == ["12"])
+            crossEvidence.check("flac.seed.disc",
+                                before.values("DISCNUMBER") == ["1"] && before.values("DISCTOTAL") == ["2"])
+            let clear = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.trackTotal: .integer(0)])
+            ))
+            if case .write = clear { crossEvidence.check("flac.clear.returned", true) } else {
+                crossEvidence.check("flac.clear.returned", false)
+            }
+            let cleared = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.clear.total",
+                                cleared.values("TRACKNUMBER") == ["5"] && cleared.values("TRACKTOTAL").isEmpty)
+            crossEvidence.check("flac.clear.disc.preserved",
+                                cleared.values("DISCNUMBER") == ["1"] && cleared.values("DISCTOTAL") == ["2"])
+            crossEvidence.check("flac.clear.unknown.preserved", cleared.values("CONTRACT") == ["keep"])
+            let omitted = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.title: .text("Number omission")])
+            ))
+            if case .write = omitted { crossEvidence.check("flac.omit.returned", true) } else {
+                crossEvidence.check("flac.omit.returned", false)
+            }
+            let afterOmission = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.omit.track.preserved",
+                                afterOmission.values("TRACKNUMBER") == ["5"]
+                                    && afterOmission.values("TRACKTOTAL").isEmpty)
+            crossEvidence.check("flac.audio.unchanged", afterOmission.audio == before.audio)
+        }
+
+        try ContractFixture.withCopy("ogg") { url in
+            try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(
+                ["TRACKNUMBER": ["7"], "TRACKTOTAL": ["9"], "CONTRACT": ["keep"]],
+                to: url,
+                mode: .merge
+            )
+            let before = try IndependentOggProbe.read(url)
+            crossEvidence.check("ogg.seed.track",
+                                before.comments["TRACKNUMBER"] == ["7"] && before.comments["TRACKTOTAL"] == ["9"])
+            let clear = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.trackTotal: .integer(0)])
+            ))
+            if case .write = clear { crossEvidence.check("ogg.clear.returned", true) } else {
+                crossEvidence.check("ogg.clear.returned", false)
+            }
+            let after = try IndependentOggProbe.read(url)
+            crossEvidence.check("ogg.clear.total",
+                                after.comments["TRACKNUMBER"] == ["7"] && after.comments["TRACKTOTAL"] == nil)
+            crossEvidence.check("ogg.unknown.preserved", after.comments["CONTRACT"] == ["keep"])
+            crossEvidence.check("ogg.audio.unchanged", after.audio == before.audio)
+        }
+
+        try ContractFixture.withCopy("wma") { url in
+            try IndependentASF.seed([
+                .init(name: "WM/TrackNumber", type: 0, language: 0, stream: 0,
+                      value: IndependentASF.text("3/12")),
+            ], at: url)
+            let before = try IndependentASF.attributes(Data(contentsOf: url))
+            crossEvidence.check("asf.seed.pair",
+                                before.contains { $0.name == "WM/TrackNumber" && $0.value == IndependentASF.text("3/12") })
+            let omitted = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.title: .text("ASF number omission")])
+            ))
+            if case .write = omitted { crossEvidence.check("asf.omit.returned", true) } else {
+                crossEvidence.check("asf.omit.returned", false)
+            }
+            let afterOmission = try IndependentASF.attributes(Data(contentsOf: url))
+            crossEvidence.check("asf.omit.pair.preserved",
+                                afterOmission.contains { $0.name == "WM/TrackNumber" && $0.value == IndependentASF.text("3/12") })
+            try ContractAssertions.expectRejection(&crossEvidence, name: "asf.partial.zero", file: url) {
+                _ = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                    MetadataPatch(fields: [.track: .integer(0)])
+                ))
+            }
+        }
+
+        try crossEvidence.finish()
     }
 }
