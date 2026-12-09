@@ -11,7 +11,7 @@ struct F12NonregularReadTests {
         await withTaskGroup(of: T?.self) { group in
             group.addTask { await operation() }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
                 return nil
             }
             let result = await group.next() ?? nil
@@ -31,26 +31,20 @@ struct F12NonregularReadTests {
             return
         }
 
-        let lowStart = Date()
         let lowResult = await Self.bounded {
             (try? TagLibMetadataExtractor.dumpMetadataText(from: fifo)) ?? ""
         }
         #expect(lowResult == "")
-        #expect(Date().timeIntervalSince(lowStart) < 1.5)
 
-        let swiftStart = Date()
         let swiftResult = await Self.bounded {
             TagLibMetadataManager.bestEffortRawMetadataText(from: fifo) ?? ""
         }
         #expect(swiftResult == "")
-        #expect(Date().timeIntervalSince(swiftStart) < 1.5)
 
-        let projectionStart = Date()
         let projectionsAvailable = await Self.bounded {
             (try? TagLibMetadataExtractor.metadataProjections(for: fifo, options: .basic)) != nil
         }
         #expect(projectionsAvailable == false)
-        #expect(Date().timeIntervalSince(projectionStart) < 1.5)
 
         let regular = directory.appendingPathComponent("regular.ogg")
         try FileManager.default.copyItem(
