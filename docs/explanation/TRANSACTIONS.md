@@ -19,7 +19,7 @@ The short version: a write stages a sibling copy, mutates and (for verified faca
    - If `expectedVersion` was supplied, compare it to the current identity and throw `fileChanged` on mismatch.
    - Confirm `isRegularFile == true` and `isSymbolicLink != true` through `URLResourceValues`.
    - Open the file with the selected parser and the unchanged Accurate/credible-audio policy; an unreadable or invalid audio file fails before staging. Readability checks request zero metadata views, retaining the same concrete parser and Accurate audio-credibility checks without building discarded Basic/raw/structured projections. This does not replace the full semantic/native verification after mutation.
-3. **Stage.** Create one sibling temporary file in the same directory with `copyfile(COPYFILE_CLONE | COPYFILE_ACL)`.
+3. **Stage.** Create one sibling temporary file in the same directory with `copyfile(COPYFILE_CLONE | COPYFILE_ACL)`. The staging basename is a fixed-length `.taglib-<UUID>` plus the source extension; it does not embed the source basename, so a valid long source filename cannot push the sibling past `NAME_MAX`. The extension is retained for parser selection.
    - `COPYFILE_CLONE` requests a copy-on-write clone and falls back to an ordinary copy when cloning is unavailable.
    - `COPYFILE_ACL` requests ACL preservation.
    - The temporary file must be a regular file.

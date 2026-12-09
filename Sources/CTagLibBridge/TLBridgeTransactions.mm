@@ -270,10 +270,12 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
     }
 
     NSString *extension = targetURL.pathExtension;
-    NSString *baseName = targetURL.URLByDeletingPathExtension.lastPathComponent;
+    // Keep the staging name independent of the source basename so a valid long
+    // source filename cannot push the sibling past NAME_MAX. Preserve the
+    // extension for parser selection.
     NSString *temporaryName = extension.length > 0
-        ? [NSString stringWithFormat:@".%@.taglib-%@.%@", baseName, NSUUID.UUID.UUIDString, extension]
-        : [NSString stringWithFormat:@".%@.taglib-%@", baseName, NSUUID.UUID.UUIDString];
+        ? [NSString stringWithFormat:@".taglib-%@.%@", NSUUID.UUID.UUIDString, extension]
+        : [NSString stringWithFormat:@".taglib-%@", NSUUID.UUID.UUIDString];
     NSURL *temporaryURL = [targetURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:temporaryName];
 
     NSFileManager *fileManager = NSFileManager.defaultManager;

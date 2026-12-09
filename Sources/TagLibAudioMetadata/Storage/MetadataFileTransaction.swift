@@ -214,10 +214,12 @@ internal enum MetadataFileTransaction {
         let fileManager = FileManager.default
         let directory = url.deletingLastPathComponent()
         let ext = url.pathExtension
-        let baseName = url.deletingPathExtension().lastPathComponent
+        // Keep the staging name independent of the source basename so a valid
+        // long source filename cannot push the sibling past NAME_MAX. Preserve
+        // the extension for parser selection.
         let temporaryName = ext.isEmpty
-            ? ".\(baseName).taglib-\(UUID().uuidString)"
-            : ".\(baseName).taglib-\(UUID().uuidString).\(ext)"
+            ? ".taglib-\(UUID().uuidString)"
+            : ".taglib-\(UUID().uuidString).\(ext)"
         let temporaryURL = directory.appendingPathComponent(temporaryName)
         var shouldRemoveTemporaryFile = true
 
