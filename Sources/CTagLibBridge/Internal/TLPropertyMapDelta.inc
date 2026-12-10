@@ -591,6 +591,40 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO year lookup", nil)
 }
 
++ (nullable NSSet<NSString *> *)wavInfoPropertyKeysAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    try {
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::RIFF::WAV::File wav(fileURL.path.fileSystemRepresentation, false);
+    if (!wav.isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect RIFF INFO properties");
+        return nil;
+    }
+    NSMutableSet<NSString *> *keys = [NSMutableSet set];
+    if (wav.hasInfoTag() && wav.InfoTag()) {
+        const TagLib::PropertyMap infoProps = wav.InfoTag()->properties();
+        for (const auto &[key, values] : infoProps) {
+            if (values.isEmpty()) continue;
+            bool hasNonEmpty = false;
+            for (const auto &value : values) {
+                if (TrimmedStringOrNil(TagStringToNSString(value)) != nil) {
+                    hasNonEmpty = true;
+                    break;
+                }
+            }
+            if (!hasNonEmpty) continue;
+            NSString *upper = UppercaseTrimmedString(TagStringToNSString(key));
+            if (upper.length > 0) [keys addObject:upper];
+        }
+        if (TrimmedStringOrNil(TagStringToNSString(wav.InfoTag()->fieldText("ICRD"))) != nil) {
+            [keys addObject:@"DATE"];
+            [keys addObject:@"ICRD"];
+        }
+    }
+    return [keys copy];
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO property lookup", nil)
+}
+
 + (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL error:(NSError **)error
 {
     try {

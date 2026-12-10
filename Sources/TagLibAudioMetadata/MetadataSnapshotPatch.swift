@@ -606,6 +606,82 @@ extension TagLibMetadataManager {
         )
     }
 
+    nonisolated private static func validateWAVDeletionDoesNotResurfaceInfo(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        at url: URL
+    ) throws {
+        let infoKeys = try TagLibMetadataExtractor.wavInfoPropertyKeys(at: url)
+        guard !infoKeys.isEmpty else { return }
+
+        if case .remove = validatedPatch.fields[.year],
+           infoKeys.contains("DATE") || infoKeys.contains("ICRD") {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
+            )
+        }
+
+        // Check whether a requested removal targets any field currently supplied by RIFF INFO.
+        let nonInfoDateFields: Set<MetadataFieldKey> = [.year, .standaloneDate, .releaseDate, .originalReleaseDate]
+        for (field, value) in validatedPatch.fields where value == .remove && !nonInfoDateFields.contains(field) {
+            if field == .track || field == .trackTotal {
+                continue
+            }
+            var candidateKeys: Set<String> = []
+            if let storage = fieldStorage[field] {
+                candidateKeys.formUnion(storage.keysToRemove.map { $0.uppercased() })
+                if case .propertyMap(let key) = storage.mechanism {
+                    candidateKeys.insert(key.uppercased())
+                }
+            }
+            if let schema = MetadataFieldRegistry.schema(for: field) {
+                candidateKeys.formUnion(schema.propertyMapKeys.map { $0.uppercased() })
+            }
+            if let resurfacedKey = candidateKeys.sorted().first(where: { infoKeys.contains($0) }) {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "WAV \(field.rawValue) removal would leave a RIFF INFO \(resurfacedKey) value. Remove the INFO owner through the raw \(resurfacedKey) property."
+                )
+            }
+        }
+
+        if infoKeys.contains("TRACKNUMBER") {
+            let clearsTrackPair: Bool
+            if let text = patch.numberText?.trackNumberText, normalizedTrimmed(text).isEmpty {
+                clearsTrackPair = true
+            } else if validatedPatch.fields[.track] != nil || validatedPatch.fields[.trackTotal] != nil {
+                let before = try readSnapshot(from: url)
+                let trackAfter: Int = switch validatedPatch.fields[.track] {
+                case .integer(let n): n
+                case .remove: 0
+                default: before.basic.track
+                }
+                let totalAfter: Int = switch validatedPatch.fields[.trackTotal] {
+                case .integer(let n): n
+                case .remove: 0
+                default: before.basic.trackTotal
+                }
+                clearsTrackPair = trackAfter == 0 && totalAfter == 0
+            } else {
+                clearsTrackPair = false
+            }
+            if clearsTrackPair {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "WAV track removal would leave a RIFF INFO TRACKNUMBER value. Remove the INFO owner through the raw TRACKNUMBER property."
+                )
+            }
+        }
+
+        for (key, value) in validatedPatch.customFields where value == .remove {
+            let upper = key.uppercased()
+            if infoKeys.contains(upper) {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "WAV \(upper) removal would leave a RIFF INFO \(upper) value. Remove the INFO owner through the raw \(upper) property."
+                )
+            }
+        }
+    }
+
     nonisolated private static func applyMetadataPatchValidatingAudio(
         _ patch: MetadataPatch,
         to url: URL,
@@ -680,10 +756,12 @@ extension TagLibMetadataManager {
             at: url,
             expectedVersion: expectedVersion,
             validateBeforeStaging: {
-                if ext == "wav", case .remove = validatedPatch.fields[.year],
-                   try TagLibMetadataExtractor.hasWAVInfoYear(at: url).boolValue {
-                    throw TagLibManagerError.unsupportedWritePolicy(
-                        "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
+                if ext == "wav" {
+                    try validateWAVDeletionDoesNotResurfaceInfo(
+                        patch: patch,
+                        validatedPatch: validatedPatch,
+                        fieldStorage: fieldStorage,
+                        at: url
                     )
                 }
                 if (formatIdentifier == "mpeg-id3" || formatIdentifier == "trueaudio"),
