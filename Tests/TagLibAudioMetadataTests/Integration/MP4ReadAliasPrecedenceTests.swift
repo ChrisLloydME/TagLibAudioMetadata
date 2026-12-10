@@ -313,6 +313,33 @@ struct MP4ReadAliasPrecedenceTests {
         }
     }
 
+    @Test func nativeLyricsPrecedesFreeformLyricsAndPreservesBothAtoms() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}lyr", type: "stringList", values: ["Native verse"]),
+                .init(key: Self.freeformPrefix + "LYRICS", type: "stringList", values: ["Freeform verse"]),
+            ], at: url)
+
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(bridge.lyrics == "Native verse")
+
+            let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(swift.lyrics == "Native verse")
+
+            let atoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            #expect(atoms.first { $0.key == "\u{00A9}lyr" }?.values == ["Native verse"])
+            #expect(atoms.first { $0.key == Self.freeformPrefix + "LYRICS" }?.values == ["Freeform verse"])
+
+            // An unrelated Basic edit must keep both the native ©lyr atom and the coexisting freeform.
+            try TagLibMetadataManager.updateBasicMetadata(at: url) { $0.title = "Lyrics Coexistence" }
+            let afterAtoms = try TagLibMetadataManager.readStructuredMetadataResult(from: url).mp4Atoms
+            #expect(afterAtoms.first { $0.key == "\u{00A9}lyr" }?.values == ["Native verse"])
+            #expect(afterAtoms.first { $0.key == Self.freeformPrefix + "LYRICS" }?.values == ["Freeform verse"])
+            #expect(try TagLibMetadataExtractor.extractMetadata(from: url).lyrics == "Native verse")
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).lyrics == "Native verse")
+        }
+    }
+
     @Test func unrelatedBasicEditPreservesConflictingAtomsAndReads() throws {
         try withM4A { url in
             try seed(conflictingAtoms(), at: url)

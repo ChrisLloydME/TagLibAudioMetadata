@@ -537,8 +537,8 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
     }
 
     // Lyrics
-    if (items.contains("©lyr")) {
-        metadata.lyrics = TagStringToNSString(items["©lyr"].toStringList().toString());
+    if (items.contains("\xA9" "lyr")) {
+        metadata.lyrics = TagStringToNSString(items["\xA9" "lyr"].toStringList().toString());
     }
 
     // Cover art
