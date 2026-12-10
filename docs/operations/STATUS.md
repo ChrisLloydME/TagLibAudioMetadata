@@ -47,9 +47,14 @@ a release candidate and no tag or binary publication is justified.
 
 Evidence and per-lane limits are in the
 [V02-V04 record with V01/V05-V10 addenda](../records/verification/VER-2026-12-09-v02-v04-acceptance-lanes.md).
-F-02 (the MP4 multi-value `ENCODING` / `encoderSettings` projection) and F-03
-(the two stale "41-defect" sentences in [Testing](TESTING.md)) remain open.
-Raw `.build` logs are local evidence; the committed record contains the
+The acceptance F-02 projection was then repaired in source commit `68700a5`;
+the focused alias regression now reads `encoderSettings == "Settings; second"`.
+F-03 was corrected from 41 to 45 in [Testing](TESTING.md). These are focused
+repair results, not a new acceptance: the source hash changed, so V02-V10 must
+be rerun for the final documentation candidate before it can replace
+`cd0fc70` in the rejected table above. The per-finding repair status is in
+[REM-2026-12-10](../records/remediation/REM-2026-12-10-gemini-f01-f19-repair-summary.md).
+Raw `.build` logs are local evidence; the committed records contain the
 commands, results, candidate identities and limitations.
 
 ## Recorded 0.8.1 acceptance (2026-11-17)
