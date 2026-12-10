@@ -970,6 +970,23 @@
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Metadata write", NO)
 }
 
+// Saving an empty AIFF or DSF ID3 tag removes its native container.
+template <typename FileType>
+static BOOL WipeEmbeddedID3v2Tag(FileType &file, NSError **error)
+{
+    auto *tag = file.isValid() ? file.tag() : nullptr;
+    if (!tag) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to open the embedded ID3v2 container for metadata wipe");
+        return NO;
+    }
+    while (!tag->frameList().isEmpty()) {
+        tag->removeFrame(tag->frameList().front());
+    }
+    if (file.save()) return YES;
+    if (error) *error = PropertyMapDeltaError(9282, @"TagLib could not remove the embedded ID3v2 container");
+    return NO;
+}
+
 // Wipe (remove) native metadata containers from a file.
 + (BOOL)wipeMetadataFromURL:(NSURL *)fileURL
                       error:(NSError **)error
@@ -1003,8 +1020,7 @@
     TLTagFileFormat format = DetectTagFileFormat(fileURL);
 
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    // Metadata wipe has a full implementation for MP3, where we can strip all supported tag types.
-    if (format == TLTagFileFormatMPEGID3) {
+    if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         TagLib::MPEG::File mpegFile(filePath);
         if (!mpegFile.isValid()) {
             if (error) {
@@ -1018,9 +1034,7 @@
 
         // Remove all tag containers that TagLib can strip from MPEG files.
         // This typically removes ID3v1, ID3v2 and APE tags.
-        mpegFile.strip(TagLib::MPEG::File::AllTags, true);
-
-        if (!mpegFile.save()) {
+        if (!mpegFile.strip(TagLib::MPEG::File::AllTags, true)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:34
@@ -1032,6 +1046,15 @@
 
         TLog(@"Successfully wiped metadata for '%@'", fileURL.lastPathComponent);
         return YES;
+    }
+
+    if (format == TLTagFileFormatAIFF) {
+        TagLib::RIFF::AIFF::File file(filePath);
+        return WipeEmbeddedID3v2Tag(file, error);
+    }
+    if (format == TLTagFileFormatDSF) {
+        TagLib::DSF::File file(filePath);
+        return WipeEmbeddedID3v2Tag(file, error);
     }
 
     if (format == TLTagFileFormatMP4) {

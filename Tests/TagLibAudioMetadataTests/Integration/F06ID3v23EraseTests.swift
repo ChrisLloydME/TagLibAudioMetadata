@@ -2,8 +2,7 @@ import Foundation
 import Testing
 import TagLibAudioMetadata
 
-/// R16/F-06: verified erase must remove removable APIC frames from concrete
-/// ID3v2.3 tags on AAC, AIFF, DSF and MP2 while preserving the encoded audio.
+/// Verified erase removes native ID3 frames while preserving encoded audio.
 struct F06ID3v23EraseTests {
     enum Format: String, CaseIterable, Sendable {
         case aac
@@ -27,16 +26,17 @@ struct F06ID3v23EraseTests {
         (0..<count).reduce(0) { $0 << 8 | Int(data[offset + $1]) }
     }
 
-    private static func v23Frame(_ id: String, _ payload: Data) -> Data {
-        Data(id.utf8) + bigEndian(payload.count, count: 4) + Data([0, 0]) + payload
+    private static func frame(_ id: String, _ payload: Data, version: UInt8) -> Data {
+        let size = version == 3 ? bigEndian(payload.count, count: 4) : syncsafe(payload.count)
+        return Data(id.utf8) + size + Data([0, 0]) + payload
     }
 
-    private static func v23Tag(_ frames: Data) -> Data {
-        Data("ID3".utf8) + Data([3, 0, 0]) + syncsafe(frames.count) + frames
+    private static func tag(_ frames: Data, version: UInt8) -> Data {
+        Data("ID3".utf8) + Data([version, 0, 0]) + syncsafe(frames.count) + frames
     }
 
-    private static func v23Frames(_ tag: Data) throws -> [String: [Data]] {
-        guard tag.count >= 10, tag.prefix(3) == Data("ID3".utf8), tag[3] == 3, tag[5] == 0,
+    private static func nativeFrames(_ tag: Data) throws -> [String: [Data]] {
+        guard tag.count >= 10, tag.prefix(3) == Data("ID3".utf8), [3, 4].contains(tag[3]), tag[5] == 0,
               tag[6..<10].allSatisfy({ $0 < 128 }) else { throw FormatError.invalidTag }
         let end = 10 + tag[6..<10].reduce(0) { $0 << 7 | Int($1) }
         guard end <= tag.count else { throw FormatError.invalidTag }
@@ -47,7 +47,8 @@ struct F06ID3v23EraseTests {
                   let id = String(data: tag[offset..<(offset + 4)], encoding: .ascii) else {
                 throw FormatError.invalidTag
             }
-            let size = integer(tag, offset + 4, 4)
+            let size = tag[3] == 3 ? integer(tag, offset + 4, 4)
+                : tag[(offset + 4)..<(offset + 8)].reduce(0) { $0 << 7 | Int($1) }
             let start = offset + 10
             guard size <= end - start else { throw FormatError.invalidTag }
             result[id, default: []].append(Data(tag[start..<(start + size)]))
@@ -132,11 +133,8 @@ struct F06ID3v23EraseTests {
 
     private static func seed(_ format: Format, at url: URL, tag: Data) throws {
         switch format {
-        case .aac:
+        case .aac, .mp2:
             let audio = try Data(contentsOf: url)
-            try (tag + audio).write(to: url)
-        case .mp2:
-            let audio = try IndependentID3Probe.read(url).audio
             try (tag + audio).write(to: url)
         case .aiff:
             try replaceAIFFTag(tag, at: url)
@@ -150,46 +148,50 @@ struct F06ID3v23EraseTests {
         case .aac: ("aac", "testAudioFile")
         case .aiff: ("aiff", "clean-room")
         case .dsf: ("dsf", "hardening")
-        case .mp2: ("mp3", "testAudioFile")
+        case .mp2: ("mp2", "erase-layer2")
         }
     }
 
-    @Test(arguments: Format.allCases)
-    func verifiedEraseRemovesID3v23ArtworkAndKeepsAudio(_ format: Format) throws {
+    @Test(arguments: Format.allCases, [UInt8(3), 4])
+    func verifiedEraseRemovesNativeFramesAndKeepsAudio(_ format: Format, _ version: UInt8) throws {
         let (ext, name) = try Self.fixture(format)
         try HardeningFixture.withCopy(ext, name: name) { url in
             let cover = try Data(contentsOf: HardeningFixture.url("jpg", name: "testCover"))
-            let frames = Self.v23Frame(
-                "TIT2", Data([3]) + Data("Wipe title".utf8)
-            ) + Self.v23Frame(
-                "APIC",
-                Data([3]) + Data("image/jpeg".utf8) + Data([0, 3])
-                    + Data("Front".utf8) + Data([0]) + cover
-            )
-            let tag = Self.v23Tag(frames)
+            var picture = Data([0])
+            picture.append(Data("image/jpeg".utf8))
+            picture.append(contentsOf: [0, 3])
+            picture.append(Data("Front".utf8))
+            picture.append(0)
+            picture.append(cover)
+            let payloads: [(String, Data)] = [
+                ("TIT2", Data([0]) + Data("Wipe title".utf8)),
+                ("APIC", picture),
+                ("UFID", Data("https://example.org/id".utf8) + Data([0, 1])),
+                ("PRIV", Data("example.org".utf8) + Data([0, 1])),
+                ("POPM", Data("example@example.org".utf8) + Data([0, 128, 0, 0, 0, 1])),
+            ]
+            let frames = payloads.reduce(into: Data()) {
+                $0.append(Self.frame($1.0, $1.1, version: version))
+            }
+            let tag = Self.tag(frames, version: version)
             try Self.seed(format, at: url, tag: tag)
 
             let before = try Self.tagAndAudio(format, at: url)
-            let beforeFrames = try Self.v23Frames(try #require(before.tag))
-            #expect(beforeFrames["APIC"]?.count == 1)
-            #expect(beforeFrames["TIT2"]?.count == 1)
-            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == 3)
+            let beforeFrames = try Self.nativeFrames(try #require(before.tag))
+            #expect(Set(beforeFrames.keys) == Set(payloads.map(\.0)))
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == Int(version))
 
-            _ = try TagLibMetadataManager.eraseAllMetadataWithVerification(from: url)
+            let result = try TagLibMetadataManager.eraseAllMetadataWithVerification(from: url)
+            #expect(result.warnings.isEmpty)
 
             let after = try Self.tagAndAudio(format, at: url)
-            if let afterTag = after.tag, !afterTag.isEmpty {
-                #expect(afterTag[3] == 3)
-                let afterFrames = try Self.v23Frames(afterTag)
-                #expect(afterFrames["APIC"] == nil)
-                #expect(afterFrames["TIT2"] == nil)
-            }
+            #expect(after.tag == nil)
             #expect(after.audio == before.audio)
 
             let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
             #expect(snapshot.basic.title.isEmpty)
             #expect(snapshot.structured.artwork.isEmpty)
-            #expect(snapshot.structured.id3v2Frames.contains { $0.frameID == "APIC" } == false)
+            #expect(snapshot.structured.id3v2Frames.isEmpty)
         }
     }
 }

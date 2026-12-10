@@ -30,8 +30,8 @@
 | [`readMetadataResult`](#readmetadataresult) | — | [TagLibMetadataManager+Read.swift:663](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L663) |
 | [`readSnapshot`](#readsnapshot) | — | [MetadataSnapshotPatch.swift:317](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L317) |
 | [`readStructuredMetadataResult`](#readstructuredmetadataresult) | — | [TagLibMetadataManager+Structured.swift:549](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L549) |
-| [`replaceBasicMetadata`](#replacebasicmetadata) | — | [TagLibMetadataManager+Write.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L705) |
-| [`updateBasicMetadata`](#updatebasicmetadata) | — | [TagLibMetadataManager+Write.swift:792](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L792) |
+| [`replaceBasicMetadata`](#replacebasicmetadata) | — | [TagLibMetadataManager+Write.swift:694](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L694) |
+| [`updateBasicMetadata`](#updatebasicmetadata) | — | [TagLibMetadataManager+Write.swift:781](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L781) |
 | [`writeRawMetadataPropertyMapValuesWithVerification`](#writerawmetadatapropertymapvalueswithverification) | — | [TagLibMetadataManager+Write.swift:401](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L401) |
 | [`writeRawMetadataPropertyMapWithVerification`](#writerawmetadatapropertymapwithverification) | — | [TagLibMetadataManager+Write.swift:334](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L334) |
 | [`writeStructuredMetadataWithVerification`](#writestructuredmetadatawithverification) | — | [TagLibMetadataManager+Structured.swift:659](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L659) |
@@ -402,7 +402,7 @@ func replaceBasicMetadata(
 > Diff the normalized model against a versioned snapshot, then use the
 > same native planner and verification as typed field edits.
 
-Source: [TagLibMetadataManager+Write.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L705)
+Source: [TagLibMetadataManager+Write.swift:694](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L694)
 
 ## `updateBasicMetadata`
 
@@ -415,7 +415,7 @@ func updateBasicMetadata(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Write.swift:792](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L792)
+Source: [TagLibMetadataManager+Write.swift:781](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L781)
 
 ## `writeRawMetadataPropertyMapValuesWithVerification`
 

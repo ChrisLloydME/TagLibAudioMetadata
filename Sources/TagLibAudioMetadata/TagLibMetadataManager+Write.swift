@@ -613,7 +613,7 @@ extension TagLibMetadataManager {
 
         var warnings: [String] = []
         let format = capability(forExtension: url.pathExtension)?.identifier
-        if format == "mp4" || url.pathExtension.lowercased() == "tta" {
+        if ["mp4", "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff"].contains(format ?? "") {
             // Strip directly when an intermediate edit would normalize or
             // reject metadata the native wipe can remove in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
@@ -629,20 +629,6 @@ extension TagLibMetadataManager {
                         "COMMENT": [""],
                         "TRACKERNAME": [""],
                     ],
-                    to: url
-                )
-            } else if try readSnapshot(from: url).structured.id3v2MajorVersion == 3 {
-                // A full-model write is intentionally unavailable for a
-                // concrete ID3v2.3 tag. Remove the erasable artwork collection
-                // directly; raw clearing and native wipe handle the remaining
-                // property-map and container surfaces.
-                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(
-                    bridgePayload(
-                        from: StructuredMetadata(),
-                        includeProperties: false,
-                        replacingCollections: [.artwork],
-                        riffPolicy: .preserveInfo
-                    ),
                     to: url
                 )
             } else {
@@ -673,9 +659,13 @@ extension TagLibMetadataManager {
             )
         )
 
-        if capability(forExtension: url.pathExtension)?.identifier == "asf",
-           !(try readStructuredMetadataResult(from: url)).asfAttributes.isEmpty {
+        let structured = try readStructuredMetadataResult(from: url)
+        if format == "asf", !structured.asfAttributes.isEmpty {
             warnings.append("Native ASF attributes remain after erase.")
+        }
+        if !structured.id3v2Frames.isEmpty || !structured.artwork.isEmpty ||
+            !structured.comments.isEmpty || !structured.lyrics.isEmpty {
+            warnings.append("Native frames, artwork, comments, or lyrics remain after erase.")
         }
         warnings.append(contentsOf: residualWarningsAfterErase(for: url))
         try throwOnVerificationFailures(warnings)
@@ -692,8 +682,7 @@ extension TagLibMetadataManager {
 
     nonisolated private static func shouldWipeNativeMetadataContainer(for url: URL) -> Bool {
         switch url.pathExtension.lowercased() {
-        case "mp3", "m4a", "m4r", "m4b", "m4p", "mp4", "m4v", "3g2",
-             "flac", "ape", "wv", "mpc", "wav", "tta", "dff", "dsdiff", "wma", "asf":
+        case "flac", "ape", "wv", "mpc", "wma", "asf":
             return true
         default:
             return false

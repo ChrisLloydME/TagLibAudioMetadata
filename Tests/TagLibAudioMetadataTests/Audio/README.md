@@ -47,6 +47,8 @@ against targeted text writes stripping unrelated INFO chunks.
 
 ## Verification-hardening fixtures
 
+`erase-layer2.mp2` contains 0.15 seconds of locally generated stereo silence. FFmpeg encoded the 44.1 kHz signal as 64 kbit/s MPEG Layer II. SHA-256 `d2a3b8999c7ccf3e0caad571ea89d649b52c16a32d52cc6f8d3e1d79d006b8a4`.
+
 The following genuine audio files are copied unchanged from [TagLib 2.3.1,
 commit 54ae7d8ac45755e286a5c574280f48d5bef93aef](https://github.com/taglib/taglib/tree/54ae7d8ac45755e286a5c574280f48d5bef93aef/tests/data).
 They use the same upstream LGPL 2.1 / MPL 1.1 distribution terms as the existing
