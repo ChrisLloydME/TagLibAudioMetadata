@@ -2289,7 +2289,7 @@
       "category" : "itunes",
       "displayName" : "iTunes Composer ID",
       "integerConstraint" : {
-        "maximum" : 4294967295,
+        "maximum" : 2147483647,
         "minimum" : 0
       },
       "isArtworkField" : false,
@@ -2320,7 +2320,7 @@
       "category" : "itunes",
       "displayName" : "iTunes Storefront ID",
       "integerConstraint" : {
-        "maximum" : 4294967295,
+        "maximum" : 2147483647,
         "minimum" : 0
       },
       "isArtworkField" : false,
@@ -5712,7 +5712,7 @@
       "category" : "itunes",
       "displayName" : "TV Episode",
       "integerConstraint" : {
-        "maximum" : 4294967295,
+        "maximum" : 2147483647,
         "minimum" : 0
       },
       "isArtworkField" : false,
@@ -5805,7 +5805,7 @@
       "category" : "itunes",
       "displayName" : "TV Season",
       "integerConstraint" : {
-        "maximum" : 4294967295,
+        "maximum" : 2147483647,
         "minimum" : 0
       },
       "isArtworkField" : false,
