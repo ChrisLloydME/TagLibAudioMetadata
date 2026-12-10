@@ -972,6 +972,9 @@ static BOOL ApplyStructuredASFAttributes(TagLib::ASF::Tag *tag,
                                          NSError **error)
 {
     if (!tag || !attributes) return YES;
+    // Repeated attributes share the same native identity. Consume a distinct
+    // existing occurrence for each input, appending when there are no more.
+    std::map<std::tuple<TagLib::String, int, int, TagLib::ASF::Attribute::AttributeTypes>, size_t> occurrences;
     for (NSDictionary<NSString *, NSObject *> *entry in attributes) {
         NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
         // Validation canonicalizes with the same helper. Unknown tokens never
@@ -1033,11 +1036,16 @@ static BOOL ApplyStructuredASFAttributes(TagLib::ASF::Tag *tag,
 
         TagLib::String tagKey = NSStringToTagString(key);
         TagLib::ASF::AttributeList values = tag->attribute(tagKey);
+        size_t skip = occurrences[{tagKey, attribute.language(), attribute.stream(), attribute.type()}]++;
         bool replaced = false;
         for (auto iterator = values.begin(); iterator != values.end(); ++iterator) {
             if (iterator->language() == attribute.language() &&
                 iterator->stream() == attribute.stream() &&
                 iterator->type() == attribute.type()) {
+                if (skip > 0) {
+                    --skip;
+                    continue;
+                }
                 *iterator = attribute;
                 replaced = true;
                 break;

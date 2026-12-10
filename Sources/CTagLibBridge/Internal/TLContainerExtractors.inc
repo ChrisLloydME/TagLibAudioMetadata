@@ -22,12 +22,7 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
         // because UserTextIdentificationFrame is also a TextIdentificationFrame.
         if (auto userFrame = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(frame)) {
             TagLib::String description = userFrame->description();
-            TagLib::StringList userFields = userFrame->fieldList();
-            // TagLib copies the TXXX description into fieldList(). It is frame
-            // identity, not a payload value, and must not be displayed.
-            if (!userFields.isEmpty() && userFields.front() == description) {
-                userFields.erase(userFields.begin());
-            }
+            const auto userFields = ID3v2UserTextValues(*userFrame);
             if (userFields.isEmpty()) {
                 continue;
             }

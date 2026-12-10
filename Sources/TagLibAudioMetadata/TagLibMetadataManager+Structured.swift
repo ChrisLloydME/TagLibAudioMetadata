@@ -428,9 +428,11 @@ extension TagLibMetadataManager {
                 warnings.append("MP4 atom \(atom.key) value differs after save.")
             }
         }
+        var unmatchedAttributes = after.asfAttributes
         for attribute in expected.asfAttributes {
-            let actualForKey = after.asfAttributes.filter { $0.key == attribute.key }
-            if !actualForKey.contains(where: { structuredASFAttributeMatches(attribute, $0) }) {
+            if let index = unmatchedAttributes.firstIndex(where: { structuredASFAttributeMatches(attribute, $0) }) {
+                unmatchedAttributes.remove(at: index)
+            } else {
                 warnings.append("ASF attribute \(attribute.key) could not be confirmed after save.")
             }
         }

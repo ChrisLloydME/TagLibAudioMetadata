@@ -16,6 +16,7 @@
 #include <initializer_list>
 #include <limits>
 #include <mutex>
+#include <tuple>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdarg.h>

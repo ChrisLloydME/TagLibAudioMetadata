@@ -762,6 +762,7 @@
                 return NO;
             }
 
+            const auto originalAttributes = asfFile.tag()->attributeListMap();
             ApplyGenericPropertyMapToFile(asfFile, metadata);
             if (TagLib::ASF::Tag *asfTag = asfFile.tag()) {
                 // TagLib's ASF PropertyMap path does not persist arbitrary custom
@@ -771,13 +772,21 @@
                     NSString *trimmedKey = TrimmedStringOrNil(key);
                     if (!trimmedKey) continue;
                     NSString *value = TrimmedStringOrNil(metadata.customFields[key]);
+                    const auto tagKey = NSStringToTagString(trimmedKey);
                     if (value) {
-                        asfTag->setAttribute(
-                            NSStringToTagString(trimmedKey),
-                            TagLib::ASF::Attribute(NSStringToTagString(value))
-                        );
+                        const auto existing = originalAttributes.value(tagKey);
+                        TagLib::StringList text;
+                        for (const auto &attribute : existing) {
+                            if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) text.append(attribute.toString());
+                        }
+                        NSString *projection = TrimmedStringOrNil(TagStringToNSString(text.toString("; ")));
+                        if (text.size() > 1 && [projection isEqualToString:value]) {
+                            asfTag->setAttribute(tagKey, existing);
+                        } else {
+                            asfTag->setAttribute(tagKey, TagLib::ASF::Attribute(NSStringToTagString(value)));
+                        }
                     } else {
-                        asfTag->removeItem(NSStringToTagString(trimmedKey));
+                        asfTag->removeItem(tagKey);
                     }
                 }
                 const auto attributes = asfTag->attributeListMap();

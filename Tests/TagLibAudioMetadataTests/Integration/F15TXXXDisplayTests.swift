@@ -48,6 +48,13 @@ struct F15TXXXDisplayTests {
             #expect(Self.rawValues("BARCODE", in: raw) == ["FirstBC", "SecondBC"])
             #expect(Self.rawValues("CATALOGNUMBER", in: raw) == ["Single Catalog"])
             #expect(Self.rawValues("CUSTOM_MULTI", in: raw) == ["One", "Two"])
+
+            bridge.title = "New title"
+            try TagLibMetadataExtractor.writeMetadata(bridge, to: url)
+            let saved = try IndependentID3Probe.read(url)
+            #expect(saved.texts["TXXX:BARCODE"] == ["FirstBC", "SecondBC"])
+            #expect(saved.texts["TXXX:CUSTOM_MULTI"] == ["One", "Two"])
+            #expect(saved.audio == audio)
         }
     }
 }

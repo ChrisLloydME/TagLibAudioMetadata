@@ -441,6 +441,13 @@ static void SetID3v2TextFrame(TagLib::ID3v2::Tag *tag,
 }
 
 // Ensure an ID3v2 user text frame (TXXX) with given description exists and set its text
+static TagLib::StringList ID3v2UserTextValues(const TagLib::ID3v2::UserTextIdentificationFrame &frame)
+{
+    auto fields = frame.fieldList();
+    if (!fields.isEmpty() && fields.front() == frame.description()) fields.erase(fields.begin());
+    return fields;
+}
+
 static void SetID3v2UserTextFrame(TagLib::ID3v2::Tag *tag,
                                   const char *description,
                                   NSString * _Nullable value)
@@ -473,6 +480,10 @@ static void SetID3v2UserTextFrame(TagLib::ID3v2::Tag *tag,
     }
 
     TagLib::String tValue(value.UTF8String, TagLib::String::UTF8);
+    if (userFrame) {
+        const auto existing = ID3v2UserTextValues(*userFrame);
+        if (existing.size() > 1 && existing.toString(", ") == tValue) return;
+    }
     TagLib::StringList textList;
     textList.append(tValue);
 
