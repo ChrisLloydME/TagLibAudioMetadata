@@ -604,6 +604,14 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
         }
         return @(HasNonEmptySecondaryMPEGTag(&mpeg));
     }
+    if (format == TLTagFileFormatTTA) {
+        TagLib::TrueAudio::File tta(fileURL.path.fileSystemRepresentation, false);
+        if (!tta.isValid()) {
+            if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect TrueAudio secondary tags");
+            return nil;
+        }
+        return @(HasNonEmptySecondaryTrueAudioTag(&tta));
+    }
     return @NO;
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Secondary legacy tag lookup", nil)
 }

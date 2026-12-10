@@ -739,7 +739,7 @@
             return NO;
         }
 
-        if (!ttaFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&ttaFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:151

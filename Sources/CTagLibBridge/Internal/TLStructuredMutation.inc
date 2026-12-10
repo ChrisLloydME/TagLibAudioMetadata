@@ -1240,7 +1240,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!file.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
             return SetStructuredPayloadValidationError(error, @"TagLib failed to save structured TrueAudio metadata");
         }
         return YES;

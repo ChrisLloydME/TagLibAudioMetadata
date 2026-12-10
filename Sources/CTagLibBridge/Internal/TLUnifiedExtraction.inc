@@ -331,13 +331,27 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     } else if (format == TLTagFileFormatTTA) {
         if (auto *file = dynamic_cast<TagLib::TrueAudio::File *>(baseFile)) {
             openedExpectedType = true;
-            applyCommon(file);
+            const bool hasNonEmptyID3v2 = file->hasID3v2Tag() && file->ID3v2Tag(false) && !file->ID3v2Tag(false)->isEmpty();
+            // Precedence for TrueAudio containers: ID3v2 > ID3v1.
+            // Read only the single authoritative tag so a secondary ID3v1 tag
+            // cannot leak absent fields or resurrect deleted values while
+            // remaining preserved on disk.
+            TagLib::Tag *authoritativeTag = hasNonEmptyID3v2
+                ? static_cast<TagLib::Tag *>(file->ID3v2Tag(false))
+                : static_cast<TagLib::Tag *>(file->ID3v1Tag(false));
+            if (wantsBasic) ApplyBasicTagMetadata(authoritativeTag, basic);
+            commonUsesBaseFile = true;
+            if (wantsBasic || wantsPropertyMap) {
+                commonProperties = VisibleMetadataProperties(file);
+            }
+            if (wantsBasic) ApplyGenericPropertyMapMetadata(commonProperties, basic);
+            ApplyAudioPropertiesMetadata(file->audioProperties(), basic);
+            if (wantsPropertyMap) AppendRawPropertyEntries(propertiesOut, commonProperties);
             basic.codec = @"TrueAudio";
-            if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
-            if (wantsBasic && file->ID3v1Tag()) ApplyBasicTagMetadata(file->ID3v1Tag(), basic);
+            if (wantsBasic && hasNonEmptyID3v2) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
-            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
-            if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
+            if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
         }
     } else if (format == TLTagFileFormatASF) {
         if (auto *file = dynamic_cast<TagLib::ASF::File *>(baseFile)) {

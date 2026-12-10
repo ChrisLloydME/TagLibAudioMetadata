@@ -656,6 +656,12 @@ static bool HasNonEmptySecondaryMPEGTag(TagLib::MPEG::File *mpeg)
     return hasAPE || hasID3v1;
 }
 
+static bool HasNonEmptySecondaryTrueAudioTag(TagLib::TrueAudio::File *tta)
+{
+    if (!tta) return false;
+    return tta->hasID3v1Tag() && tta->ID3v1Tag(false) && !tta->ID3v1Tag(false)->isEmpty();
+}
+
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
@@ -678,6 +684,15 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
         // A delta must not duplicate the ID3v2 projection into ID3v1.
         return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
                           ID3v2SaveVersion(id3v2), TagLib::File::DoNotDuplicate);
+    }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        auto *id3v2 = tta->ID3v2Tag(false);
+        if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryTrueAudioTag(tta)) {
+            throw std::runtime_error(
+                "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
+            );
+        }
+        return tta->save();
     }
     if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
         return dsf->save(ID3v2SaveVersion(dsf->tag()));

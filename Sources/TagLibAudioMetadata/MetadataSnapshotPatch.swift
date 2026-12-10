@@ -552,6 +552,9 @@ extension TagLibMetadataManager {
         }
         for (field, storage) in fieldStorage {
             removedPropertyKeys.formUnion(storage.keysToRemove)
+            if field == .year {
+                removedPropertyKeys.insert("DATE")
+            }
             switch storage.mechanism {
             case .id3Frame(let frame):
                 if frame.type == "versionedText" {
@@ -683,7 +686,7 @@ extension TagLibMetadataManager {
                         "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
                     )
                 }
-                if formatIdentifier == "mpeg-id3",
+                if (formatIdentifier == "mpeg-id3" || formatIdentifier == "trueaudio"),
                    try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue {
                     try validatePatchDoesNotEmptyPrimaryID3v2(
                         patch: patch,

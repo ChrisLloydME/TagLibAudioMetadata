@@ -292,8 +292,9 @@ extension TagLibMetadataManager {
         } else if isID3 {
             // TDRC/TYER are the YEAR slots; the engine DATE projection is
             // ambiguous across TDAT/TXXX(DATE) and is not a fallback.
-            if structured.id3v2MajorVersion == nil, formatIdentifier == "mpeg-id3" {
-                // ID3v1-only MPEG exposes its year through the engine model.
+            if structured.id3v2MajorVersion == nil,
+               (formatIdentifier == "mpeg-id3" || formatIdentifier == "trueaudio") {
+                // ID3v1-only MPEG/TrueAudio exposes its year through the engine model.
                 storedYear = nonEmpty(meta.year) ?? firstRawValue(for: ["DATE", "ICRD"])
             } else {
                 let id3Year = structured.id3v2MajorVersion == 3
