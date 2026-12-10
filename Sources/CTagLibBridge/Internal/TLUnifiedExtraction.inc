@@ -38,6 +38,27 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
                            userInfo:@{ NSLocalizedDescriptionKey : description }];
 }
 
++ (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    if (!IsRegularFileAtURL(fileURL)) {
+        if (error) *error = UnifiedExtractionError(9204, @"ID3 version lookup requires an existing regular file");
+        return nil;
+    }
+    try {
+        TAGLIB_BRIDGE_SERIAL_GUARD();
+        TagLib::FileRef fileRef(fileURL.path.fileSystemRepresentation, false);
+        if (fileRef.isNull() || !fileRef.file()->isValid()) {
+            if (error) *error = UnifiedExtractionError(9203, @"Unable to open audio file for ID3 version lookup");
+            return nil;
+        }
+        auto *tag = PrimaryID3v2Tag(fileRef.file());
+        return @(tag ? tag->header()->majorVersion() : 0);
+    } catch (const std::exception &exception) {
+        if (error) *error = UnifiedExtractionError(9203, @(exception.what()));
+        return nil;
+    }
+}
+
 + (nullable NSDictionary<NSString *, NSObject *> *)metadataProjectionsForURL:(NSURL *)fileURL
                                                                        error:(NSError **)error
 {
@@ -385,15 +406,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         if (wantsStructured) [warningsOut addObject:@"Tracker fields vary by module format; only PropertyMap entries exposed by TagLib are returned."];
     }
 
-    TagLib::ID3v2::Tag *primaryID3 = nullptr;
-    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(baseFile)) {
-        primaryID3 = mpeg->hasID3v2Tag() ? mpeg->ID3v2Tag(false) : nullptr;
-    } else if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile)) {
-        primaryID3 = wav->hasID3v2Tag() ? wav->ID3v2Tag() : nullptr;
-    } else if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(baseFile)) primaryID3 = aiff->tag();
-    else if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(baseFile)) primaryID3 = tta->ID3v2Tag(false);
-    else if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(baseFile)) primaryID3 = dsf->tag();
-    else if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(baseFile)) primaryID3 = dff->ID3v2Tag(false);
+    auto *primaryID3 = PrimaryID3v2Tag(baseFile);
     if (primaryID3 && primaryID3->header()->majorVersion() == 3 && (wantsBasic || wantsRawFrames || wantsStructured)) {
         NSArray *dates = LiteralV23DateFrames(fileURL, error);
         if (!dates) return nil;

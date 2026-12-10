@@ -125,11 +125,34 @@ static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
     return tag;
 }
 
-// The primary ID3 surface for every supported ID3-backed container. FLAC's
-// optional legacy ID3 tag is deliberately excluded: Xiph owns its writes.
-static void ValidateWritablePrimaryTagSurface(TagLib::File *file)
+// FLAC's optional ID3 tag is secondary: Xiph owns its writes.
+static TagLib::ID3v2::Tag *PrimaryID3v2Tag(TagLib::File *file)
+{
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        return mpeg->hasID3v2Tag() ? mpeg->ID3v2Tag(false) : nullptr;
+    }
+    if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
+        return wav->hasID3v2Tag() ? wav->ID3v2Tag() : nullptr;
+    }
+    if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(file)) {
+        return aiff->hasID3v2Tag() ? aiff->tag() : nullptr;
+    }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        return tta->hasID3v2Tag() ? tta->ID3v2Tag(false) : nullptr;
+    }
+    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) return dsf->tag();
+    if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(file)) {
+        return dff->hasID3v2Tag() ? dff->ID3v2Tag(false) : nullptr;
+    }
+    return nullptr;
+}
+
+static void ValidateWritablePrimaryTagSurface(TagLib::File *file, bool erasing = false)
 {
     if (!dynamic_cast<TagLib::TrueAudio::File *>(file)) return;
+    if (auto *tag = PrimaryID3v2Tag(file); !erasing && tag && tag->header()->majorVersion() == 3) {
+        throw std::runtime_error("TrueAudio does not support saving existing ID3v2.3 tags without upgrading them");
+    }
     const auto position = file->tell();
     auto end = file->length();
     if (end >= 128) {
@@ -625,6 +648,13 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
         // A delta must not duplicate the ID3v2 projection into ID3v1.
         return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
                           ID3v2SaveVersion(mpeg->ID3v2Tag(false)), TagLib::File::DoNotDuplicate);
+    }
+    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
+        return dsf->save(ID3v2SaveVersion(dsf->tag()));
+    }
+    if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(file)) {
+        return dff->save(TagLib::DSDIFF::File::ID3v2, TagLib::File::StripNone,
+                         ID3v2SaveVersion(dff->ID3v2Tag(false)));
     }
     return file->save();
 }

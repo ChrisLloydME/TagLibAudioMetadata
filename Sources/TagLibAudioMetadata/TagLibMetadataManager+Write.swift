@@ -606,9 +606,10 @@ extension TagLibMetadataManager {
         meta.customFields = nil
 
         var warnings: [String] = []
-        if capability(forExtension: url.pathExtension)?.identifier == "mp4" {
-            // MP4 wipe strips the entire ilst box, removing both parsed and
-            // unparsed atoms (such as UTF-16BE ©cmt) cleanly in one step.
+        let format = capability(forExtension: url.pathExtension)?.identifier
+        if format == "mp4" || url.pathExtension.lowercased() == "tta" {
+            // Strip directly when an intermediate edit would normalize or
+            // reject metadata the native wipe can remove in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
         } else {
             if url.pathExtension.lowercased() == "xm" {

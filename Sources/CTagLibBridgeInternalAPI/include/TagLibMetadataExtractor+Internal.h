@@ -83,6 +83,9 @@ NS_SWIFT_NAME(coordinateMutation(at:_:));
 
 + (NSDictionary<NSString *, NSString *> *)mp4NativeAtomPropertyKeys;
 + (nullable NSString *)mp4PropertyKeyForAtomKey:(NSString *)atomKey;
++ (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL
+                                         error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(primaryID3v2Version(at:));
 
 @end
 

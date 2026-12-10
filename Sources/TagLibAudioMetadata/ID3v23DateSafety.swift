@@ -1,3 +1,4 @@
+import CTagLibBridgeInternalAPI
 import Foundation
 
 /// Rules for preserving ID3v2.3 date frames across structured/raw writes.
@@ -109,9 +110,8 @@ enum ID3v23DateSafety {
         }
     }
 
-    /// A leading ID3v2.3 tag is the only supported layout that needs date
-    /// protection. Read only its four-byte header first so ordinary FLAC and
-    /// v2.4-prefixed files do not materialize embedded artwork.
+    /// Inspect the primary tag without projecting structured artwork. FLAC
+    /// uses Xiph for writes and can skip the parser when no legacy prefix exists.
     static func baseline(at url: URL) throws -> [StructuredID3v2Frame]? {
         try baseline(at: url, readStructured: {
             try TagLibMetadataManager.readStructuredMetadataResult(from: $0)
@@ -123,12 +123,19 @@ enum ID3v23DateSafety {
         readStructured: (URL) throws -> StructuredMetadata
     ) throws -> [StructuredID3v2Frame]? {
         guard TagLibMetadataManager.capability(forExtension: url.pathExtension)?.metadataFieldFormats.contains(.id3v2) == true else { return nil }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        let prefix = try file.read(upToCount: 4) ?? Data()
-        guard prefix.count == 4,
-              prefix.prefix(3) == Data("ID3".utf8),
-              prefix[3] == 3 else { return nil }
+        let ext = url.pathExtension.lowercased()
+        if ext == "flac" {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            guard try file.read(upToCount: 4) == Data([0x49, 0x44, 0x33, 3]) else { return nil }
+        } else {
+            guard try TagLibMetadataExtractor.primaryID3v2Version(at: url).intValue == 3 else { return nil }
+        }
+        if ext == "tta" {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "TrueAudio does not support saving existing ID3v2.3 tags without upgrading them."
+            )
+        }
         let structured = try readStructured(url)
         guard structured.id3v2MajorVersion == 3 else { return nil }
         if let reason = unpreservableReason(in: structured.id3v2Frames) {

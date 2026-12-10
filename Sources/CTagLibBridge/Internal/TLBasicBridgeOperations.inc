@@ -132,7 +132,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
         return NO;
     }
 
-    ValidateWritablePrimaryTagSurface(&file);
+    ValidateWritablePrimaryTagSurface(&file, true);
     file.strip();
 
     if (!file.save()) {

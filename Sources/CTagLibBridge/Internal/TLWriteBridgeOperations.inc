@@ -879,7 +879,7 @@
             return NO;
         }
 
-        if (!dsfFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&dsfFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:159
@@ -917,7 +917,7 @@
             return NO;
         }
 
-        if (!dsdiffFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&dsdiffFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:163
