@@ -371,6 +371,23 @@ struct PublicWriteContractRepairTests {
         }
     }
 
+    @Test(arguments: ["aiff", "dsf"])
+    func removingLastLegacyFrameMayRemoveTheEmptyTag(_ ext: String) throws {
+        try RepairNativeProbe.withCopy(ext, name: ext == "aiff" ? "clean-room" : "hardening") { url in
+            let title = RepairV23Seed.textFrame("TIT2", "Legacy title")
+            if ext == "aiff" {
+                try RepairV23Seed.seedAIFF(url, frames: title)
+            } else {
+                try HardeningFixture.seedDSDTag(RepairV23Seed.tag(title), at: url)
+            }
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == 3)
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .remove]), to: url)
+            let after = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(after.basic.title.isEmpty)
+            #expect(after.structured.id3v2MajorVersion == nil)
+        }
+    }
+
     // ------------------------------------------------------------------
     // F-05 — legal ID3v2.3 frame-status flags and bounded DSDIFF PROP child.
     // ------------------------------------------------------------------

@@ -83,7 +83,7 @@ internal enum MetadataFileTransaction {
                 let result = try operation(temporary)
                 if let legacyDates {
                     let after = try TagLibMetadataManager.readStructuredMetadataResult(from: temporary)
-                    guard after.id3v2MajorVersion == 3 else {
+                    if let version = after.id3v2MajorVersion, version != 3 {
                         throw TagLibManagerError.verificationFailed(["The ID3v2.3 tag version changed during the write."])
                     }
                     let failures = ID3v23DateSafety.unexpectedChanges(before: legacyDates, after: after.id3v2Frames)

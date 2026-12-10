@@ -140,7 +140,15 @@ static TagLib::ID3v2::Tag *PrimaryID3v2Tag(TagLib::File *file)
     if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
         return tta->hasID3v2Tag() ? tta->ID3v2Tag(false) : nullptr;
     }
-    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) return dsf->tag();
+    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
+        // DSF allocates an empty ID3 tag even without a native metadata block.
+        // The DSD header's little-endian metadata offset records its presence.
+        const auto position = dsf->tell();
+        dsf->seek(20);
+        const auto offset = dsf->readBlock(8).toULongLong(false);
+        dsf->seek(position);
+        return offset != 0 ? dsf->tag() : nullptr;
+    }
     if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(file)) {
         return dff->hasID3v2Tag() ? dff->ID3v2Tag(false) : nullptr;
     }
