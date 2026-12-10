@@ -9,6 +9,25 @@ import TagLibAudioMetadata
 /// and unrelated frames are untouched.
 struct StructuredID3v2RMWTests {
     @Test(arguments: [true, false])
+    func clearingReadBackArraysRemovesTextAndUserText(_ verify: Bool) throws {
+        try withSeededMP3 { url in
+            let before = try IndependentID3Probe.read(url)
+            var frames = try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2Frames
+                .filter { $0.frameID == "TIT3" || $0.description == Self.oldUserDescription }
+            #expect(frames.count == 2)
+            for index in frames.indices { frames[index].values = [] }
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: frames), to: url, verifyAfterWrite: verify
+            )
+            let after = try IndependentID3Probe.read(url)
+            #expect(after.texts["TIT3"] == nil)
+            #expect(after.texts["TXXX:" + Self.oldUserDescription] == nil)
+            #expect(after.texts["TCOM"] == before.texts["TCOM"])
+            #expect(after.audio == before.audio)
+        }
+    }
+
+    @Test(arguments: [true, false])
     func scalarEditReplacesReadBackList(_ verify: Bool) throws {
         try withSeededMP3 { url in
             let before = try IndependentID3Probe.read(url)

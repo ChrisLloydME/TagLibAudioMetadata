@@ -340,7 +340,7 @@ let frame = StructuredID3v2Frame(
 
 Supported write types are `text`, `versionedText`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`. `versionedText` uses `v23ID`/`v24ID` and optional descriptions for frames whose identity differs between ID3v2.3 and v2.4. `APIC`, `COMM`, and `USLT` must be edited through `artwork`, `comments`, and `lyrics`; `unknown` frames are read-only. `CHAP`/`CTOC` require a non-empty `elementID`; `UFID` requires an owner and non-empty data; URL frames require a `W`-prefixed ID and a non-empty URL.
 
-An ID3 `text` or `userText` entry with both empty `values` and empty `value` removes that frame identity. For `userText`, the description identifies the owner. Verification checks absence and preserves unrelated frames. URL/UFID removal has no equivalent empty-payload operation.
+Assign `values = []` to a read-back ID3 `text` or `userText` entry to remove that frame identity. This also clears its display value. A newly constructed entry removes the frame when both fields are empty. For `userText`, the description identifies the owner. Verification checks absence and preserves unrelated frames. URL/UFID removal has no equivalent empty-payload operation.
 
 Changing a read-back text frame's `value` replaces its payload list with the new scalar. Clearing a non-empty `value` clears the payload. Assign a non-empty `values` list to supply multiple or exact values. A frame ID must match its codec. For example, `TXXX` requires `userText`, and a request pairing `TXXX` with `text` fails even with verification disabled.
 
