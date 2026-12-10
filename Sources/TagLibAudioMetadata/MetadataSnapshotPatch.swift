@@ -452,6 +452,157 @@ extension TagLibMetadataManager {
         return ResolvedNumberTextPairs(track: track, disc: disc)
     }
 
+    nonisolated private static func validatePatchDoesNotEmptyPrimaryID3v2(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        at url: URL
+    ) throws {
+        // Any positive value guarantees a non-empty primary ID3v2 tag after save.
+        for (_, value) in validatedPatch.fields {
+            switch value {
+            case .text, .values, .boolean:
+                return
+            case .integer(let number) where number > 0:
+                return
+            case .integer, .remove:
+                continue
+            }
+        }
+        for (_, value) in validatedPatch.customFields where value != .remove {
+            return
+        }
+        if let advisory = patch.explicitAdvisory, advisory != .unspecified {
+            return
+        }
+        if case .replace(let artwork) = patch.artwork, !artwork.isEmpty {
+            return
+        }
+        if let numberText = patch.numberText {
+            if let text = numberText.trackNumberText, !normalizedTrimmed(text).isEmpty { return }
+            if let text = numberText.discNumberText, !normalizedTrimmed(text).isEmpty { return }
+        }
+
+        let before = try readSnapshot(from: url)
+        let removesArtwork: Bool = switch patch.artwork {
+        case .removeAll: true
+        case .replace(let items): items.isEmpty
+        case .unchanged: false
+        }
+        if !removesArtwork, !before.structured.artwork.isEmpty { return }
+        if validatedPatch.fields[.comment] == nil, !before.structured.comments.isEmpty { return }
+        if validatedPatch.fields[.lyrics] == nil, !before.structured.lyrics.isEmpty { return }
+
+        // If a partial number-pair edit leaves a non-zero sibling, TRCK/TPOS/MVIN survives.
+        let removesTrackFrame: Bool
+        if let text = patch.numberText?.trackNumberText, normalizedTrimmed(text).isEmpty {
+            removesTrackFrame = true
+        } else if validatedPatch.fields[.track] != nil || validatedPatch.fields[.trackTotal] != nil {
+            let trackAfter = validatedPatch.fields[.track] != nil ? 0 : before.basic.track
+            let totalAfter = validatedPatch.fields[.trackTotal] != nil ? 0 : before.basic.trackTotal
+            if trackAfter > 0 || totalAfter > 0 { return }
+            removesTrackFrame = true
+        } else {
+            removesTrackFrame = false
+        }
+
+        let removesDiscFrame: Bool
+        if let text = patch.numberText?.discNumberText, normalizedTrimmed(text).isEmpty {
+            removesDiscFrame = true
+        } else if validatedPatch.fields[.disc] != nil || validatedPatch.fields[.discTotal] != nil {
+            let discAfter = validatedPatch.fields[.disc] != nil ? 0 : before.basic.disc
+            let totalAfter = validatedPatch.fields[.discTotal] != nil ? 0 : before.basic.discTotal
+            if discAfter > 0 || totalAfter > 0 { return }
+            removesDiscFrame = true
+        } else {
+            removesDiscFrame = false
+        }
+
+        let removesMovementFrame: Bool
+        if validatedPatch.fields[.movementNumber] != nil || validatedPatch.fields[.movementCount] != nil {
+            let numAfter = validatedPatch.fields[.movementNumber] != nil ? 0 : before.basic.movementNumber
+            let countAfter = validatedPatch.fields[.movementCount] != nil ? 0 : before.basic.movementCount
+            if numAfter > 0 || countAfter > 0 { return }
+            removesMovementFrame = true
+        } else {
+            removesMovementFrame = false
+        }
+
+        var removedFrameIDs: Set<String> = []
+        var removedUserTextDescriptions: Set<String> = []
+        var removedPropertyKeys: Set<String> = []
+        if removesTrackFrame {
+            removedFrameIDs.insert("TRCK")
+            removedUserTextDescriptions.formUnion(["TRACKTOTAL", "TOTALTRACKS"])
+            removedPropertyKeys.formUnion(["TRACKNUMBER", "TRACK", "TRACKTOTAL", "TOTALTRACKS"])
+        }
+        if removesDiscFrame {
+            removedFrameIDs.insert("TPOS")
+            removedUserTextDescriptions.formUnion(["DISCTOTAL", "TOTALDISCS"])
+            removedPropertyKeys.formUnion(["DISCNUMBER", "DISC", "DISCTOTAL", "TOTALDISCS"])
+        }
+        if removesMovementFrame {
+            removedFrameIDs.insert("MVIN")
+            removedUserTextDescriptions.formUnion(["MOVEMENTNUMBER", "MOVEMENTCOUNT"])
+            removedPropertyKeys.formUnion(["MOVEMENTNUMBER", "MOVEMENTCOUNT"])
+        }
+        if patch.explicitAdvisory == .unspecified {
+            removedUserTextDescriptions.formUnion(["ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT"])
+            removedPropertyKeys.formUnion(["ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT"])
+        }
+        for (field, storage) in fieldStorage {
+            removedPropertyKeys.formUnion(storage.keysToRemove)
+            switch storage.mechanism {
+            case .id3Frame(let frame):
+                if frame.type == "versionedText" {
+                    for id in [frame.v23ID, frame.v24ID].compactMap({ $0 }) { removedFrameIDs.insert(id) }
+                    for desc in [frame.v23Description, frame.v24Description].compactMap({ $0 }) {
+                        removedUserTextDescriptions.insert(desc.uppercased())
+                    }
+                } else if frame.type == "userText", let desc = frame.description {
+                    removedUserTextDescriptions.insert(desc.uppercased())
+                } else {
+                    removedFrameIDs.insert(frame.frameID)
+                }
+            case .propertyMap(let key):
+                removedPropertyKeys.insert(key.uppercased())
+                if field == .musicBrainzTrackID { removedFrameIDs.insert("UFID") }
+            case .mp4Atom, .nativeTextKey:
+                break
+            }
+            if !basicDateFields.contains(field) {
+                for key in MetadataFieldRegistry.schema(for: field)?.propertyMapKeys ?? [] {
+                    removedUserTextDescriptions.insert(key.uppercased())
+                }
+            }
+        }
+        for key in validatedPatch.customFields.keys {
+            removedUserTextDescriptions.insert(key.uppercased())
+            removedPropertyKeys.insert(key.uppercased())
+        }
+
+        if before.structured.id3v2MajorVersion == nil {
+            // No ID3v2 tag exists yet; first write promotes legacy raw properties.
+            let anyPromotedSurvives = before.raw.properties.contains { entry in
+                !removedPropertyKeys.contains(entry.key.uppercased())
+            }
+            if anyPromotedSurvives { return }
+        } else {
+            let anyFrameSurvives = before.structured.id3v2Frames.contains { frame in
+                if frame.frameID == "TXXX" {
+                    let desc = (frame.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    return !removedUserTextDescriptions.contains(desc)
+                }
+                return !removedFrameIDs.contains(frame.frameID)
+            }
+            if anyFrameSurvives { return }
+        }
+
+        throw TagLibManagerError.unsupportedWritePolicy(
+            "Removing the last primary ID3v2 field would leave ID3v2 empty while preserving a non-empty secondary tag. Keep at least one ID3v2 field or use eraseAllMetadataWithVerification."
+        )
+    }
+
     nonisolated private static func applyMetadataPatchValidatingAudio(
         _ patch: MetadataPatch,
         to url: URL,
@@ -530,6 +681,15 @@ extension TagLibMetadataManager {
                    try TagLibMetadataExtractor.hasWAVInfoYear(at: url).boolValue {
                     throw TagLibManagerError.unsupportedWritePolicy(
                         "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
+                    )
+                }
+                if formatIdentifier == "mpeg-id3",
+                   try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue {
+                    try validatePatchDoesNotEmptyPrimaryID3v2(
+                        patch: patch,
+                        validatedPatch: validatedPatch,
+                        fieldStorage: fieldStorage,
+                        at: url
                     )
                 }
             }

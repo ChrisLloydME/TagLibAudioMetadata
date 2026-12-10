@@ -115,8 +115,11 @@
 
 
         {
-            TagLib::Tag *tag = mpegFile.tag();
-            if (!tag) {
+            // Write basic and extended fields directly to ID3v2 so secondary
+            // APEv2/ID3v1 tags are never modified in memory and APE/ID3v1-only
+            // files still receive basic fields on the newly created ID3v2 tag.
+            TagLib::ID3v2::Tag *id3v2Tag = mpegFile.ID3v2Tag(true); // create if missing
+            if (!id3v2Tag) {
                 if (error) {
                     *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                                  code:13
@@ -126,22 +129,21 @@
                 return NO;
             }
 
-            // --- Basic fields via TagLib::Tag ---
+            // --- Basic fields via ID3v2 ---
             // nil/empty means clear; callers that need preservation should read-modify-write.
-            tag->setTitle(NSStringToTagString(metadata.title));
-            tag->setArtist(NSStringToTagString(metadata.artist));
-            tag->setAlbum(NSStringToTagString(metadata.album));
-            tag->setGenre(NSStringToTagString(metadata.genre));
-            tag->setComment(NSStringToTagString(metadata.comment));
+            id3v2Tag->setTitle(NSStringToTagString(metadata.title));
+            id3v2Tag->setArtist(NSStringToTagString(metadata.artist));
+            id3v2Tag->setAlbum(NSStringToTagString(metadata.album));
+            id3v2Tag->setGenre(NSStringToTagString(metadata.genre));
+            id3v2Tag->setComment(NSStringToTagString(metadata.comment));
 
             if (metadata.trackNumber > 0) {
-                tag->setTrack((unsigned int)metadata.trackNumber);
+                id3v2Tag->setTrack((unsigned int)metadata.trackNumber);
             } else {
-                tag->setTrack(0);
+                id3v2Tag->setTrack(0);
             }
 
             // --- ID3v2-specific extended fields ---
-            TagLib::ID3v2::Tag *id3v2Tag = mpegFile.ID3v2Tag(true); // create if missing
             if (id3v2Tag) {
                 ApplyWritableTextMappingsToID3v2Tag(id3v2Tag, metadata);
                 SetID3v2LyricsFrame(id3v2Tag, metadata.lyrics);
@@ -204,10 +206,7 @@
             // Save the ID3v2 surface only. A default MPEG save also rewrites
             // ID3v1 with joined single-value projections, which can inject a
             // lossy duplicate of multi-value ID3v2 fields.
-            if (!mpegFile.save(TagLib::MPEG::File::ID3v2,
-                               TagLib::File::StripNone,
-                               ID3v2SaveVersion(id3v2Tag),
-                               TagLib::File::DoNotDuplicate)) {
+            if (!SaveMetadataPreservingOtherTagSurfaces(&mpegFile)) {
                 if (error) {
                     *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                                  code:14

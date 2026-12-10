@@ -1217,10 +1217,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!file.save(TagLib::MPEG::File::ID3v2,
-                       TagLib::File::StripNone,
-                       ID3v2SaveVersion(tag),
-                       TagLib::File::DoNotDuplicate)) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:233 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured MPEG metadata" }];
             return NO;
         }

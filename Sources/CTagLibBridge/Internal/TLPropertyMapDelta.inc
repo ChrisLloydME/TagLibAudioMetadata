@@ -591,6 +591,23 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO year lookup", nil)
 }
 
++ (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    try {
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    const TLTagFileFormat format = DetectTagFileFormat(fileURL);
+    if (format == TLTagFileFormatMPEGID3) {
+        TagLib::MPEG::File mpeg(fileURL.path.fileSystemRepresentation, false);
+        if (!mpeg.isValid()) {
+            if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect MPEG secondary tags");
+            return nil;
+        }
+        return @(HasNonEmptySecondaryMPEGTag(&mpeg));
+    }
+    return @NO;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Secondary legacy tag lookup", nil)
+}
+
 + (BOOL)applyPropertyMapValuesPreservingInfoSurfaceInPlace:(NSDictionary<NSString *, NSArray<NSString *> *> *)valuesToSet
                                              removingKeys:(NSArray<NSString *> *)keysToRemove
                                    preserveInfoOnlyValues:(BOOL)preserveInfoOnlyValues

@@ -12,6 +12,8 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
     metadata.originalReleaseDate = nil;
 
     const TagLib::ID3v2::FrameList& frames = tag->frameList();
+    bool sawTRCK = false;
+    bool sawTPOS = false;
 
     for (auto it = frames.begin(); it != frames.end(); ++it) {
         TagLib::ID3v2::Frame* frame = *it;
@@ -60,25 +62,25 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
             }
             // Track number
             else if (frameIDStr == "TRCK") {
-                NSInteger trackNum = 0, trackTotal = 0;
-                ParseNumberPair(value, trackNum, trackTotal);
-                metadata.trackNumberText = PreferredNumberText(
-                    metadata.trackNumberText,
-                    TagStringToNSString(value)
-                );
-                metadata.trackNumber = trackNum;
-                metadata.totalTracks = trackTotal;
+                if (!sawTRCK) {
+                    sawTRCK = true;
+                    NSInteger trackNum = 0, trackTotal = 0;
+                    ParseNumberPair(value, trackNum, trackTotal);
+                    metadata.trackNumberText = TagStringToNSString(value);
+                    metadata.trackNumber = trackNum;
+                    metadata.totalTracks = trackTotal;
+                }
             }
             // Disc number
             else if (frameIDStr == "TPOS") {
-                NSInteger discNum = 0, discTotal = 0;
-                ParseNumberPair(value, discNum, discTotal);
-                metadata.discNumberText = PreferredNumberText(
-                    metadata.discNumberText,
-                    TagStringToNSString(value)
-                );
-                metadata.discNumber = discNum;
-                metadata.totalDiscs = discTotal;
+                if (!sawTPOS) {
+                    sawTPOS = true;
+                    NSInteger discNum = 0, discTotal = 0;
+                    ParseNumberPair(value, discNum, discTotal);
+                    metadata.discNumberText = TagStringToNSString(value);
+                    metadata.discNumber = discNum;
+                    metadata.totalDiscs = discTotal;
+                }
             }
             // BPM
             else if (frameIDStr == "TBPM") {
@@ -562,10 +564,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "TRACK" }, trackStr)) {
         NSInteger trackNum = 0, trackTotal = 0;
         ParseNumberPair(trackStr, trackNum, trackTotal);
-        metadata.trackNumberText = PreferredNumberText(
-            metadata.trackNumberText,
-            TagStringToNSString(trackStr)
-        );
+        metadata.trackNumberText = TagStringToNSString(trackStr);
         metadata.trackNumber = trackNum;
         if (trackTotal > 0) metadata.totalTracks = trackTotal;
     }
@@ -573,10 +572,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "DISC" }, discStr)) {
         NSInteger discNum = 0, discTotal = 0;
         ParseNumberPair(discStr, discNum, discTotal);
-        metadata.discNumberText = PreferredNumberText(
-            metadata.discNumberText,
-            TagStringToNSString(discStr)
-        );
+        metadata.discNumberText = TagStringToNSString(discStr);
         metadata.discNumber = discNum;
         if (discTotal > 0) metadata.totalDiscs = discTotal;
     }
@@ -602,7 +598,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "ISRC" }, textValue)) {
         metadata.isrc = TagStringToNSString(textValue);
     }
-    if (FirstTextAPEItemValue(items, { "LABEL" }, textValue)) {
+    if (FirstTextAPEItemValue(items, { "LABEL", "PUBLISHER" }, textValue)) {
         metadata.label = TagStringToNSString(textValue);
     }
 

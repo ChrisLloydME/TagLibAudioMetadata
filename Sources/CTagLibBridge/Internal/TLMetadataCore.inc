@@ -648,6 +648,14 @@ static bool SaveAIFFPreservingID3Version(TagLib::RIFF::AIFF::File *file)
     return file->save(ID3v2SaveVersion(file->tag()));
 }
 
+static bool HasNonEmptySecondaryMPEGTag(TagLib::MPEG::File *mpeg)
+{
+    if (!mpeg) return false;
+    const bool hasAPE = mpeg->hasAPETag() && mpeg->APETag(false) && !mpeg->APETag(false)->isEmpty();
+    const bool hasID3v1 = mpeg->hasID3v1Tag() && mpeg->ID3v1Tag(false) && !mpeg->ID3v1Tag(false)->isEmpty();
+    return hasAPE || hasID3v1;
+}
+
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
@@ -661,9 +669,15 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
         return SaveAIFFPreservingID3Version(aiff);
     }
     if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        auto *id3v2 = mpeg->ID3v2Tag(false);
+        if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryMPEGTag(mpeg)) {
+            throw std::runtime_error(
+                "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary APEv2 or ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
+            );
+        }
         // A delta must not duplicate the ID3v2 projection into ID3v1.
         return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
-                          ID3v2SaveVersion(mpeg->ID3v2Tag(false)), TagLib::File::DoNotDuplicate);
+                          ID3v2SaveVersion(id3v2), TagLib::File::DoNotDuplicate);
     }
     if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
         return dsf->save(ID3v2SaveVersion(dsf->tag()));

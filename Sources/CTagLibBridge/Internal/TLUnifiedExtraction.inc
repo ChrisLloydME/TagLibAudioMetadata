@@ -145,21 +145,49 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         if (auto *file = dynamic_cast<TagLib::MPEG::File *>(baseFile)) {
             openedExpectedType = true;
-            applyCommon(file);
-            basic.codec = format == TLTagFileFormatMPEGAAC ? @"AAC" : ([extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3");
             if (format == TLTagFileFormatMPEGID3) {
-                if (wantsBasic && file->hasID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
-                if (wantsBasic && file->APETag()) ExtractAPEMetadata(file->APETag(), basic);
-                if (wantsBasic && file->ID3v1Tag()) ApplyBasicTagMetadata(file->ID3v1Tag(), basic);
-                if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
-                if (wantsStructured && file->hasID3v2Tag()) {
-                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                const bool hasNonEmptyID3v2 = file->hasID3v2Tag() && file->ID3v2Tag(false) && !file->ID3v2Tag(false)->isEmpty();
+                const bool hasNonEmptyAPE = file->hasAPETag() && file->APETag(false) && !file->APETag(false)->isEmpty();
+                // Precedence for MPEG containers: ID3v2 > APEv2 > ID3v1.
+                // Read only the single authoritative tag so secondary tags
+                // cannot overwrite canonical ID3v2 values or leak absent fields
+                // while remaining preserved on disk.
+                TagLib::Tag *authoritativeTag = hasNonEmptyID3v2
+                    ? static_cast<TagLib::Tag *>(file->ID3v2Tag(false))
+                    : (hasNonEmptyAPE
+                       ? static_cast<TagLib::Tag *>(file->APETag(false))
+                       : static_cast<TagLib::Tag *>(file->ID3v1Tag(false)));
+                if (wantsBasic) ApplyBasicTagMetadata(authoritativeTag, basic);
+                commonUsesBaseFile = true;
+                if (wantsBasic || wantsPropertyMap) {
+                    commonProperties = VisibleMetadataProperties(file);
                 }
-            } else if (file->hasID3v2Tag()) {
-                // Raw AAC carries ID3v2 metadata through TagLib's MPEG parser.
-                if (wantsBasic) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
-                if (wantsStructured) {
-                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                if (wantsBasic) ApplyGenericPropertyMapMetadata(commonProperties, basic);
+                ApplyAudioPropertiesMetadata(file->audioProperties(), basic);
+                if (wantsPropertyMap) AppendRawPropertyEntries(propertiesOut, commonProperties);
+                basic.codec = [extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3";
+                if (wantsBasic) {
+                    if (hasNonEmptyID3v2) {
+                        ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
+                    } else if (hasNonEmptyAPE) {
+                        ExtractAPEMetadata(file->APETag(false), basic);
+                    } else if (file->hasID3v1Tag()) {
+                        ApplyBasicTagMetadata(file->ID3v1Tag(false), basic);
+                    }
+                }
+                if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
+                if (wantsStructured && file->hasID3v2Tag()) {
+                    AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                }
+            } else {
+                applyCommon(file);
+                basic.codec = @"AAC";
+                if (file->hasID3v2Tag()) {
+                    // Raw AAC carries ID3v2 metadata through TagLib's MPEG parser.
+                    if (wantsBasic) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
+                    if (wantsStructured) {
+                        AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                    }
                 }
             }
         }
