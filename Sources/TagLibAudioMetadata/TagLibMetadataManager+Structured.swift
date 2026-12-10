@@ -584,8 +584,13 @@ extension TagLibMetadataManager {
             throw MetadataValidationError.propertiesRequireIncludeProperties
         }
 
+        var seenPropertyKeys: Set<String> = []
         for (index, property) in metadata.properties.enumerated() {
             try check(property.key, "properties[\(index)].key")
+            let normalizedKey = property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !normalizedKey.isEmpty, !seenPropertyKeys.insert(normalizedKey).inserted {
+                throw RawMetadataPatchError.conflictingKey(normalizedKey)
+            }
             for (valueIndex, value) in property.values.enumerated() {
                 try check(value, "properties[\(index)].values[\(valueIndex)]")
             }

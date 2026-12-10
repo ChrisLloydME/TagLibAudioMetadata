@@ -1174,9 +1174,18 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
     if (properties) {
         propertyValues = [NSMutableDictionary dictionary];
+        NSMutableSet<NSString *> *seenNormalizedKeys = [NSMutableSet set];
         for (NSDictionary<NSString *, NSObject *> *entry in properties) {
             NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
             if (!key) continue;
+            NSString *normalizedKey = key.uppercaseString;
+            if ([seenNormalizedKeys containsObject:normalizedKey]) {
+                return SetStructuredPayloadValidationError(
+                    error,
+                    [NSString stringWithFormat:@"Duplicate structured property key '%@'; pass multiple values in a single entry's values array", normalizedKey]
+                );
+            }
+            [seenNormalizedKeys addObject:normalizedKey];
             if ([entry[@"values"] isKindOfClass:[NSArray class]]) {
                 propertyValues[key] = (NSArray<NSString *> *)entry[@"values"];
             } else if ([entry[@"value"] isKindOfClass:[NSString class]]) {
