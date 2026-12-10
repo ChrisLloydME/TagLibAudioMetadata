@@ -28,6 +28,93 @@ struct StructuredID3v2RMWTests {
     }
 
     @Test(arguments: [true, false])
+    func scalarClearClearsValuesEvenWhenConstructedWithValuesOnly(_ verify: Bool) throws {
+        try withSeededMP3 { url in
+            let before = try IndependentID3Probe.read(url)
+
+            var textFrame = StructuredID3v2Frame(frameID: "TIT3", type: "text", values: ["Old Subtitle"])
+            #expect(textFrame.value.isEmpty)
+            #expect(textFrame.values == ["Old Subtitle"])
+            textFrame.value = ""
+            #expect(textFrame.value.isEmpty)
+            #expect(textFrame.values.isEmpty)
+
+            var userTextFrame = StructuredID3v2Frame(
+                frameID: "TXXX",
+                type: "userText",
+                values: ["Old User"],
+                description: Self.oldUserDescription
+            )
+            #expect(userTextFrame.value.isEmpty)
+            #expect(userTextFrame.values == ["Old User"])
+            userTextFrame.value = ""
+            #expect(userTextFrame.value.isEmpty)
+            #expect(userTextFrame.values.isEmpty)
+
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: [textFrame, userTextFrame]),
+                to: url,
+                verifyAfterWrite: verify
+            )
+            let after = try IndependentID3Probe.read(url)
+            #expect(after.texts["TIT3"] == nil)
+            #expect(after.texts["TXXX:" + Self.oldUserDescription] == nil)
+            #expect(after.texts["TCOM"] == before.texts["TCOM"])
+            #expect(after.audio == before.audio)
+        }
+    }
+
+    @Test func scalarReassigningSameDisplayPreservesMultiValueAndTXXXPayload() throws {
+        try withSeededMP3 { url in
+            let seed = StructuredMetadata(id3v2Frames: [
+                .init(frameID: "TPE1", type: "text", values: ["Alpha", "Beta"]),
+                .init(frameID: "TXXX", type: "userText", values: ["One", "Two"], description: "MULTI_TXXX"),
+                .init(frameID: "TIT2", type: "text", value: "Scalar Constructed"),
+            ])
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(seed, to: url)
+
+            var read = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+            let artistIndex = try #require(read.id3v2Frames.firstIndex { $0.frameID == "TPE1" })
+            let txxxIndex = try #require(read.id3v2Frames.firstIndex {
+                $0.frameID == "TXXX" && $0.description == "MULTI_TXXX"
+            })
+            let titleIndex = try #require(read.id3v2Frames.firstIndex { $0.frameID == "TIT2" })
+            #expect(read.id3v2Frames[titleIndex].values == ["Scalar Constructed"])
+
+            // Assigning back the unchanged display summary must not collapse multi-value arrays
+            // or copy a TXXX display string into the real payload.
+            let artistDisplay = read.id3v2Frames[artistIndex].value
+            let txxxDisplay = read.id3v2Frames[txxxIndex].value
+            #expect(!artistDisplay.isEmpty)
+            #expect(!txxxDisplay.isEmpty)
+            #expect(txxxDisplay != "One")
+            read.id3v2Frames[artistIndex].value = artistDisplay
+            read.id3v2Frames[txxxIndex].value = txxxDisplay
+            #expect(read.id3v2Frames[artistIndex].values == ["Alpha", "Beta"])
+            #expect(read.id3v2Frames[txxxIndex].values == ["One", "Two"])
+
+            // Write back and verify arrays survived untouched on disk.
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: [read.id3v2Frames[artistIndex], read.id3v2Frames[txxxIndex]]),
+                to: url
+            )
+            let preserved = try IndependentID3Probe.read(url)
+            #expect(preserved.texts["TPE1"] == ["Alpha", "Beta"])
+            #expect(preserved.texts["TXXX:MULTI_TXXX"] == ["One", "Two"])
+
+            // Explicit collapse to a single string matching the display summary goes through `values`.
+            read.id3v2Frames[artistIndex].values = [artistDisplay]
+            #expect(read.id3v2Frames[artistIndex].values == [artistDisplay])
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: [read.id3v2Frames[artistIndex]]),
+                to: url
+            )
+            let collapsed = try IndependentID3Probe.read(url)
+            #expect(collapsed.texts["TPE1"] == [artistDisplay])
+        }
+    }
+
+    @Test(arguments: [true, false])
     func scalarEditReplacesReadBackList(_ verify: Bool) throws {
         try withSeededMP3 { url in
             let before = try IndependentID3Probe.read(url)

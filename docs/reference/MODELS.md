@@ -2033,7 +2033,7 @@ Source: [TagLibMetadataModels.swift:18](../../Sources/TagLibAudioMetadata/TagLib
 
 ## `StructuredASFAttribute`
 
-Source: [TagLibMetadataModels.swift:620](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L620)
+Source: [TagLibMetadataModels.swift:635](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L635)
 
 ```swift
 struct StructuredASFAttribute: Identifiable, Hashable, Sendable
@@ -2073,7 +2073,7 @@ init(
 
 ## `StructuredArtwork`
 
-Source: [TagLibMetadataModels.swift:645](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L645)
+Source: [TagLibMetadataModels.swift:660](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L660)
 
 ```swift
 struct StructuredArtwork: Identifiable, Hashable, Sendable
@@ -2107,7 +2107,7 @@ init(
 
 ## `StructuredComment`
 
-Source: [TagLibMetadataModels.swift:677](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L677)
+Source: [TagLibMetadataModels.swift:692](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L692)
 
 ```swift
 struct StructuredComment: Identifiable, Hashable, Sendable
@@ -2149,8 +2149,19 @@ var id
 var frameID: String
 var type: String
 
+/// Display summary for this frame. For `text`, `userText`, and `versionedText`
+/// frames, assigning an empty string (`""`) explicitly clears `values` even when
+/// the frame was constructed with `values` only, and assigning a different
+/// non-empty string replaces `values` with `[newValue]`. Assigning a non-empty
+/// string identical to the current display summary leaves `values` unchanged so
+/// ordinary read-modify-write bindings do not collapse multi-value arrays or
+/// overwrite a `TXXX` payload with its display summary; edit `values` directly
+/// for exact array payloads.
 var value: String
 
+/// Exact payload strings for `text`, `userText`, and `versionedText` frames.
+/// Mutating `values` always updates the display summary; setting `[]` removes
+/// the frame on write.
 var values: [String]
 
 var description: String?
@@ -2215,7 +2226,7 @@ init(
 
 ## `StructuredLyrics`
 
-Source: [TagLibMetadataModels.swift:664](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L664)
+Source: [TagLibMetadataModels.swift:679](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L679)
 
 ```swift
 struct StructuredLyrics: Identifiable, Hashable, Sendable
@@ -2243,7 +2254,7 @@ init(
 
 ## `StructuredMP4Atom`
 
-Source: [TagLibMetadataModels.swift:586](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L586)
+Source: [TagLibMetadataModels.swift:601](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L601)
 
 ```swift
 struct StructuredMP4Atom: Identifiable, Hashable, Sendable
@@ -2284,7 +2295,7 @@ init(
 
 ## `StructuredMetadata`
 
-Source: [TagLibMetadataModels.swift:690](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L690)
+Source: [TagLibMetadataModels.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L705)
 
 ```swift
 struct StructuredMetadata: Hashable, Sendable
@@ -2384,7 +2395,7 @@ init(
 
 ## `TagLibManagerError`
 
-Source: [TagLibMetadataModels.swift:725](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L725)
+Source: [TagLibMetadataModels.swift:740](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L740)
 
 ```swift
 enum TagLibManagerError: Error, Sendable, LocalizedError

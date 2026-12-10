@@ -490,15 +490,30 @@ public struct StructuredID3v2Frame: Identifiable, Hashable, Sendable {
         type == "text" || type == "userText" || type == "versionedText"
     }
 
+    /// Display summary for this frame. For `text`, `userText`, and `versionedText`
+    /// frames, assigning an empty string (`""`) explicitly clears `values` even when
+    /// the frame was constructed with `values` only, and assigning a different
+    /// non-empty string replaces `values` with `[newValue]`. Assigning a non-empty
+    /// string identical to the current display summary leaves `values` unchanged so
+    /// ordinary read-modify-write bindings do not collapse multi-value arrays or
+    /// overwrite a `TXXX` payload with its display summary; edit `values` directly
+    /// for exact array payloads.
     public var value: String {
         get { displayValue }
         set {
-            if usesTextValues, !newValue.utf8.elementsEqual(value.utf8) {
-                values = newValue.isEmpty ? [] : [newValue]
+            if usesTextValues {
+                if newValue.isEmpty {
+                    values = []
+                } else if !newValue.utf8.elementsEqual(displayValue.utf8) {
+                    values = [newValue]
+                }
             }
             displayValue = newValue
         }
     }
+    /// Exact payload strings for `text`, `userText`, and `versionedText` frames.
+    /// Mutating `values` always updates the display summary; setting `[]` removes
+    /// the frame on write.
     public var values: [String] {
         didSet {
             // Discard the original display projection when the payload is edited.
