@@ -505,6 +505,18 @@ static BOOL ValidateStructuredMetadataPayload(NSDictionary<NSString *, NSObject 
             return SetStructuredPayloadValidationError(error,
                 @"ASF GUID attributes are inspection-only with the pinned TagLib encoder");
         }
+        for (NSString *key in @[@"language", @"stream"]) {
+            if (entry[key] && !StructuredIntegerValueWithinRange(entry, key, 0, UINT16_MAX)) {
+                return SetStructuredPayloadValidationError(error, @"ASF language and stream must be unsigned 16-bit values");
+            }
+        }
+        if ([UppercaseTrimmedString((NSString *)entry[@"key"]) isEqualToString:@"WM/PICTURE"] &&
+            (![TrimmedStringOrNil((NSString *)entry[@"key"]) isEqualToString:@"WM/Picture"] ||
+             ![type isEqualToString:@"binary"] || ![entry[@"data"] isKindOfClass:[NSData class]] ||
+             ((NSData *)entry[@"data"]).length == 0 ||
+             !StructuredOptionalPictureTypeCodeIsValid(entry, @"pictureTypeCode"))) {
+            return SetStructuredPayloadValidationError(error, @"WM/Picture requires its canonical name and non-empty binary artwork");
+        }
         if ([type isEqualToString:@"string"] && ![entry[@"value"] isKindOfClass:[NSString class]]) {
             return SetStructuredPayloadValidationError(error, @"ASF string attributes require string text");
         }
@@ -1078,6 +1090,13 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     // Presence is explicit intent: an empty collection still names a
     // destination surface this format does not implement.
     auto present = [&](NSString *key) -> bool { return metadata[key] != nil; };
+
+    if ((format == TLTagFileFormatWAV || format == TLTagFileFormatAIFF) && present(@"riffPolicy")) {
+        NSObject *policy = metadata[@"riffPolicy"];
+        if (![policy isEqual:@"preserveInfo"] && ![policy isEqual:@"id3v2Only"]) {
+            return reject(@"RIFF write policy must be preserveInfo or id3v2Only");
+        }
+    }
 
     switch (format) {
         case TLTagFileFormatMPEGID3:

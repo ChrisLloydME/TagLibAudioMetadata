@@ -440,7 +440,8 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         }
     }
     // Canonical native owners take precedence over old freeform projections.
-    metadata.year = MP4TextItemValue(items, "\xA9" "day");
+    metadata.year = items.contains("\xA9" "day")
+        ? TagStringToNSString(items["\xA9" "day"].toStringList().toString()) : nil;
     metadata.conductor = MP4TextItemValue(items, "\xA9" "con") ?: metadata.conductor;
     metadata.itunesPurchaseDate = MP4TextItemValue(items, "purd") ?: metadata.itunesPurchaseDate;
     if (items.contains("atID")) metadata.itunesArtistId = [NSString stringWithFormat:@"%u", items["atID"].toUInt()];

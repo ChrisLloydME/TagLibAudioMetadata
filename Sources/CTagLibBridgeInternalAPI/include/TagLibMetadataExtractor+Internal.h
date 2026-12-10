@@ -89,6 +89,9 @@ NS_SWIFT_NAME(validateMP4PropertyValues(_:));
 + (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL
                                          error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(primaryID3v2Version(at:));
++ (nullable NSNumber *)hasWAVInfoYearAtURL:(NSURL *)fileURL
+                                    error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(hasWAVInfoYear(at:));
 
 @end
 

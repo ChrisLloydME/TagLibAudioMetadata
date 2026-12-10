@@ -522,7 +522,18 @@ extension TagLibMetadataManager {
             _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url,
+            expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if ext == "wav", case .remove = validatedPatch.fields[.year],
+                   try TagLibMetadataExtractor.hasWAVInfoYear(at: url).boolValue {
+                    throw TagLibManagerError.unsupportedWritePolicy(
+                        "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
+                    )
+                }
+            }
+        ) { mutationURL in
             if let expectedAudioContent {
                 try requireAudioContent(at: mutationURL, matching: expectedAudioContent)
             }

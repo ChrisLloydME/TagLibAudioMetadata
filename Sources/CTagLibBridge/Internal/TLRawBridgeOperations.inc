@@ -560,6 +560,12 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     }
     if (fileURL && fileURL.isFileURL) {
         const TLTagFileFormat requestedFormat = DetectTagFileFormat(fileURL);
+        if (IsTrackerModuleFormat(requestedFormat)) {
+            if (trackNumberText || discNumberText) {
+                return SetNumericValidationError(error, @"Tracker modules do not store track or disc numbers");
+            }
+            return [self metadataProjectionsForURL:fileURL options:0 error:error] != nil;
+        }
         if (!ValidateNumberPairTextForDestination(trackNumberText, requestedFormat, @"Track number text", error) ||
             !ValidateNumberPairTextForDestination(discNumberText, requestedFormat, @"Disc number text", error)) {
             return NO;
@@ -902,58 +908,6 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
                                               117,
                                               @"TagLib failed to save DSDIFF track/disc numbers",
                                               [NSString stringWithFormat:@"DSDIFF '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatMOD) {
-        TagLib::Mod::File modFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(modFile,
-                                              trackNumberText,
-                                              discNumberText,
-                                              error,
-                                              206,
-                                              @"Unable to open MOD file for writing track/disc numbers",
-                                              207,
-                                              @"TagLib failed to save MOD track/disc numbers",
-                                              [NSString stringWithFormat:@"MOD '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatS3M) {
-        TagLib::S3M::File s3mFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(s3mFile,
-                                              trackNumberText,
-                                              discNumberText,
-                                              error,
-                                              208,
-                                              @"Unable to open S3M file for writing track/disc numbers",
-                                              209,
-                                              @"TagLib failed to save S3M track/disc numbers",
-                                              [NSString stringWithFormat:@"S3M '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatIT) {
-        TagLib::IT::File itFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(itFile,
-                                              trackNumberText,
-                                              discNumberText,
-                                              error,
-                                              210,
-                                              @"Unable to open IT file for writing track/disc numbers",
-                                              211,
-                                              @"TagLib failed to save IT track/disc numbers",
-                                              [NSString stringWithFormat:@"IT '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatXM) {
-        TagLib::XM::File xmFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(xmFile,
-                                              trackNumberText,
-                                              discNumberText,
-                                              error,
-                                              212,
-                                              @"Unable to open XM file for writing track/disc numbers",
-                                              213,
-                                              @"TagLib failed to save XM track/disc numbers",
-                                              [NSString stringWithFormat:@"XM '%@'", fileURL.lastPathComponent])) {
             return NO;
         }
     } else {

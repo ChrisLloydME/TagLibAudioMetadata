@@ -271,6 +271,46 @@ struct RepairXMHeader {
 }
 
 struct PublicWriteContractRepairTests {
+    @Test func lowLevelXMNumberWritesRejectWithoutMutation() throws {
+        try RepairNativeProbe.withCopy("xm") { url in
+            let before = try Data(contentsOf: url)
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeTrackNumber(5, totalTracks: 12, padWidth: 0, to: url)
+            }
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeTrackNumberText("05/12", discNumberText: "1/2", to: url)
+            }
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
+    @Test func structuredASFRejectsOutOfRangeIdentitiesAndNonBinaryPictures() throws {
+        try RepairNativeProbe.withCopy("wma") { url in
+            let before = try Data(contentsOf: url)
+            for entry in [
+                StructuredASFAttribute(key: "CUSTOM", type: "string", value: "value", language: -1),
+                StructuredASFAttribute(key: "CUSTOM", type: "string", value: "value", stream: 65536),
+                StructuredASFAttribute(key: "WM/Picture", type: "string", value: "not artwork"),
+            ] {
+                #expect(throws: (any Error).self) {
+                    try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(asfAttributes: [entry]), to: url, verifyAfterWrite: false
+                    )
+                }
+                #expect(throws: (any Error).self) {
+                    try TagLibMetadataExtractor.writeStructuredMetadata(["asfAttributes": [[
+                        "key": entry.key,
+                        "type": entry.type,
+                        "value": entry.value,
+                        "language": entry.language,
+                        "stream": entry.stream,
+                    ]] as NSArray], to: url)
+                }
+                #expect(try Data(contentsOf: url) == before)
+            }
+        }
+    }
+
     @Test(arguments: ["wav", "aiff", "dsf", "dff"])
     func embeddedLegacyDateFlagsRejectNumberWrites(_ ext: String) throws {
         let fixture = ext == "wav" ? "testAudioFile" : ext == "aiff" ? "clean-room" : "hardening"

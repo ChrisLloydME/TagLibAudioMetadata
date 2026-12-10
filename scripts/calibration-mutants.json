@@ -7,8 +7,8 @@
       "patches": [
         {
           "file": "Sources/CTagLibBridge/Internal/TLBasicBridgeOperations.inc",
-          "find": "    if (fileURL.isFileURL && !ValidateNativeNumberPair(trackNumber, totalTracks, DetectTagFileFormat(fileURL), error)) return NO;",
-          "replace": "    // calibration mutant: exported pair validation removed"
+          "find": "        if (!ValidateNativeNumberPair(trackNumber, totalTracks, format, error)) return NO;",
+          "replace": "        // calibration mutant: exported pair validation removed"
         }
       ],
       "test_filter": "allPublicNumericWritersRejectNativeOverflow",

@@ -67,6 +67,7 @@ internal enum MetadataFileTransaction {
         expectedVersion: MetadataFileVersion? = nil,
         allowLegacyDateRemoval: Bool = false,
         directorySync: @escaping (Int32) -> Int32 = MetadataFileTransaction.fullSync,
+        validateBeforeStaging: @escaping () throws -> Void = {},
         _ operation: @escaping (URL) throws -> TagLibMetadataManager.MetadataWriteResult
     ) throws -> TagLibMetadataManager.MetadataWriteResult {
         var legacyDates: [StructuredID3v2Frame]?
@@ -76,6 +77,7 @@ internal enum MetadataFileTransaction {
             directorySync: directorySync,
             preflight: {
                 if !allowLegacyDateRemoval { legacyDates = try ID3v23DateSafety.baseline(at: url) }
+                try validateBeforeStaging()
             },
             { temporary in
                 let result = try operation(temporary)

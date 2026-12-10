@@ -391,9 +391,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         basic.standaloneDate = FirstStringFromProperty(nativeDates, { "DATE" }, true);
     }
 
-    const bool isTrackerFormat =
-        format == TLTagFileFormatMOD || format == TLTagFileFormatS3M ||
-        format == TLTagFileFormatIT || format == TLTagFileFormatXM;
+    const bool isTrackerFormat = IsTrackerModuleFormat(format);
     const bool hasFormatCredibleProperties = isTrackerFormat
         ? basic.channels > 0
         : HasCredibleAudioProperties(basic);

@@ -1,12 +1,52 @@
 import Foundation
 import Testing
 import CTagLibBridge
-import TagLibAudioMetadata
+@testable import TagLibAudioMetadata
 
 /// F-09 raw-write coverage. A key owned by RIFF INFO is single-valued. A raw
 /// multi-value request for such an owner must reject before mutation, including
 /// with verification disabled. ID3v2 remains free to store multiple values.
 struct F09WAVInfoWriteTests {
+    @Test(arguments: [true, false])
+    func typedYearRemovalRejectsBeforeStagingWhileInfoYearExists(_ hasID3Year: Bool) throws {
+        try HardeningFixture.withCopy("wav", name: "info-only") { url in
+            try Self.seedInfo("ICRD", "1998", at: url)
+            try Self.addID3v2Artist(["ID3 artist"], at: url)
+            if hasID3Year {
+                try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.year: .text("2020")]), to: url)
+            }
+            let before = try Data(contentsOf: url)
+            MetadataFileTransaction.$willStageForTesting.withValue({ _ in
+                Issue.record("Typed year removal must reject before staging when ICRD remains")
+            }) {
+                #expect(throws: TagLibManagerError.self) {
+                    try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.year: .remove]), to: url)
+                }
+                #expect(throws: TagLibManagerError.self) {
+                    try TagLibMetadataManager.updateBasicMetadata(at: url) { $0.year = "" }
+                }
+            }
+            #expect(try Data(contentsOf: url) == before)
+            try Surface.structured.applyStructured("DATE", [], to: url)
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.year: .remove]), to: url)
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).year.isEmpty)
+        }
+    }
+
+    @Test(arguments: ["syncBasicFieldsToInfo", "bogusPolicy"])
+    func bridgeRejectsUnsupportedRIFFPolicy(_ policy: String) throws {
+        try HardeningFixture.withCopy("wav", name: "info-only") { url in
+            let before = try Data(contentsOf: url)
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeStructuredMetadata([
+                    "riffPolicy": policy as NSString,
+                    "properties": [["key": "ARTIST", "values": ["Changed"]]] as NSArray,
+                ], to: url)
+            }
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
     enum Surface: String, CaseIterable, Sendable {
         case delta
         case mergeVerifyOff

@@ -914,6 +914,12 @@ static BOOL ValidateNativeNumberPair(NSInteger number, NSInteger total,
     return YES;
 }
 
+static bool IsTrackerModuleFormat(TLTagFileFormat format)
+{
+    return format == TLTagFileFormatMOD || format == TLTagFileFormatS3M ||
+        format == TLTagFileFormatIT || format == TLTagFileFormatXM;
+}
+
 // Raw numeric fields are encoded by native binary handlers too. Validate only
 // submitted values, never an untouched projection being retained for a delta.
 static BOOL ValidateMP4RequestedProperties(const TagLib::PropertyMap &properties, NSError **error)

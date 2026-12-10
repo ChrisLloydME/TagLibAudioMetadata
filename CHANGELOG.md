@@ -7,7 +7,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Persist scalar edits to structured ID3 text frames and reject frame IDs that do not match the selected codec.
+- Preserve ID3v2.3 dates and tag versions across supported embedded containers. Reject ordinary TrueAudio writes that would upgrade an existing ID3v2.3 tag.
+- Remove native ID3 frames and artwork during verified erase, including on MP2, AAC, AIFF and DSF.
+- Apply the native MP4 TV season and episode bounds to raw and structured property writes. Keep native MP4 reads authoritative over alias freeforms.
+- Remove stale MPEG grouping aliases, keep modeled ASF fields out of custom reads, and reject unsupported WAV, ASF and tracker write requests.
+- Persist scalar edits and honor explicit array clearing in structured ID3 text frames. Reject frame IDs that do not match the selected codec.
 - Route WAV structured property edits to their existing owners and retain the RIFF INFO year when an ID3v2 tag has no year.
 - Skip blank and opaque MP4 aliases when resolving text fallbacks.
 - Retain repeated ASF attributes in Structured writes and preserve unchanged ASF custom and MP3 TXXX arrays through Low-Level scalar edits.

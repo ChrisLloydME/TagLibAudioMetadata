@@ -62,6 +62,8 @@ Properties are nullable `NSString *` unless marked numeric or Boolean.
 
 `artworkMimeType` is the declared media type for `artworkData`; readers normalize common values and may infer a type from magic bytes when the container omits it. `removeArtwork` is a write instruction, not a readable property: set it to clear the picture collection.
 
+The full-model bridge writer updates the primary picture and preserves secondary pictures. An explicit Swift Basic replacement uses the [single-image Basic contract](../guide/WRITING.md#artwork).
+
 `explicitContent` is a read-only Boolean projection. Reading `YES` means `.explicit`; it cannot represent absence or not-explicit. Set `explicitAdvisory` explicitly for the four-state model. The lossy Boolean setter has been removed.
 
 The bridge model exposes Album, Artist, Catalog and Genre Store IDs as strings. `writeMetadata(_:to:)` parses decimal IDs using the [native MP4 atom ranges](MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities). For additional MP4 fields such as director, composer and country IDs, TV fields and related Booleans, use the facade or structured APIs.
@@ -103,8 +105,6 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `rawMetadata(for:)` | `rawMetadataForURL:error:` | Property-map/frame dictionary. |
 | `dumpMetadataText(from:)` | `dumpMetadataTextFromURL:error:` | Human-readable diagnostic text. See [raw metadata output](../guide/READING.md#read-raw-metadata). |
 | `isSupportedFormat(_:)` | `isSupportedFormat:` | Declared readable-extension lookup. |
-
-Read methods require an existing regular file. Nonregular paths are rejected before parser selection and before the process-wide TagLib guard.
 | `isWritableFormat(_:)` | `isWritableFormat:` | Declared writable-extension lookup. |
 | `supportedExtensions()` | `supportedExtensions` | All registered extensions in registry order. |
 | `writableExtensions()` | `writableExtensions` | Extensions of writable families in registry order. |
@@ -112,6 +112,8 @@ Read methods require an existing regular file. Nonregular paths are rejected bef
 | `formatCapabilities()` | `formatCapabilities` | Capability dictionaries for every family. |
 | `knownMetadataPropertyKeys()` | `knownMetadataPropertyKeys` | Prefixless property keys known to the bridge schema. |
 | `metadataFieldMappings()` | `metadataFieldMappings` | Ordered canonical/alias/container mapping dictionaries. |
+
+Read methods require an existing regular file. Nonregular paths are rejected before parser selection and before the process-wide TagLib guard. Tracker modules reject explicit track and disc number writes.
 
 ### Projection keys
 

@@ -177,9 +177,12 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 
 Basic and typed Patch WAV writes target ID3v2 and always leave RIFF INFO untouched. Raw PropertyMap edits follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2. An existing INFO key cannot store multiple values; a raw multi-value request for it rejects before mutation and preserves the original owner and bytes.
 
+When ID3v2 supplies no year, WAV reads fall back to RIFF INFO `ICRD`. A Basic or typed Patch year removal rejects before staging if a nonempty `ICRD` would still supply the year. Use the raw `DATE` property to remove that INFO value.
+
 ### ASF boundaries
 
 - ASF structured attributes are upserts by identity, not replace-all collections. They preserve type, language, and stream identity.
+- Structured ASF language and stream values must fit unsigned 16-bit storage. Supply nonempty binary artwork for `WM/Picture`, or use the artwork collection.
 - ASF GUID attributes are inspection-only with the pinned encoder; omit them to preserve them.
 - ASF `int` projections retain an unambiguous existing WORD/DWORD width. A new attribute uses DWORD. WORD overflow and ambiguous same-identity width updates reject.
 - ASF has no verified total-only number representation; remove both components to clear a pair.
