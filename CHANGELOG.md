@@ -3,6 +3,15 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Persist scalar edits to structured ID3 text frames and reject frame IDs that do not match the selected codec.
+- Route WAV structured property edits to their existing owners and retain the RIFF INFO year when an ID3v2 tag has no year.
+- Skip blank and opaque MP4 aliases when resolving text fallbacks.
+- Retain repeated ASF attributes in Structured writes and preserve unchanged ASF custom and MP3 TXXX arrays through Low-Level scalar edits.
+
 ## [0.8.4] - 2026-11-30
 
 Released from source `5ec8ab9`, which merges the MP4 editor and preservation work; see [Status](docs/operations/STATUS.md) for the latest recorded evidence and its limits. The release adds public editor API without removing any public signature, and keeps mapping contract 2.2 and the TagLib 2.3.1-r2 binary. MP4 saves now preserve untouched `ilst` atoms byte-for-byte or reject before commit; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4).
