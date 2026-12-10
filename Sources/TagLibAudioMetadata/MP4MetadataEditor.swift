@@ -56,6 +56,7 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedFormat
         }
         let raw = try validatedRawMetadataPatch(raw)
+        try TagLibMetadataExtractor.validateMP4PropertyValues(raw.valuesToSet)
         let hasRawChanges = !raw.valuesToSet.isEmpty || !raw.removingKeys.isEmpty
         if nativeFields.isEmpty && !hasRawChanges {
             let version = try fileVersion(at: url)

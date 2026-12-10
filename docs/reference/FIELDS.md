@@ -331,18 +331,18 @@ Global typed integer constraints are not a guarantee of native precision for eve
 | `.trackerName` | `.text` | — | — |
 | `.director` | `.text`, `.values` | — | — |
 | `.itunesAccount` | `.text` | — | — |
-| `.itunesComposerID` | `.integer` | `0...UInt32.max` | — |
-| `.itunesCountryID` | `.integer` | `0...UInt32.max` | — |
+| `.itunesComposerID` | `.integer` | `0...Int32.max` | — |
+| `.itunesCountryID` | `.integer` | `0...Int32.max` | — |
 | `.itunesGapless` | `.boolean` | — | — |
 | `.itunesHDVideo` | `.boolean` | — | — |
 | `.itunesOwner` | `.text` | — | — |
 | `.rate` | `.integer` | `0...Int32.max` | typed write withheld: no verified native rating type or scale in this profile |
 | `.showMovement` | `.boolean` | — | — |
 | `.storeDescription` | `.text` | — | — |
-| `.tvEpisode` | `.integer` | `0...UInt32.max` | — |
+| `.tvEpisode` | `.integer` | `0...Int32.max` | — |
 | `.tvEpisodeID` | `.text` | — | — |
 | `.tvNetwork` | `.text` | — | — |
-| `.tvSeason` | `.integer` | `0...UInt32.max` | — |
+| `.tvSeason` | `.integer` | `0...Int32.max` | — |
 | `.tvShow` | `.text` | — | — |
 | `.tvShowSort` | `.text` | — | — |
 | `.custom` | none | — | use `MetadataPatch.customFields` |

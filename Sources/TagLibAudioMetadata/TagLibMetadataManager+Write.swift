@@ -344,6 +344,9 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
+        if capability(forExtension: ext)?.identifier == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
+        }
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
             switch mode {
@@ -409,6 +412,9 @@ extension TagLibMetadataManager {
         let ext = url.pathExtension.lowercased()
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
+        }
+        if capability(forExtension: ext)?.identifier == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
         }
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in

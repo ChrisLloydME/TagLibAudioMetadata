@@ -1141,13 +1141,6 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         return NO;
     }
 
-    if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"structured metadata", error)) return NO;
-        return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"structured metadata", mutationError)) return NO;
-            return [self writeStructuredMetadata:metadata toURL:temporaryURL error:mutationError];
-        });
-    }
     const char *filePath = fileURL.path.UTF8String;
     if (!filePath) {
         if (error) {
@@ -1172,6 +1165,16 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             }
         }
     }
+    if (format == TLTagFileFormatMP4 && propertyValues &&
+        ![self validateMP4PropertyValues:propertyValues error:error]) return NO;
+
+    if (TagLibAtomicMutationDepth == 0) {
+        if (!RejectDirectID3v23Write(fileURL, @"structured metadata", error)) return NO;
+        return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
+            if (!RejectDirectID3v23Write(temporaryURL, @"structured metadata", mutationError)) return NO;
+            return [self writeStructuredMetadata:metadata toURL:temporaryURL error:mutationError];
+        });
+    }
 
     NSArray<NSDictionary<NSString *, NSObject *> *> *frames = StructuredArray(metadata, @"id3v2Frames");
     NSArray<NSDictionary<NSString *, NSObject *> *> *artwork = StructuredArray(metadata, @"artwork");
@@ -1181,9 +1184,6 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     NSArray<NSDictionary<NSString *, NSObject *> *> *asfAttributes = StructuredArray(metadata, @"asfAttributes");
 
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    if (format == TLTagFileFormatMP4 && propertyValues &&
-        !ValidateMP4RequestedProperties(BuildRawPropertyMapValues(propertyValues), error)) return NO;
-
     if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         TagLib::MPEG::File file(filePath);
         if (!file.isValid()) {

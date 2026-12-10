@@ -284,6 +284,14 @@ static unsigned long long MP4Signed32BitIdentifierMaximum()
     return static_cast<unsigned long long>(std::numeric_limits<int32_t>::max());
 }
 
+static unsigned long long MP4UnsignedDecimalItemMaximumForKey(NSString *key)
+{
+    if (IsMP4Signed32BitIdentifierKey(key)) return MP4Signed32BitIdentifierMaximum();
+    return NativeMP4Codec::forKey(key) == NativeMP4Codec::Kind::LongLong
+        ? std::numeric_limits<long long>::max()
+        : std::numeric_limits<unsigned int>::max();
+}
+
 // TagLib's ItemFactory splits a freeform name on every colon and only accepts
 // exactly three components. Parse only the structural `----:<mean>:` prefix so
 // a valid name may itself contain colons while the mean and name stay exact.
@@ -923,7 +931,7 @@ static BOOL ValidateMP4RequestedProperties(const TagLib::PropertyMap &properties
             case Kind::IntPair: case Kind::IntPairNoTrailing: maximum = 65535; break;
             case Kind::Int: maximum = 32767; break;
             case Kind::Gnre: case Kind::Byte: maximum = 255; break;
-            case Kind::UInt: maximum = std::numeric_limits<unsigned int>::max(); break;
+            case Kind::UInt: maximum = MP4UnsignedDecimalItemMaximumForKey(nativeKey); break;
             case Kind::LongLong: maximum = std::numeric_limits<long long>::max(); break;
             case Kind::Bool: maximum = 1; break;
             default: continue;

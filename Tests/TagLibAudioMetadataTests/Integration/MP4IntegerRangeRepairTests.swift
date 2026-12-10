@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import CTagLibBridge
-import TagLibAudioMetadata
+@testable import TagLibAudioMetadata
 
 /// Regression coverage for F-10. The four-byte iTunes ID and TV owners are
 /// rendered as QuickTime signed 32-bit type-21 data, so their public range is
@@ -248,6 +248,43 @@ struct MP4IntegerRangeRepairTests {
                     let basic = try TagLibMetadataManager.readMetadataResult(from: url)
                     let readback = field == .itunesAlbumID ? basic.itunesAlbumID : basic.itunesCatalogID
                     #expect(readback == String(value))
+                }
+            }
+        }
+    }
+
+    @Test(arguments: ["TVEPISODE", "TVSEASON"])
+    func rawAndStructuredPropertiesEnforceSignedAtomWidth(_ key: String) throws {
+        let atom = key == "TVEPISODE" ? "tves" : "tvsn"
+        try ContractFixture.withCopy("m4a") { url in
+            let limit = String(Int32.max)
+            try TagLibMetadataExtractor.writeRawPropertyMapValues([key: [limit]], to: url)
+            let native = try dataHeaders(for: atom, in: ContractMP4Oracle.read(url))
+            #expect(native.first?.type == 21)
+            #expect(native.first?.payload == Data([0x7F, 0xFF, 0xFF, 0xFF]))
+            let original = try ContractFixture.bytes(url)
+            let overflow = String(Int(Int32.max) + 1)
+            try MetadataFileTransaction.$willStageForTesting.withValue({ _ in
+                Issue.record("An invalid MP4 integer must reject before staging")
+            }) {
+                let writes: [() throws -> Void] = [
+                    { try TagLibMetadataExtractor.writeRawPropertyMap([key: overflow], to: url) },
+                    { try TagLibMetadataExtractor.writeRawPropertyMapValues([key: [overflow]], to: url) },
+                    { _ = try TagLibMetadataManager.writeRawMetadataPropertyMapWithVerification(
+                        [key: overflow], to: url, mode: .merge, verifyAfterWrite: false
+                    ) },
+                    { _ = try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(
+                        [key: [overflow]], to: url, verifyAfterWrite: false
+                    ) },
+                    { _ = try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(properties: [.init(key: key, values: [overflow])]), to: url,
+                        includeProperties: true, verifyAfterWrite: false
+                    ) },
+                ]
+                for write in writes {
+                    #expect(throws: (any Error).self) { try write() }
+                    let after = try ContractFixture.bytes(url)
+                    #expect(after == original)
                 }
             }
         }

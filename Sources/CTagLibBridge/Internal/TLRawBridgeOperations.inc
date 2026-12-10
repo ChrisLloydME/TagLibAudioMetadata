@@ -1,3 +1,13 @@
++ (BOOL)validateMP4PropertyValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)properties
+                           error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(properties, error)) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    return ValidateMP4RequestedProperties(BuildRawPropertyMapValues(properties), error);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"MP4 property validation", NO)
+}
+
 + (BOOL)writeRawPropertyMap:(NSDictionary<NSString *, NSString *> *)properties
                      toURL:(NSURL *)fileURL
                      error:(NSError **)error
@@ -11,6 +21,10 @@
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatMP4) {
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            if (!ValidateMP4RequestedProperties(BuildRawPropertyMap(properties), error)) return NO;
+        }
         if (!RejectDirectID3v23Write(fileURL, @"raw PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!RejectDirectID3v23Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
@@ -322,6 +336,8 @@
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatMP4 &&
+            ![self validateMP4PropertyValues:properties error:error]) return NO;
         if (!RejectDirectID3v23Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!RejectDirectID3v23Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;

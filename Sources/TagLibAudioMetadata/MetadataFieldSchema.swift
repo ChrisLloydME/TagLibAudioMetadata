@@ -258,7 +258,7 @@ public struct MetadataFieldSchema: Identifiable, Hashable, Sendable {
         case .itunesAlbumID, .itunesArtistID, .itunesCatalogID, .itunesGenreID:
             MetadataIntegerConstraint(minimum: 0, maximum: Int.max)
         case .itunesComposerID, .itunesCountryID, .tvEpisode, .tvSeason:
-            MetadataIntegerConstraint(minimum: 0, maximum: Int(UInt32.max))
+            MetadataIntegerConstraint(minimum: 0, maximum: Int(Int32.max))
         case .itunesMediaType:
             MetadataIntegerConstraint(minimum: 0, maximum: 255)
         case .rate:

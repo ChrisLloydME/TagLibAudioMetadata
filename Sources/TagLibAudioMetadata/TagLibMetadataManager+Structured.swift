@@ -685,6 +685,12 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedWritePolicy("This format requires semantic Comment/Lyrics fields, not ID3 comment/lyric collections.")
         }
         try validateStructuredMetadataForWrite(metadata, includeProperties: includeProperties)
+        if family == "mp4", includeProperties {
+            let properties = metadata.properties.reduce(into: [String: [String]]()) {
+                $0[$1.key.trimmingCharacters(in: .whitespacesAndNewlines)] = $1.values
+            }
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
+        }
         if family == "asf", includeProperties, metadata.properties.contains(where: {
             let key = $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             return key == "YEAR" || key == "DATE"

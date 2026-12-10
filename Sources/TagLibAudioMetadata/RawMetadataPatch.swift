@@ -140,6 +140,9 @@ extension TagLibMetadataManager {
             return MetadataWriteResult(warnings: [])
         }
         guard isWritableExtension(url.pathExtension) else { throw TagLibManagerError.unsupportedFormat }
+        if capability(forExtension: url.pathExtension)?.identifier == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
+        }
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { temporary in
             if let expectedAudioContent {
                 try requireAudioContent(at: temporary, matching: expectedAudioContent)

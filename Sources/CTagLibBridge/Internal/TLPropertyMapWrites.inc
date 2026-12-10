@@ -709,20 +709,6 @@ static BOOL ValidateWritableMetadataStrings(TagLibAudioMetadata *metadata, NSErr
     return YES;
 }
 
-static unsigned long long MP4UnsignedDecimalItemMaximum(NativeMP4Codec::Kind kind)
-{
-    return kind == NativeMP4Codec::Kind::LongLong
-        ? std::numeric_limits<long long>::max()
-        : std::numeric_limits<unsigned int>::max();
-}
-
-static unsigned long long MP4UnsignedDecimalItemMaximumForKey(NSString *key)
-{
-    return IsMP4Signed32BitIdentifierKey(key)
-        ? MP4Signed32BitIdentifierMaximum()
-        : MP4UnsignedDecimalItemMaximum(NativeMP4Codec::forKey(key));
-}
-
 static void SetMP4UnsignedDecimalItem(TagLib::MP4::Tag *tag,
                                       NSString *key,
                                       NSString * _Nullable value)
