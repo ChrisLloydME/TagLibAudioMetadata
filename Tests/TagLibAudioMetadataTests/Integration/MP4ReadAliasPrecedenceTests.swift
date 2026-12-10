@@ -9,6 +9,20 @@ import TagLibAudioMetadata
 struct MP4ReadAliasPrecedenceTests {
     private static let freeformPrefix = "----:com.apple.iTunes:"
 
+    @Test func emptyAliasListDoesNotHideAnAlternativeDate() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: Self.freeformPrefix + "ORIGINALDATE", type: "stringList", values: ["", ""]),
+                .init(key: Self.freeformPrefix + "ORIGINAL YEAR", type: "stringList", values: ["1986"]),
+            ], at: url)
+            let before = try Data(contentsOf: url)
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(snapshot.basic.originalReleaseDate == "1986")
+            #expect(snapshot.structured.mp4Atoms.first { $0.key == Self.freeformPrefix + "ORIGINALDATE" }?.values == ["", ""])
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
     private func withM4A(_ body: (URL) throws -> Void) throws {
         try HardeningFixture.withCopy("m4a", name: "testAudioFile", body)
     }

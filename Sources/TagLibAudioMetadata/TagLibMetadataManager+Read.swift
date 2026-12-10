@@ -234,18 +234,19 @@ extension TagLibMetadataManager {
             // matched owner keeps every native value, matching the scalar
             // projection of a native atom such as ©too.
             func joinedValue(_ values: [String], fallback: String?) -> String? {
-                let raw = values.isEmpty ? fallback : values.joined(separator: "; ")
-                return nonEmpty(raw)
+                if values.isEmpty { return nonEmpty(fallback) }
+                guard values.contains(where: { nonEmpty($0) != nil }) else { return nil }
+                return values.joined(separator: "; ")
             }
             for description in descriptions {
                 let key = "----:com.apple.iTunes:\(description)"
-                if let atom = structured.mp4Atoms.first(where: { $0.key == key }),
+                if let atom = mp4ByKey[key], atom.type == "stringList",
                    let value = joinedValue(atom.values, fallback: atom.value) {
                     return value
                 }
             }
             for atom in structured.mp4Atoms {
-                guard let description = atom.freeformDescription,
+                guard atom.type == "stringList", let description = atom.freeformDescription,
                       descriptions.contains(where: {
                           description.caseInsensitiveCompare($0) == .orderedSame
                       }),
