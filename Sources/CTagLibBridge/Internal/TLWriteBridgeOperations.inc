@@ -186,6 +186,7 @@
                     ApplyCanonicalID3v2Advisory(id3v2Tag, metadata.explicitAdvisory);
                 }
                 ApplyCustomFieldsToID3v2Tag(id3v2Tag, metadata.customFields);
+                RemoveID3v2UserTextFrames(id3v2Tag, @[ @"CONTENTGROUP", @"GROUPING" ]);
 
                 if (!ApplyPictureComplexProperties(id3v2Tag,
                                                    metadata,

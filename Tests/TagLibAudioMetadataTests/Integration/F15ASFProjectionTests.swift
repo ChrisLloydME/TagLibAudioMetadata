@@ -7,6 +7,27 @@ import TagLibAudioMetadata
 /// aggregate repeated Unicode custom attributes, while Structured retains the
 /// individual language/stream-bearing attributes.
 struct F15ASFProjectionTests {
+    @Test func modeledNativeAttributesDoNotAlsoAppearAsCustomFields() throws {
+        try HardeningFixture.withCopy("wma", name: "testAudioFile") { url in
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [
+                .standaloneDate: .text("2022-03-04"),
+                .musicBrainzArtistID: .text("mb-artist"),
+                .acoustID: .text("acoust-id"),
+            ]), to: url)
+            let keys = ["DATE", "MusicBrainz/Artist Id", "Acoustid/Id"]
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            #expect(snapshot.basic.date == "2022-03-04")
+            #expect(snapshot.basic.musicBrainzArtistID == "mb-artist")
+            #expect(snapshot.basic.acoustID == "acoust-id")
+            for key in keys {
+                #expect(bridge.customFields?[key] == nil)
+                #expect(snapshot.basic.customFields[key] == nil)
+                #expect(snapshot.structured.asfAttributes.contains { $0.key == key })
+            }
+        }
+    }
+
     @Test(arguments: [true, false])
     func repeatedAttributesOfOneIdentitySurviveStructuredAndScalarWrites(_ verify: Bool) throws {
         try HardeningFixture.withCopy("wma", name: "testAudioFile") { url in

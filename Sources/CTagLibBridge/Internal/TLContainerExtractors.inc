@@ -334,11 +334,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.lyrics = TagStringToNSString(items["©lyr"].toStringList().toString());
     }
 
-    // Encoded by
-    if (items.contains("©too")) {
-        metadata.encodedBy = TagStringToNSString(items["©too"].toStringList().toString());
-    }
-
     // Cover art
     if (items.contains("covr")) {
         TagLib::MP4::CoverArtList coverArtList = items["covr"].toCoverArtList();
@@ -368,16 +363,7 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         }
     }
 
-    // Date fields
-    // Standard iTunes/MP4 release date atom (©day, e.g. "2024-11-12")
-    // NOTE: We split the string literal so that the \xA9 escape stops before 'd',
-    //       avoiding an out-of-range hex escape like "\xA9d".
-    if (items.contains("\xA9" "day")) {
-        metadata.year = TagStringToNSString(items["\xA9" "day"].toStringList().toString());
-    } else {
-        // The engine DATE projection may come from independent F(DATE).
-        metadata.year = nil;
-    }
+    // Independent date fields use their own freeform owners.
     if (items.contains("----:com.apple.iTunes:RELEASEDATE")) {
         metadata.releaseDate = TagStringToNSString(
             items["----:com.apple.iTunes:RELEASEDATE"].toStringList().toString()
@@ -454,6 +440,13 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         }
     }
     // Canonical native owners take precedence over old freeform projections.
+    metadata.year = MP4TextItemValue(items, "\xA9" "day");
+    metadata.conductor = MP4TextItemValue(items, "\xA9" "con") ?: metadata.conductor;
+    metadata.itunesPurchaseDate = MP4TextItemValue(items, "purd") ?: metadata.itunesPurchaseDate;
+    if (items.contains("atID")) metadata.itunesArtistId = [NSString stringWithFormat:@"%u", items["atID"].toUInt()];
+    if (items.contains("cnID")) metadata.itunesCatalogId = [NSString stringWithFormat:@"%lld", items["cnID"].toLongLong()];
+    if (items.contains("geID")) metadata.itunesGenreId = [NSString stringWithFormat:@"%u", items["geID"].toUInt()];
+    if (items.contains("stik")) metadata.itunesMediaType = [NSString stringWithFormat:@"%u", unsigned(items["stik"].toByte())];
     if (items.contains("\xA9" "mvn")) metadata.movement = MP4TextItemValue(items, "\xA9" "mvn") ?: @"";
     if (items.contains("\xA9" "mvi")) metadata.movementNumber = items["\xA9" "mvi"].toInt();
     if (items.contains("\xA9" "mvc")) metadata.movementCount = items["\xA9" "mvc"].toInt();

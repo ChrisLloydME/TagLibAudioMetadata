@@ -36,7 +36,7 @@ struct F11ContentGroupBridgeTests {
         let frames: [String: [Data]]
         var texts: [String: [String]] = [:]
         switch ext {
-        case "mp3":
+        case "mp3", "mp2":
             let probe = try IndependentID3Probe.read(url)
             return ID3State(frames: probe.frames, texts: probe.texts)
         case "wav", "aiff", "dsf", "dff":
@@ -62,6 +62,34 @@ struct F11ContentGroupBridgeTests {
             texts[key] = payloads.flatMap(decode)
         }
         return ID3State(frames: frames, texts: texts)
+    }
+
+    @Test(arguments: ["mp3", "mp2"])
+    func bridgeRetiresExistingGroupingAliases(_ ext: String) throws {
+        let name = ext == "mp2" ? "erase-layer2" : "testAudioFile"
+        try HardeningFixture.withCopy(ext, name: name) { url in
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: [
+                    .init(frameID: "TXXX", type: "userText", values: ["Old content group"], description: "CONTENTGROUP"),
+                    .init(frameID: "TXXX", type: "userText", values: ["Old grouping"], description: "GROUPING"),
+                    .init(frameID: "TXXX", type: "userText", values: ["Keep"], description: "UNRELATED"),
+                ]),
+                to: url
+            )
+            let before = try Self.id3State(url, ext: ext)
+            #expect(before.texts["TXXX:CONTENTGROUP"] == ["Old content group"])
+            #expect(before.texts["TXXX:GROUPING"] == ["Old grouping"])
+            let metadata = try TagLibMetadataExtractor.extractMetadata(from: url)
+            metadata.contentGroup = "New content group"
+            metadata.grouping = "New grouping"
+            try TagLibMetadataExtractor.writeMetadata(metadata, to: url)
+            let after = try Self.id3State(url, ext: ext)
+            #expect(after.texts["TIT1"] == ["New content group"])
+            #expect(after.texts["GRP1"] == ["New grouping"])
+            #expect(after.texts["TXXX:CONTENTGROUP"] == nil)
+            #expect(after.texts["TXXX:GROUPING"] == nil)
+            #expect(after.texts["TXXX:UNRELATED"] == ["Keep"])
+        }
     }
 
     @Test(arguments: ["mp3", "wav", "aiff", "tta", "dsf", "dff"])

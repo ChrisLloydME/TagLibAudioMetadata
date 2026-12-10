@@ -34,6 +34,32 @@ struct MP4ReadAliasPrecedenceTests {
         )
     }
 
+    @Test func bridgeUsesCanonicalYearConductorAndStoreAtoms() throws {
+        try withM4A { url in
+            let cases: [(StructuredMP4Atom, String, String, KeyPath<TagLibAudioMetadata, String?>)] = [
+                (.init(key: "©day", type: "stringList", values: ["2001"]), "YEAR", "2001", \.year),
+                (.init(key: "©con", type: "stringList", values: ["Native conductor"]), "CONDUCTOR", "Native conductor", \.conductor),
+                (.init(key: "atID", type: "uint", value: "1111"), "ITUNESARTISTID", "1111", \.itunesArtistId),
+                (.init(key: "cnID", type: "longLong", value: "5222123456"), "ITUNESCATALOGID", "5222123456", \.itunesCatalogId),
+                (.init(key: "geID", type: "uint", value: "3333"), "ITUNESGENREID", "3333", \.itunesGenreId),
+                (.init(key: "stik", type: "byte", value: "1"), "ITUNESMEDIATYPE", "1", \.itunesMediaType),
+                (.init(key: "purd", type: "stringList", values: ["2020-01-01"]), "ITUNESPURCHASEDATE", "2020-01-01", \.itunesPurchaseDate),
+            ]
+            let aliases = cases.map {
+                StructuredMP4Atom(key: Self.freeformPrefix + $0.1, type: "stringList", values: ["999"])
+            }
+            try seed(cases.map(\.0) + aliases, at: url)
+            let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+            for (_, _, expected, key) in cases {
+                #expect(bridge[keyPath: key] == expected)
+            }
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(aliases.allSatisfy { alias in
+                snapshot.structured.mp4Atoms.contains { $0.key == alias.key && $0.values == ["999"] }
+            })
+        }
+    }
+
     private func conflictingAtoms() -> [StructuredMP4Atom] {
         [
             .init(key: "rtng", type: "byte", value: "1"),

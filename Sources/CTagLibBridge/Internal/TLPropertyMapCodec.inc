@@ -1007,7 +1007,6 @@ static TagLib::PropertyMap BuildGenericPropertyMap(
     SetPropertyMapString(properties, "CONTENTGROUP", metadata.contentGroup);
     SetPropertyMapString(properties, "ARTISTS", metadata.artists);
     SetPropertyMapString(properties, "MOVEMENTNAME", metadata.movement);
-    SetPropertyMapString(properties, "MOVEMENTNAME", metadata.movement);
     SetPropertyMapString(
         properties,
         "MOVEMENTNUMBER",
@@ -1304,6 +1303,16 @@ static void ExtractASFPicture(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metada
 static void ExtractASFCustomAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metadata)
 {
     if (!tag || !metadata) return;
+    // Registered ASF text owners outside the WM namespace are already
+    // projected through the native or PropertyMap reader.
+    NSSet<NSString *> *modeledNonWMKeys = [NSSet setWithArray:@[
+        @"DATE", @"MUSICBRAINZ/ALBUM TYPE", @"MUSICBRAINZ/ALBUM STATUS",
+        @"MUSICBRAINZ/ALBUM RELEASE COUNTRY", @"MUSICBRAINZ/ARTIST ID",
+        @"MUSICBRAINZ/ALBUM ID", @"MUSICBRAINZ/ALBUM ARTIST ID",
+        @"MUSICBRAINZ/TRACK ID", @"MUSICBRAINZ/RELEASE GROUP ID",
+        @"MUSICBRAINZ/RELEASE TRACK ID", @"MUSICBRAINZ/WORK ID",
+        @"ACOUSTID/ID", @"ACOUSTID/FINGERPRINT", @"MUSICIP/PUID"
+    ]];
     // Basic/low-level models are scalar. Keep all Unicode values for an
     // unknown custom key and project them in native order with "; ", matching
     // the generic PropertyMap custom-field display convention. Structured
@@ -1315,6 +1324,7 @@ static void ExtractASFCustomAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadat
         NSString *key = TagStringToNSString(it->first);
         if (!key) continue;
         NSString *normalized = key.uppercaseString;
+        if ([modeledNonWMKeys containsObject:normalized]) continue;
         for (const auto &attribute : it->second) {
             if (attribute.type() != TagLib::ASF::Attribute::UnicodeType) continue;
             NSString *value = TagStringToNSString(attribute.toString());
