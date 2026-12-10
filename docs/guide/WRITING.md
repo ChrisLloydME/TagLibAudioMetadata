@@ -312,6 +312,8 @@ let result = try TagLibMetadataManager.writeStructuredMetadataWithVerification(
 
 `includeProperties` controls whether `properties` participates. With `false`, a non-empty properties array is rejected; with `true`, non-empty properties are a delta and an empty `values` array removes that key. On Xiph and APE, an explicit `YEAR` or `DATE` set/removal affects only that date; an omitted date and unrelated arrays/tags remain unchanged. On ASF, structured `YEAR`/`DATE` properties reject before mutation because they cannot safely target `WM/Year` and `DATE`; use typed date fields or exact `asfAttributes`.
 
+On WAV, the default `.preserveInfo` policy sends property edits to the existing RIFF INFO or ID3v2 owners. It updates both when a key has both owners. New keys use ID3v2, and an existing INFO key rejects multiple values even with verification disabled. Use `DATE` to edit or remove an existing INFO `ICRD` value. A `YEAR` request for that value rejects unless the file already has an independent ID3v2 `YEAR` property. Explicit ID3 frames still address ID3v2 directly. Use `.id3v2Only` when you intend to remove the INFO chunk and send supplied properties to ID3v2.
+
 Non-empty `artwork` uses replace-all semantics. Empty arrays are omitted by default so a partial edit does not erase existing data. To remove the final entries, name the collections explicitly:
 
 ```swift

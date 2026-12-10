@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CTagLibBridge
 import TagLibAudioMetadata
 
 /// F-09 raw-write coverage. A key owned by RIFF INFO is single-valued. A raw
@@ -10,6 +11,9 @@ struct F09WAVInfoWriteTests {
         case delta
         case mergeVerifyOff
         case replaceVerifyOff
+        case structured
+        case structuredVerifyOff
+        case bridgeStructured
 
         func apply(_ values: [String], to url: URL) throws {
             switch self {
@@ -32,7 +36,53 @@ struct F09WAVInfoWriteTests {
                     mode: .replace,
                     verifyAfterWrite: false
                 )
+            case .structured, .structuredVerifyOff, .bridgeStructured:
+                try applyStructured("ARTIST", values, to: url)
             }
+        }
+
+        func applyStructured(_ key: String, _ values: [String], to url: URL) throws {
+            if self == .bridgeStructured {
+                try TagLibMetadataExtractor.writeStructuredMetadata(
+                    ["properties": [["key": key, "values": values]] as NSArray], to: url
+                )
+            } else {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(properties: [.init(key: key, values: values)]),
+                    to: url, includeProperties: true, verifyAfterWrite: self != .structuredVerifyOff
+                )
+            }
+        }
+    }
+
+    @Test(arguments: [Surface.structured, .structuredVerifyOff, .bridgeStructured])
+    func structuredDateUpdatesAndRemovesTheInfoOwner(_ surface: Surface) throws {
+        try HardeningFixture.withCopy("wav", name: "info-only") { url in
+            try Self.seedInfo("ICRD", "1998", at: url)
+            let audio = try Self.wavChunks(url).first { $0.id == "data" }?.payload
+            let original = try Data(contentsOf: url)
+            #expect(throws: (any Error).self) {
+                try surface.applyStructured("YEAR", ["2024"], to: url)
+            }
+            #expect(try Data(contentsOf: url) == original)
+            try surface.applyStructured("DATE", ["2024"], to: url)
+            #expect(try Self.infoValue("ICRD", url) == "2024")
+            #expect(try Self.hasID3v2(url) == false)
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).year == "2024")
+            try surface.applyStructured("DATE", [], to: url)
+            #expect(try Self.infoValue("ICRD", url) == nil)
+            #expect(try Self.hasID3v2(url) == false)
+            #expect(try Self.wavChunks(url).first { $0.id == "data" }?.payload == audio)
+        }
+    }
+
+    @Test func unrelatedID3FrameDoesNotHideInfoYear() throws {
+        try HardeningFixture.withCopy("wav", name: "info-only") { url in
+            try Self.seedInfo("ICRD", "1998", at: url)
+            try Self.addID3v2Artist(["Artist in ID3"], at: url)
+            #expect(try Self.infoValue("ICRD", url) == "1998")
+            #expect(try TagLibMetadataExtractor.extractMetadata(from: url).year == "1998")
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).year == "1998")
         }
     }
 

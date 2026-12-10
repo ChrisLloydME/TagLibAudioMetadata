@@ -618,7 +618,7 @@
       "identifier" : "wav",
       "isReadable" : true,
       "isWritable" : true,
-      "notes" : "Structured writes use ID3v2; preserveInfo keeps RIFF INFO, id3v2Only removes it.",
+      "notes" : "Structured properties update existing owners under preserveInfo. Native frames use ID3v2, and id3v2Only removes RIFF INFO.",
       "preservesMultiValueProperties" : true,
       "primaryExtension" : "wav",
       "readableFields" : null,

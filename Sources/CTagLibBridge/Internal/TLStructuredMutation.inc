@@ -1293,23 +1293,35 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             return NO;
         }
         TagLib::ID3v2::Tag *tag = file.ID3v2Tag();
-        if (propertyValues) {
-            // WAV's file-level PropertyMap also exposes RIFF INFO. Merge into
-            // the ID3v2 tag only so preserveInfo does not duplicate INFO into
-            // ID3 and id3v2Only does not carry INFO values into the new tag.
+        NSString *riffPolicy = [metadata[@"riffPolicy"] isKindOfClass:[NSString class]]
+            ? (NSString *)metadata[@"riffPolicy"] : nil;
+        const bool id3Only = [riffPolicy isEqualToString:@"id3v2Only"];
+        WAVPropertyMapChanges changes;
+        if (id3Only && propertyValues.count) {
             SetID3PropertiesPreservingNativeDates(tag, MergedRawPropertyMapValues(tag->properties(), propertyValues));
+            changes.id3 = true;
+        } else if (propertyValues.count) {
+            const auto info = file.InfoTag()->properties();
+            const auto id3 = tag->properties();
+            for (NSString *key in propertyValues) {
+                if ([key.uppercaseString isEqualToString:@"YEAR"] &&
+                    info.contains("DATE") && !id3.contains("YEAR")) {
+                    return SetStructuredPayloadValidationError(error, @"RIFF INFO stores its existing year as DATE; edit that property or address an ID3v2 frame explicitly");
+                }
+            }
+            if (!ApplyWAVPropertyMapDelta(file, propertyValues, nil, changes, error)) return NO;
         }
         UpsertID3v2StructuredFrames(tag, frames);
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!SaveWAVPreservingID3Version(&file, TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone)) {
+        changes.id3 = changes.id3 || frames.count || comments || lyrics || artwork || id3Only;
+        const auto tags = changes.tags();
+        if (tags && !SaveWAVPreservingID3Version(&file, tags, TagLib::File::StripNone)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:235 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured WAV metadata" }];
             return NO;
         }
-        NSString *riffPolicy = [metadata[@"riffPolicy"] isKindOfClass:[NSString class]]
-            ? (NSString *)metadata[@"riffPolicy"] : nil;
-        if ([riffPolicy isEqualToString:@"id3v2Only"] && file.hasInfoTag()) {
+        if (id3Only && file.hasInfoTag()) {
             file.strip(TagLib::RIFF::WAV::File::Info);
             if (!SaveWAVPreservingID3Version(&file, TagLib::RIFF::WAV::File::AllTags, TagLib::File::StripNone)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:235 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save the RIFF INFO removal" }];

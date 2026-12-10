@@ -291,17 +291,14 @@ extension TagLibMetadataManager {
         } else if isID3 {
             // TDRC/TYER are the YEAR slots; the engine DATE projection is
             // ambiguous across TDAT/TXXX(DATE) and is not a fallback.
-            if structured.id3v2MajorVersion == nil, formatIdentifier == "wav" {
-                // INFO-only WAV has no ID3v2 tag. Its ICRD value is exposed as
-                // the legacy DATE property.
-                storedYear = firstRawValue(for: ["DATE", "ICRD"]) ?? nonEmpty(meta.year)
-            } else if structured.id3v2MajorVersion == nil, formatIdentifier == "mpeg-id3" {
+            if structured.id3v2MajorVersion == nil, formatIdentifier == "mpeg-id3" {
                 // ID3v1-only MPEG exposes its year through the engine model.
                 storedYear = nonEmpty(meta.year) ?? firstRawValue(for: ["DATE", "ICRD"])
             } else {
-                storedYear = structured.id3v2MajorVersion == 3
+                let id3Year = structured.id3v2MajorVersion == 3
                     ? frameValue("TYER") ?? frameValue("TDRC")
                     : frameValue("TDRC") ?? frameValue("TYER")
+                storedYear = id3Year ?? (formatIdentifier == "wav" ? nonEmpty(meta.year) : nil)
             }
         } else if isASF {
             storedYear = asfText("WM/Year")

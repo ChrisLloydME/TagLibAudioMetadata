@@ -367,6 +367,63 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     return YES;
 }
 
+// Apply a WAV property delta to its existing owners. Newly introduced keys
+// belong to ID3v2. A key owned by both surfaces updates both in one save.
+struct WAVPropertyMapChanges {
+    bool info = false;
+    bool id3 = false;
+
+    TagLib::RIFF::WAV::File::TagTypes tags() const
+    {
+        using WAV = TagLib::RIFF::WAV::File;
+        return static_cast<WAV::TagTypes>((info ? WAV::Info : 0) | (id3 ? WAV::ID3v2 : 0));
+    }
+};
+
+static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
+                                    NSDictionary<NSString *, NSArray<NSString *> *> *valuesToSet,
+                                    NSArray<NSString *> *keysToRemove,
+                                    WAVPropertyMapChanges &changes,
+                                    NSError **error)
+{
+    if (!ValidateWAVInfoMultiValueRequest(&wav, valuesToSet, error)) return NO;
+    const auto originalInfo = wav.InfoTag()->properties();
+    const auto originalID3 = wav.ID3v2Tag()->properties();
+    auto info = originalInfo;
+    auto id3 = originalID3;
+
+    for (NSString *key in keysToRemove ?: @[]) {
+        if (NSString *trimmed = TrimmedStringOrNil(key)) {
+            const auto tagKey = NSStringToTagString(trimmed);
+            info.erase(tagKey);
+            id3.erase(tagKey);
+        }
+    }
+    for (NSString *key in valuesToSet ?: @{}) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed) continue;
+        const auto tagKey = NSStringToTagString(trimmed);
+        TagLib::StringList values;
+        for (NSString *value in valuesToSet[key]) {
+            values.append(NSStringToTagString(value));
+        }
+        if (values.isEmpty()) {
+            info.erase(tagKey);
+            id3.erase(tagKey);
+            continue;
+        }
+        const bool inInfo = originalInfo.contains(tagKey);
+        if (inInfo) info.replace(tagKey, values);
+        if (!inInfo || originalID3.contains(tagKey)) id3.replace(tagKey, values);
+    }
+
+    changes.info = !(info == originalInfo);
+    changes.id3 = !(id3 == originalID3);
+    if (changes.info) wav.InfoTag()->setProperties(info);
+    if (changes.id3) SetID3PropertiesPreservingNativeDates(wav.ID3v2Tag(), id3);
+    return YES;
+}
+
 + (BOOL)applyPropertyMapValuesInPlace:(NSDictionary<NSString *, NSArray<NSString *> *> *)valuesToSet
                          removingKeys:(NSArray<NSString *> *)keysToRemove
                                 toURL:(NSURL *)fileURL
@@ -422,51 +479,14 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     // into ID3v2 and duplicates INFO values. Apply the delta to the surface(s)
     // that actually own each key, and create new keys in ID3v2.
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
-        if (!ValidateWAVInfoMultiValueRequest(wav, valuesToSet, error)) return NO;
-        TagLib::PropertyMap info = wav->InfoTag()->properties();
-        TagLib::PropertyMap id3 = wav->ID3v2Tag()->properties();
-        bool infoChanged = false;
-        bool id3Changed = false;
-
-        for (NSString *key in keysToRemove ?: @[]) {
-            NSString *trimmedKey = TrimmedStringOrNil(key);
-            if (!trimmedKey) continue;
-            TagLib::String tagKey = NSStringToTagString(trimmedKey);
-            if (info.contains(tagKey)) { info.erase(tagKey); infoChanged = true; }
-            if (id3.contains(tagKey)) { id3.erase(tagKey); id3Changed = true; }
-        }
-
-        for (NSString *key in valuesToSet ?: @{}) {
-            NSString *trimmedKey = TrimmedStringOrNil(key);
-            if (!trimmedKey) continue;
-            TagLib::String tagKey = NSStringToTagString(trimmedKey);
-            TagLib::StringList values;
-            for (NSString *value in valuesToSet[key]) {
-                values.append(NSStringToTagString(value));
-            }
-            const bool inInfo = info.contains(tagKey);
-            const bool inID3 = id3.contains(tagKey);
-            if (inInfo) { info.replace(tagKey, values); infoChanged = true; }
-            if (inID3 || !inInfo) { id3.replace(tagKey, values); id3Changed = true; }
-        }
-
-        wav->InfoTag()->setProperties(info);
-        SetID3PropertiesPreservingNativeDates(wav->ID3v2Tag(), id3);
-        if (infoChanged &&
-            !wav->save(TagLib::RIFF::WAV::File::Info, TagLib::File::StripNone)) {
+        WAVPropertyMapChanges changes;
+        if (!ApplyWAVPropertyMapDelta(*wav, valuesToSet, keysToRemove, changes, error)) return NO;
+        const auto tags = changes.tags();
+        if (tags && !SaveWAVPreservingID3Version(wav, tags, TagLib::File::StripNone)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:9253
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save RIFF INFO metadata changes" }];
-            }
-            return NO;
-        }
-        if (id3Changed &&
-            !SaveWAVPreservingID3Version(wav, TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone)) {
-            if (error) {
-                *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:9253
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save ID3v2 metadata changes" }];
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save WAV property-map changes" }];
             }
             return NO;
         }

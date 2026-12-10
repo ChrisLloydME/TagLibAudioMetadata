@@ -263,7 +263,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
                 if (file->hasID3v2Tag()) {
                     AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
                 }
-                [warningsOut addObject:@"WAV structured writes default to ID3v2 while preserving existing RIFF INFO fields."];
+                [warningsOut addObject:@"WAV structured properties update existing RIFF INFO or ID3v2 owners; native frames use ID3v2."];
             }
         }
     } else if (format == TLTagFileFormatAIFF) {
@@ -414,6 +414,11 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             basic.year = value(@"TYER") ?: value(@"TDRC");
             basic.standaloneDate = value(@"TDAT") ?: basic.standaloneDate;
             basic.originalReleaseDate = value(@"TORY") ?: value(@"TDOR");
+        }
+    }
+    if (wantsBasic && (!primaryID3 || !basic.year.length)) {
+        if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile); wav && wav->hasInfoTag()) {
+            basic.year = TagStringToNSString(wav->InfoTag()->fieldText("ICRD"));
         }
     }
     NSDictionary<NSString *, NSObject *> *raw = @{
