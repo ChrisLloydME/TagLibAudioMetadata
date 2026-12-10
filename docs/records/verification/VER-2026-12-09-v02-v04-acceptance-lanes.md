@@ -14,6 +14,12 @@
 | Related records | [Gemini 0.8.4 session prompts](../reviews/REV-2026-12-08-gemini-0.8.4-session-prompts.md), [Gemini 0.8.4 disposition](../reviews/REV-2026-12-08-gemini-0.8.4-disposition.md), [Gemini 0.8.4 audit](../audits/AUD-2026-12-08-gemini-0.8.4.md) |
 | Scope | Execute V02 complete mutation calibration, V03 canonical Debug gate and V04 canonical Release gate on one frozen candidate. V01, V05-V10, sanitizer lanes, consumer builds, minimum-platform builds, iOS Archive, App Store and distribution validation are excluded. |
 
+> **Addenda:** The V01 host-privilege preflight is appended below as
+> "V01 host privilege preflight (2026-12-09)". V05-V10 are appended as
+> "V05 to V10 verification lanes (2026-12-10)". The original V02-V04 scope and
+> verdict remain unchanged; the addenda record later lanes on the same source
+> tree and are part of this record's committed evidence.
+
 ## Summary
 
 V02 passed: the complete calibration for the frozen candidate `cd0fc70`

@@ -23,6 +23,35 @@ Version `0.8.4` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corre
 
 `0.8.4` is a feature update: it adds public editor API and changes MP4 preservation, and removes no public signature. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4). Version `0.8.3` corrected Store ID validation and preservation, `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic.
 
+## Post-0.8.4 repair candidate acceptance (2026-12-09/10)
+
+The repaired source candidate is `cd0fc70c4be54326a85fd74ea58727a2f6d2d881`
+on `fix-and-rework`; the V05-V09 direct lanes ran at its documentation-only
+descendant `e953ee6cc904b45df0b58696b31b95addf8577fa`. This candidate is **not
+accepted**. The source-bound V03 Debug and V04 Release gates are rejected on
+the same MP4 encoder-settings projection defect (F-02), so the candidate is not
+a release candidate and no tag or binary publication is justified.
+
+| Lane | Result |
+| --- | --- |
+| V01 host privilege preflight | Passed with full host access; the restricted workspace sandbox strips setuid/setgid bits, while the repository workspace preserved `4644`, `2644` and `6644`. The unchanged privilege regression passed with full access. |
+| V02 complete calibration | **45/45 mutants killed**; controls passed and source was restored. Artifact is bound to `cd0fc70` and its source hash. |
+| V03 canonical Debug | **Rejected**: 400 Swift Testing declarations in 80 suites, one issue, `NativeOwnershipFollowupTests.encoderOwnersDoNotConsumeEachOthersLegacyStorage` (F-02). |
+| V04 canonical Release | **Rejected**: same failure; `accepted: false`. |
+| V05 AddressSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no AddressSanitizer diagnostic. The pinned TagLib XCFramework is not ASan-instrumented. |
+| V06 ThreadSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no ThreadSanitizer diagnostic. The pinned TagLib XCFramework is not TSan-instrumented. |
+| V07 public consumers | **Passed**: facade and low-level consumers both passed through declared public products. |
+| V08 macOS 13 builds | **Passed compile/link** under full host access: arm64 and x86_64 objects report `MACOS`, `minos 13.0`. The initial restricted-sandbox attempts failed at SwiftPM `sandbox-exec`, not compilation. |
+| V09 iOS 16 builds | **Passed compile/link**: device arm64 and simulator arm64/x86_64 report `IOS`/`IOSSIMULATOR`, `minos 16.0`, using the pinned TagLib 2.3.1-r2 XCFramework. |
+| V10 acceptance | **Not accepted**: F-02 remains the blocker; V07-V09 are bounded positive evidence and do not override V03/V04. |
+
+Evidence and per-lane limits are in the
+[V02-V04 record with V01/V05-V10 addenda](../records/verification/VER-2026-12-09-v02-v04-acceptance-lanes.md).
+F-02 (the MP4 multi-value `ENCODING` / `encoderSettings` projection) and F-03
+(the two stale "41-defect" sentences in [Testing](TESTING.md)) remain open.
+Raw `.build` logs are local evidence; the committed record contains the
+commands, results, candidate identities and limitations.
+
 ## Recorded 0.8.1 acceptance (2026-11-17)
 
 The `0.8.1` source is accepted for the package-only **Debug** lane at commit `558df00`. The complete strict campaign accepted 181 XCTest declarations (179 passed, two reviewed opt-in skips), 306 Swift Testing declarations in 55 suites, 81/81 contract scenarios, 97 policy regressions and 23/23 killed calibration mutants; both package-owned consumers, focused ASan/TSan and five minimum-platform builds also passed. No Release lane, hosted CI, device run or application acceptance was performed for this source, and the release commit itself changes documentation only. The historical audit that found F-01–F-04 remains in the records index and is not rewritten as a pass.
