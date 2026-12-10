@@ -22,8 +22,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "TagLib",
-            url: "https://github.com/ChrisLloydME/TagLibAudioMetadata/releases/download/taglib-binary-2.3.1-r2/TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip",
-            checksum: "d7a36b2492266a17fcd97bd776cd841d9fc85275270bc0c3cb9621395b3178c7"
+            url: "https://github.com/ChrisLloydME/TagLibAudioMetadata/releases/download/taglib-binary-2.3.1-r3/TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip",
+            checksum: "91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5"
         ),
         .target(
             name: "CTagLibBridge",

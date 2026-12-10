@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Pin the r3 TagLib XCFramework with deployment version and supported-platform keys in both iOS framework slices.
 - Preserve ID3v2.3 dates and tag versions across supported embedded containers. Reject ordinary TrueAudio writes that would upgrade an existing ID3v2.3 tag.
 - Remove native ID3 frames and artwork during verified erase, including on MP2, AAC, AIFF and DSF.
 - Apply the native MP4 TV season and episode bounds to raw and structured property writes. Keep native MP4 reads authoritative over alias freeforms.

@@ -66,9 +66,9 @@ The facade does not re-export bridge declarations. See [Bridge reference](../ref
 | Upstream | TagLib `v2.3.1` |
 | Commit | `54ae7d8ac45755e286a5c574280f48d5bef93aef` |
 | utf8cpp commit | `819011bb01628fe1aa2f1da9f2c842a48fd5680b` |
-| Release | `taglib-binary-2.3.1-r2` |
+| Release | `taglib-binary-2.3.1-r3` |
 | Asset | `TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip` |
-| SwiftPM checksum | `d7a36b2492266a17fcd97bd776cd841d9fc85275270bc0c3cb9621395b3178c7` |
+| SwiftPM checksum | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
 | Framework | `TagLibAudioMetadataTagLib.framework` |
 | Install name | `@rpath/TagLibAudioMetadataTagLib.framework/TagLibAudioMetadataTagLib` |
 | Bundle identifier | `com.chrislloyd.taglibaudiometadata.taglib` |
@@ -83,7 +83,7 @@ The asset contains the TagLib and utf8cpp license texts and generated headers. S
 | iOS device | `arm64` | 16.0 |
 | iOS Simulator | `arm64`, `x86_64` | 16.0 |
 
-The binary build recipe writes `MinimumOSVersion` and `CFBundleSupportedPlatforms` (`iPhoneOS` or `iPhoneSimulator`) into each iOS framework `Info.plist`, and `LSMinimumSystemVersion` plus `CFBundleSupportedPlatforms` (`MacOSX`) into the macOS plist. The script validates those keys, the deployment targets, `DTPlatformName`, `DTSDKName`, bundle versions, and slice architectures after packaging. A published artifact must be rebuilt by the maintainer before these keys appear in the package's pinned download.
+The pinned r3 archive contains `MinimumOSVersion` and `CFBundleSupportedPlatforms` (`iPhoneOS` or `iPhoneSimulator`) in each iOS framework `Info.plist`. The macOS slice records `LSMinimumSystemVersion` and `CFBundleSupportedPlatforms` (`MacOSX`). The build script validates these keys, deployment targets, SDK and platform names, bundle versions, and slice architectures after packaging.
 
 ## Embedding and signing
 
