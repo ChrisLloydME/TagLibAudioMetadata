@@ -485,7 +485,15 @@ public struct StructuredID3v2Frame: Identifiable, Hashable, Sendable {
     @SemanticIdentityExcluded public var id = UUID()
     public var frameID: String
     public var type: String
-    public var value: String
+    public var value: String {
+        didSet {
+            // A scalar edit to a read-back text frame replaces its old list.
+            // Initialization still accepts the independent inspection display.
+            guard !value.utf8.elementsEqual(oldValue.utf8),
+                  type == "text" || type == "userText" || type == "versionedText" else { return }
+            values = value.isEmpty ? [] : [value]
+        }
+    }
     public var values: [String]
     public var description: String?
     public var language: String?

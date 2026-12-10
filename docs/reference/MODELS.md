@@ -2033,7 +2033,7 @@ Source: [TagLibMetadataModels.swift:18](../../Sources/TagLibAudioMetadata/TagLib
 
 ## `StructuredASFAttribute`
 
-Source: [TagLibMetadataModels.swift:602](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L602)
+Source: [TagLibMetadataModels.swift:610](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L610)
 
 ```swift
 struct StructuredASFAttribute: Identifiable, Hashable, Sendable
@@ -2073,7 +2073,7 @@ init(
 
 ## `StructuredArtwork`
 
-Source: [TagLibMetadataModels.swift:627](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L627)
+Source: [TagLibMetadataModels.swift:635](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L635)
 
 ```swift
 struct StructuredArtwork: Identifiable, Hashable, Sendable
@@ -2107,7 +2107,7 @@ init(
 
 ## `StructuredComment`
 
-Source: [TagLibMetadataModels.swift:659](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L659)
+Source: [TagLibMetadataModels.swift:667](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L667)
 
 ```swift
 struct StructuredComment: Identifiable, Hashable, Sendable
@@ -2149,6 +2149,7 @@ var id
 var frameID: String
 var type: String
 var value: String
+
 var values: [String]
 var description: String?
 var language: String?
@@ -2212,7 +2213,7 @@ init(
 
 ## `StructuredLyrics`
 
-Source: [TagLibMetadataModels.swift:646](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L646)
+Source: [TagLibMetadataModels.swift:654](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L654)
 
 ```swift
 struct StructuredLyrics: Identifiable, Hashable, Sendable
@@ -2240,7 +2241,7 @@ init(
 
 ## `StructuredMP4Atom`
 
-Source: [TagLibMetadataModels.swift:568](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L568)
+Source: [TagLibMetadataModels.swift:576](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L576)
 
 ```swift
 struct StructuredMP4Atom: Identifiable, Hashable, Sendable
@@ -2281,7 +2282,7 @@ init(
 
 ## `StructuredMetadata`
 
-Source: [TagLibMetadataModels.swift:672](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L672)
+Source: [TagLibMetadataModels.swift:680](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L680)
 
 ```swift
 struct StructuredMetadata: Hashable, Sendable
@@ -2381,7 +2382,7 @@ init(
 
 ## `TagLibManagerError`
 
-Source: [TagLibMetadataModels.swift:707](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L707)
+Source: [TagLibMetadataModels.swift:715](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L715)
 
 ```swift
 enum TagLibManagerError: Error, Sendable, LocalizedError

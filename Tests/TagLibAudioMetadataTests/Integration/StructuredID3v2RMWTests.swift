@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CTagLibBridge
 import TagLibAudioMetadata
 
 /// F-02 regression coverage. A frame read from disk is edited through its typed
@@ -7,6 +8,47 @@ import TagLibAudioMetadata
 /// changes are upserts: the old identity stays, the new identity is created,
 /// and unrelated frames are untouched.
 struct StructuredID3v2RMWTests {
+    @Test(arguments: [true, false])
+    func scalarEditReplacesReadBackList(_ verify: Bool) throws {
+        try withSeededMP3 { url in
+            let before = try IndependentID3Probe.read(url)
+            var frames = try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2Frames
+                .filter { $0.frameID == "TIT3" || $0.description == Self.oldUserDescription }
+            #expect(frames.count == 2)
+            for index in frames.indices { frames[index].value = "New scalar" }
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(id3v2Frames: frames), to: url, verifyAfterWrite: verify
+            )
+            let after = try IndependentID3Probe.read(url)
+            #expect(after.texts["TIT3"] == ["New scalar"])
+            #expect(after.texts["TXXX:" + Self.oldUserDescription] == ["New scalar"])
+            #expect(after.audio == before.audio)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func changingOnlyTheTypeCannotCorruptUserText(_ verify: Bool) throws {
+        try withSeededMP3 { url in
+            let original = try Data(contentsOf: url)
+            let read = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+            var edited = try frame(read, type: "userText", frameID: "TXXX", description: Self.oldUserDescription)
+            edited.type = "text"
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(id3v2Frames: [edited]), to: url, verifyAfterWrite: verify
+                )
+            }
+            #expect(try Data(contentsOf: url) == original)
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeStructuredMetadata(
+                    ["id3v2Frames": [["id": "TXXX", "type": "text", "values": ["New scalar"]]] as NSArray],
+                    to: url
+                )
+            }
+            #expect(try Data(contentsOf: url) == original)
+        }
+    }
+
     private static let oldWCOM = "https://old.example/wcom"
     private static let newWCOM = "https://new.example/wcom"
     private static let oldWXXX = "https://old.example/wxxx"

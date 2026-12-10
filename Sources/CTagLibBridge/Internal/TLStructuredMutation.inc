@@ -410,6 +410,24 @@ static BOOL ValidateStructuredMetadataPayload(NSDictionary<NSString *, NSObject 
             ([type isEqualToString:@"podcast"] && ![frameID isEqualToString:@"PCST"])) {
             return SetStructuredPayloadValidationError(error, @"Structured ID3v2 frame type does not match its frame ID");
         }
+        auto isTextID = [](NSString *identifier) {
+            return IsValidID3v2FrameID(identifier) &&
+                (([identifier hasPrefix:@"T"] && ![identifier isEqualToString:@"TXXX"]) ||
+                 [@[@"IPLS", @"WFED", @"MVNM", @"MVIN", @"GRP1"] containsObject:identifier]);
+        };
+        if (([type isEqualToString:@"text"] && !isTextID(frameID)) ||
+            ([type isEqualToString:@"userText"] && ![frameID isEqualToString:@"TXXX"]) ||
+            ([type isEqualToString:@"url"] && isTextID(frameID))) {
+            return SetStructuredPayloadValidationError(error, @"Structured ID3v2 text type does not match its frame ID");
+        }
+        if ([type isEqualToString:@"versionedText"]) {
+            for (NSString *key in @[@"v23Id", @"v24Id"]) {
+                NSString *identifier = TrimmedStringOrNil((NSString *)entry[key]);
+                if (identifier && !isTextID(identifier)) {
+                    return SetStructuredPayloadValidationError(error, @"Versioned ID3v2 text requires a text frame ID or a TXXX description");
+                }
+            }
+        }
         if (([type isEqualToString:@"chapter"] || [type isEqualToString:@"tableOfContents"]) &&
             !TrimmedStringOrNil((NSString *)entry[@"elementID"])) {
             return SetStructuredPayloadValidationError(error, @"CHAP and CTOC frames require a non-empty elementID");
