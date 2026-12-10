@@ -394,3 +394,167 @@ V01 did not run the full contract lane, calibration, sanitizers, release gate,
 consumers, minimum-platform builds, iOS Archive, App Store or distribution
 validation. Its result is host-specific and is not evidence that every sandbox
 or filesystem preserves privilege bits.
+
+## Addendum - V05 to V10 verification lanes (2026-12-10)
+
+This addendum records the V05-V10 lanes requested after the V02-V04 record. It
+does not change the V02-V04 verdict: the source candidate remains
+`cd0fc70c4be54326a85fd74ea58727a2f6d2d881` and F-02 remains open. Where this
+addendum says that V05-V10 were executed, it supersedes only the earlier
+statements that those lanes were unexecuted; it does not reinterpret them.
+
+### Candidate, environment and limits
+
+- Source-bound candidate: `cd0fc70c4be54326a85fd74ea58727a2f6d2d881`.
+- V05-V09 execution commit: `e953ee6cc904b45df0b58696b31b95addf8577fa`,
+  a documentation-only V01 addendum on top of `cd0fc70`. Production, tests,
+  fixtures and catalog are unchanged, but the documentation change alters the
+  manifest source hash. V05-V09 are therefore reported as direct lane evidence
+  for the same source tree, not as source-hash-interchangeable with the V02
+  calibration artifact for `cd0fc70`.
+- Host: macOS 27.2.0 arm64; Xcode 27.2; Swift 6.4.2. ASan and TSan ran with
+  full host access so the privilege regression precondition was not stripped
+  by the workspace sandbox.
+- Pinned binary: TagLib 2.3.1-r2 XCFramework.
+
+Evidence directories:
+
+- V05: `.build/acceptance-evidence/V05-20261210T024246Z/`
+- V06: `.build/acceptance-evidence/V06-20261210T024817Z/`
+- V07: `.build/acceptance-evidence/V07-20261210T025234Z/`
+- V08: `.build/acceptance-evidence/V08-20261210T025519Z/`
+- V09: `.build/acceptance-evidence/V09-20261210T025620Z/`
+- V10: `.build/acceptance-evidence/V10-20261210T025724Z/`
+
+### Method and results
+
+#### V05 - AddressSanitizer
+
+```sh
+swift test --disable-sandbox --disable-keychain --disable-netrc \
+  --sanitize=address
+```
+
+- Exit: `1`; log `asan.log`.
+- 400 tests in 80 suites; one issue:
+  `NativeOwnershipFollowupTests.encoderOwnersDoNotConsumeEachOthersLegacyStorage`
+  at line 84, the same F-02 projection failure (`"Settings"` instead of
+  `"Settings; second"`).
+- No `ERROR: AddressSanitizer` or `SUMMARY: AddressSanitizer` diagnostic was
+  found.
+- Instrumentation boundary: the pinned precompiled TagLib XCFramework is not
+  ASan-instrumented; package Swift/Objective-C++ code is instrumented.
+
+#### V06 - ThreadSanitizer
+
+```sh
+swift test --disable-sandbox --disable-keychain --disable-netrc \
+  --sanitize=thread
+```
+
+- Exit: `1`; log `tsan.log`.
+- 400 tests in 80 suites; the same F-02 failure at line 84.
+- No `WARNING: ThreadSanitizer` or `SUMMARY: ThreadSanitizer` diagnostic was
+  found.
+- Instrumentation boundary: the pinned precompiled TagLib XCFramework is not
+  TSan-instrumented; package Swift/Objective-C++ code is instrumented.
+
+#### V07 - Standalone public consumers
+
+```sh
+bash scripts/validate-consumers.sh
+```
+
+- Exit: `0`; log `consumers.log`.
+- `TagLibAudioMetadata consumer OK: real facade write/native/audio/stale checks`
+- `TagLibAudioMetadata low-level consumer OK: real bridge write/native/audio checks`
+- Both consumers used the declared public products, without `@testable` access.
+
+#### V08 - Minimum macOS platform builds
+
+```sh
+SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
+swift build --disable-keychain --disable-netrc \
+  --triple arm64-apple-macosx13.0 --sdk "$SDK_PATH" \
+  --scratch-path .build/v08-full-arm64
+swift build --disable-keychain --disable-netrc \
+  --triple x86_64-apple-macosx13.0 --sdk "$SDK_PATH" \
+  --scratch-path .build/v08-full-x86_64
+```
+
+- Restricted-sandbox attempts failed before compilation with
+  `sandbox-exec: sandbox_apply: Operation not permitted`; full-access retries
+  exited `0` for both architectures.
+- Verified objects:
+  - arm64: `platform MACOS`, `minos 13.0`
+  - x86_64: `platform MACOS`, `minos 13.0`
+- These are compile/link checks. The minimum-build commands do not add the
+  repository's strict warning flags; the separate strict build remains the
+  warning gate. No minimum-OS runtime was exercised.
+
+#### V09 - Minimum iOS platform builds
+
+```sh
+IPHONE_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+SIM_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+swift build --disable-keychain --disable-netrc \
+  --triple arm64-apple-ios16.0 --sdk "$IPHONE_SDK" \
+  --scratch-path .build/v09-device
+swift build --disable-keychain --disable-netrc \
+  --triple arm64-apple-ios16.0-simulator --sdk "$SIM_SDK" \
+  --scratch-path .build/v09-sim-arm64
+swift build --disable-keychain --disable-netrc \
+  --triple x86_64-apple-ios16.0-simulator --sdk "$SIM_SDK" \
+  --scratch-path .build/v09-sim-x86_64
+```
+
+- Exit: `device=0`, `sim-arm64=0`, `sim-x86_64=0`.
+- Verified objects:
+  - device arm64: `platform IOS`, `minos 16.0`
+  - simulator arm64: `platform IOSSIMULATOR`, `minos 16.0`
+  - simulator x86_64: `platform IOSSIMULATOR`, `minos 16.0`
+- Binary identity: the current pinned TagLib 2.3.1-r2 XCFramework was used
+  as-is; no candidate binary was approved or substituted.
+- These are compile/link checks, not device, simulator-runtime, Archive or
+  distribution evidence.
+
+#### V10 - Independent acceptance
+
+V10 is **rejected / candidate not accepted**.
+
+- V05 and V06 reproduce F-02; they add no sanitizer finding but cannot override
+  the V03/V04 failure.
+- V07 passes both consumers.
+- V08 and V09 pass their compile/link checks under the documented triples.
+- F-02 remains open in the public MP4 encoder-settings projection. No production
+  or test repair was made in V05-V10, and no release tag or binary publication
+  is justified.
+- V10 does not accept the candidate on the strength of V07-V09. The source-bound
+  V03/V04 gates remain the deciding evidence, and they rejected `cd0fc70`.
+- F-03 (stale "41-defect calibration" text in `docs/operations/TESTING.md`
+  lines 24 and 50) remains an open documentation issue; V02-V04 already recorded
+  it. It is not repaired by this addendum.
+
+### Verification summary
+
+| Lane | Result | Evidence |
+| --- | --- | --- |
+| V05 ASan full suite | **rejected** | exit `1`; 400 tests/80 suites; one F-02 issue; no ASan diagnostic |
+| V06 TSan full suite | **rejected** | exit `1`; 400 tests/80 suites; one F-02 issue; no TSan diagnostic |
+| V07 public consumers | **passed** | exit `0`; facade and low-level consumers OK |
+| V08 macOS 13 arm64/x86_64 | **passed compile/link** | exit `0` both; objects `MACOS`/`minos 13.0` |
+| V09 iOS 16 device/simulator | **passed compile/link** | exit `0` all three; objects `IOS`/`IOSSIMULATOR` `minos 16.0` |
+| V10 acceptance | **rejected** | F-02 open; candidate not accepted |
+
+### Remaining limitations
+
+- V05/V06 ran on `e953ee6`, a documentation-only descendant of `cd0fc70`;
+  their manifest source hash is not identical to the V02 calibration hash.
+- The pinned TagLib XCFramework is not sanitizer-instrumented, so ASan/TSan
+  do not cover upstream TagLib internals.
+- V08/V09 are compile/link evidence only. No minimum-OS runtime, iOS device,
+  simulator runtime, Archive, App Store, Transporter, distribution or
+  cross-machine validation was performed.
+- F-02 remains the acceptance blocker. Any repair changes the source hash and
+  requires a fresh V02 calibration followed by V03/V04 and, where applicable,
+  V05-V10.
