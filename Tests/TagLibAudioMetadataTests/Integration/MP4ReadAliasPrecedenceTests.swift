@@ -245,6 +245,34 @@ struct MP4ReadAliasPrecedenceTests {
         }
     }
 
+    @Test func multiValueEncoderAliasKeepsEveryValue() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}too", type: "stringList", remove: true),
+                .init(key: Self.freeformPrefix + "ENCODING", type: "stringList",
+                      values: ["Settings", "second"]),
+            ], at: url)
+
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).encoderSettings
+                == "Settings; second")
+        }
+    }
+
+    @Test func nativeEncoderSettingsPrecedesMultiValueAlias() throws {
+        try withM4A { url in
+            try seed([
+                .init(key: "\u{00A9}too", type: "stringList", values: ["NativeSettings"]),
+                .init(key: Self.freeformPrefix + "ENCODING", type: "stringList",
+                      values: ["AliasSettings", "second"]),
+            ], at: url)
+
+            #expect(try TagLibMetadataExtractor.extractMetadata(from: url).encoderSettings
+                == "NativeSettings")
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).encoderSettings
+                == "NativeSettings")
+        }
+    }
+
     @Test func unrelatedBasicEditPreservesConflictingAtomsAndReads() throws {
         try withM4A { url in
             try seed(conflictingAtoms(), at: url)

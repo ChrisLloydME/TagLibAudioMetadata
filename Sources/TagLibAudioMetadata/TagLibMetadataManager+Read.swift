@@ -230,11 +230,17 @@ extension TagLibMetadataManager {
         func freeformAliasText(_ descriptions: [String]) -> String? {
             // Registered alias spellings are matched case-insensitively. The
             // exact canonical spelling wins first, in registered order;
-            // otherwise the first matching atom in native order is used.
+            // otherwise the first matching atom in native order is used. A
+            // matched owner keeps every native value, matching the scalar
+            // projection of a native atom such as ©too.
+            func joinedValue(_ values: [String], fallback: String?) -> String? {
+                let raw = values.isEmpty ? fallback : values.joined(separator: "; ")
+                return nonEmpty(raw)
+            }
             for description in descriptions {
                 let key = "----:com.apple.iTunes:\(description)"
                 if let atom = structured.mp4Atoms.first(where: { $0.key == key }),
-                   let value = nonEmpty(atom.values.first ?? atom.value) {
+                   let value = joinedValue(atom.values, fallback: atom.value) {
                     return value
                 }
             }
@@ -243,13 +249,13 @@ extension TagLibMetadataManager {
                       descriptions.contains(where: {
                           description.caseInsensitiveCompare($0) == .orderedSame
                       }),
-                      let value = nonEmpty(atom.values.first ?? atom.value) else { continue }
+                      let value = joinedValue(atom.values, fallback: atom.value) else { continue }
                 return value
             }
             for description in descriptions {
                 let expected = "----:com.apple.iTunes:\(description)".uppercased()
                 if let entry = rawDump.properties.first(where: { $0.key.uppercased() == expected }),
-                   let value = nonEmpty(entry.values.first) {
+                   let value = joinedValue(entry.values, fallback: nil) {
                     return value
                 }
             }
