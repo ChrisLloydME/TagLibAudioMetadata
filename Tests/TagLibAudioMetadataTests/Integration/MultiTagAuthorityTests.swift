@@ -232,6 +232,13 @@ struct MultiTagAuthorityTests {
             }
             #expect(!stage.staged)
             #expect(try Data(contentsOf: url) == before)
+
+            try TagLibMetadataManager.eraseAllMetadataWithVerification(from: url)
+            let erased = try Self.splitID3(Data(contentsOf: url))
+            #expect(erased.tag.isEmpty)
+            let native = try IndependentFLACProbe.read(erased.body)
+            #expect(native.comments.isEmpty)
+            #expect(native.audio == (try IndependentFLACProbe.read(audio)).audio)
         }
     }
 

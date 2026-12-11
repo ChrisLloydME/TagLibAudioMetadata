@@ -685,7 +685,7 @@ extension TagLibMetadataManager {
 
         var warnings: [String] = []
         let format = capability(forExtension: url.pathExtension)?.identifier
-        if ["mp4", "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff"].contains(format ?? "") {
+        if ["mp4", "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff", "flac"].contains(format ?? "") {
             // Strip directly when an intermediate edit would normalize or
             // reject metadata the native wipe can remove in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
@@ -748,7 +748,7 @@ extension TagLibMetadataManager {
 
     nonisolated private static func shouldWipeNativeMetadataContainer(for url: URL) -> Bool {
         switch url.pathExtension.lowercased() {
-        case "flac", "ape", "wv", "mpc", "wma", "asf":
+        case "ape", "wv", "mpc", "wma", "asf":
             return true
         default:
             return false
