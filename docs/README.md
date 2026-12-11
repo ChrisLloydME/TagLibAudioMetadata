@@ -1,6 +1,6 @@
 # Documentation hub
 
-This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the `0.8.4` release source, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The current release, `0.8.4` (2026-11-30), adds the public native MP4 editor and byte-preserving `ilst` writes while retaining mapping contract 2.2 and the TagLib binary. The `0.8.4` release source is `5ec8ab9`; the release commit changes documentation only. The previous release, `0.8.3` (tag `ebd21c7`), corrected Store ID validation and preservation; `0.8.2` (tag `6b03cb9`) fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`) changed numbering behavior; `0.8.0` (tag `9e986eb`) remains the explicitly breaking release. Historical evidence lives under [records](records/README.md).
+This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the unreleased source after the `0.8.4` release, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The latest published release remains `0.8.4` (2026-11-30), which added the public native MP4 editor and byte-preserving `ilst` writes while retaining mapping contract 2.2 and the TagLib 2.3.1-r2 binary. The `0.8.4` release source is `5ec8ab9`; the release commit changes documentation only. The current unreleased source ends at `14e8d7c` for code and tests; later commits are documentation only. That work changes tag ownership, legacy promotion, ID3v2.2/2.3 safety, MP4 integer bounds, structured container writes, read validation and erase, and pins the `taglib-binary-2.3.1-r3` binary. The previous release, `0.8.3` (tag `ebd21c7`), corrected Store ID validation and preservation; `0.8.2` (tag `6b03cb9`) fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`) changed numbering behavior; `0.8.0` (tag `9e986eb`) remains the explicitly breaking release. Historical evidence lives under [records](records/README.md).
 
 The source code, `Package.swift`, and the test target are the final authority for behavior and dependency identity. Generated reference pages are views of that source. If a current document and the code disagree, the code wins and the document must be fixed. If a historical record and current behavior disagree, the record is still correct for its revision.
 
@@ -8,17 +8,26 @@ The source code, `Package.swift`, and the test target are the final authority fo
 
 | Item | State |
 | --- | --- |
-| Current release | `0.8.4`, declared 2026-11-30 |
+| Latest published release | `0.8.4`, tag `0.8.4`, declared 2026-11-30 |
 | Release source | `5ec8ab9`; release preparation changes documentation only |
-| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`: numbering-contract repairs, consumers, focused sanitizers, five minimum-platform builds); no new campaign was recorded for `0.8.2`, `0.8.3` or `0.8.4` |
+| Current source | Unreleased post-`0.8.4` work: code/tests `14e8d7c`; later commits are documentation only |
+| Latest accepted source | `a84e23d` (post-`0.8.4` full package campaign: Debug, Release, 45/45 calibration, ASan, TSan, consumers, five platform builds, privilege regression) |
 | Previous release | `0.8.3`, tag `ebd21c7`, declared 2026-11-25; release source `5b0bf5f` |
-| Published binary identity | TagLib 2.3.1-r2; unchanged from `0.7.3` |
-| Documentation scope | Current `0.8.4` release source and [release-specific changes](operations/MIGRATION.md) |
-| Install target | `0.8.4` for production |
+| Package release tags after 0.8.4 | None. The separate binary tag `taglib-binary-2.3.1-r3` is not a package release. |
+| Published binary identity | `0.8.4` uses TagLib 2.3.1-r2; the current unreleased source pins `taglib-binary-2.3.1-r3` (checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`). |
+| Documentation scope | Current unreleased source, the latest published release boundary, and [consumer-visible changes](operations/MIGRATION.md) |
+| Install target | `0.8.4` for production; current `main` only for evaluation |
 
-Version `0.8.4` is a feature update. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap native MP4 atoms, and changes MP4 preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. It removes no public signature, and mapping contract `AM-TLAM-MAPPING-2.2`, every registered native target and the TagLib 2.3.1-r2 binary are unchanged. See [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Preservation](explanation/PRESERVATION.md#mp4-ilst-byte-preservation), [Status](operations/STATUS.md) and the [changelog](../CHANGELOG.md). Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
+Version `0.8.4` is a feature update. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch` for the 15 writable non-PropertyMap native MP4 atoms, and changes MP4 preservation so untouched `ilst` atoms are replayed byte-for-byte or the save rejects. It removes no public signature, and mapping contract `AM-TLAM-MAPPING-2.2`, every registered native target and the TagLib 2.3.1-r2 binary are unchanged. The unreleased work after `0.8.4` is not part of that release: it moves the binary to r3 and changes read ownership, write validation, preservation and erase behavior. See [Migration](operations/MIGRATION.md#unreleased-changes-after-0-8-4), [Preservation](explanation/PRESERVATION.md), [Status](operations/STATUS.md) and the [changelog](../CHANGELOG.md). Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
 
 ## Reading paths
+
+### I am evaluating the current unreleased source
+
+1. [Migration: unreleased changes](operations/MIGRATION.md#unreleased-changes-after-0-8-4) — the post-`0.8.4` ownership, write, binary and reader changes and their actions.
+2. [Status](operations/STATUS.md) — the last accepted source, what the current source does and does not establish, and the open acceptance gate.
+3. [Testing](operations/TESTING.md) — current suite counts, the frozen gate floors, and evidence limits.
+4. [Changelog: Unreleased](../CHANGELOG.md#unreleased) — the itemized post-release changes.
 
 ### I am adopting the package
 
@@ -57,7 +66,7 @@ Version `0.8.4` is a feature update. It adds `MetadataSnapshot.editableMP4Fields
 2. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change.
 3. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1) — the 0.8.1 numbering behavior changes and their migration actions.
 4. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change.
-5. [Status](operations/STATUS.md) — the latest recorded package-only Debug acceptance at `558df00` and its limits.
+5. [Status](operations/STATUS.md) — the latest accepted post-`0.8.4` source `a84e23d`, the current source's partial evidence, and their limits.
 6. [Write semantics](explanation/PRESERVATION.md#number-pairs-and-native-bounds) — automatic resolution, explicit-zero intent and provenance retirement.
 7. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — the expanded contract lane and current evidence.
 8. [Engineering record](records/remediation/REM-2026-11-17-numbering-contract-repairs.md) — the repair campaign and finding dispositions.
@@ -97,10 +106,11 @@ For the normative mapping policy, read the [mapping contract](reference/MAPPING_
 
 ## Release contents
 
-Version `0.8.4` is the current release. Each row links to its own evidence, and the migration guides own the consumer-visible deltas.
+Version `0.8.4` is the latest published release; the first row summarizes the unreleased work after it. Each row links to its own evidence, and the migration guides own the consumer-visible deltas.
 
 | Change | What it covers | Evidence |
 | --- | --- | --- |
+| **Unreleased** post-`0.8.4` work | r3 binary; authoritative tag ownership and read precedence; legacy promotion and date preservation; primary ID3v2.2/TrueAudio v2.3 rejection; MP4 integer bounds; structured, WAV, ASF and tracker write validation; native ID3/FLAC/XM erase; read and staging hardening | [Migration](operations/MIGRATION.md#unreleased-changes-after-0-8-4), [Status](operations/STATUS.md), [changelog](../CHANGELOG.md#unreleased), [acceptance record](records/verification/VER-2026-12-11-post-0.8.4-gate.md) |
 | **`0.8.4`** MP4 metadata editor and preservation | Native projection and one version-guarded transaction for the 15 writable non-PropertyMap MP4 atoms plus raw deltas; untouched `ilst` bytes, locales, duplicates and order are preserved or the save rejects; projected-key freeform reconciliation and non-canonical alias rejection | [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [changelog](../CHANGELOG.md#0-8-4-2026-11-30), [remediation record](records/remediation/REM-2026-11-29-mp4-editor-preservation.md) |
 | **`0.8.3`** Store ID validation | Destination-native Store ID widths: full text-backed IDs, 64-bit MP4 Album/Catalog atoms, and the 32-bit MP4 Artist/Genre bound; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [changelog](../CHANGELOG.md), [native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) |
 | **`0.8.2`** MP4 diagnostic formatting | Native-type dispatch for MP4 ItemMap diagnostic values, with cover image count and per-image byte sizes; no public signature, mapping or binary change | [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [changelog](../CHANGELOG.md), [raw metadata output](guide/READING.md#read-raw-metadata) |

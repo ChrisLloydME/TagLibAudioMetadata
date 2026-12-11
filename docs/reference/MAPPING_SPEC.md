@@ -1,6 +1,6 @@
 # Native mapping contract
 
-Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation, without changing the contract ID or registered target layouts. See [Migration](../operations/MIGRATION.md) for release-specific changes.
+Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation. The current unreleased source keeps the contract ID while correcting the ASF Content Description shape, the RIFF INFO track target and the AIFF RIFF INFO surface, narrowing MP4 integer widths and treating flagged ID3v2.3 date frames as read-only. See [Migration](../operations/MIGRATION.md) for release-specific and unreleased changes.
 
 The package-side source of truth is code:
 
@@ -130,7 +130,7 @@ Semantic `.comment` and `.lyrics` use their native container owner: qualified ID
 
 ## 8. Format behavior and evidence
 
-The package exposes ID3v2, MP4, Xiph, APE, ASF, RIFF INFO, and fallback PropertyMap surfaces according to the selected format family. Typed and Basic writes never select `.riffInfo`: `FormatCapability.metadataFieldFormats` omits it, so WAV and AIFF semantic writes use ID3v2 while RIFF INFO is preserved. A raw merge can still update an INFO key that TagLib exposes through its PropertyMap (for example `TITLE`), and a raw RIFF ID such as `INAM` is not an INFO PropertyMap key. Container dispatch and the declared support matrix are in [Formats](FORMATS.md) and [Bridge reference](BRIDGE.md).
+The package exposes ID3v2, MP4, Xiph, APE, ASF, RIFF INFO, and fallback PropertyMap surfaces according to the selected format family. Typed and Basic writes never select `.riffInfo`: `FormatCapability.metadataFieldFormats` omits it, so WAV semantic writes use ID3v2 while RIFF INFO is preserved, and AIFF/AIFF-C have no RIFF INFO surface. A raw merge can still update an INFO key that TagLib exposes through its PropertyMap (for example `TITLE`), and a raw RIFF ID such as `INAM` is not an INFO PropertyMap key. Container dispatch and the declared support matrix are in [Formats](FORMATS.md) and [Bridge reference](BRIDGE.md).
 
 Evidence is layered:
 
@@ -204,6 +204,20 @@ Version `0.8.4` keeps contract 2.2 and every native target registration. It adds
 ### Post-0.8.4 MP4 integer repair
 
 The F-10 repair on `fix-and-rework` narrows the MP4 destinations for `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` from the prior `UInt32.max` advertisement to `0...Int32.max`. The pinned TagLib codec renders these owners as four-byte QuickTime signed type-21 integers; the package's own unsigned readback was masking the external negative interpretation. `plID` and `cnID` remain eight-byte type-21 owners through `Int.max`. The repair applies to typed patches, Basic through the typed planner, the MP4 editor for its exposed IDs, direct structured atoms and the low-level full-model writer for `atID`/`geID`. The one-byte `stik` signed-wire finding is explicitly deferred; see [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md) and [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md).
+
+### Post-0.8.4 ownership and target corrections
+
+The current unreleased source keeps contract 2.2 and the same semantic field identities, but corrects target descriptors that did not match the pinned codecs:
+
+- ASF `Author` (`ARTIST`) and `Description` (`COMMENT`) register as single-valued Content Description attributes instead of text arrays. Repeatable ASF attributes remain available through typed custom fields, raw arrays and `StructuredMetadata.asfAttributes`.
+- The RIFF INFO track target is `IPRT`, not the nonstandard `ITRK` reading.
+- AIFF/AIFF-C no longer register a RIFF INFO surface; they retain ID3v2.
+- MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` are capped at `Int32.max`; `plID`/`cnID` remain 64-bit; BPM and movement are capped at `32767`.
+- The track/disc schema minimum moved from `1` to `0` so a zero component can express removal. Zero is not a stored track/disc value; the component is cleared, and the pair rules in section 4 decide whether a total-only pair survives.
+- ID3v2.3 date frames carrying status, format or grouping flags are read-only and report `read_only_reject`, not `supported`.
+- The dependency pin moved to `taglib-binary-2.3.1-r3`. This changes the resolved binary, not the mapping contract or native target set.
+
+These are corrections to the existing contract, not a new contract ID or native target namespace. The generated [mapping matrix](MAPPING_MATRIX.md) and [field reference](FIELDS.md) are the exact current targets. Read ownership is also stricter: MPEG uses `ID3v2 > APEv2 > ID3v1`, TrueAudio uses `ID3v2 > ID3v1`, canonical ID3v2 frames outrank `TXXX` aliases, and MP4 native atoms outrank registered freeform aliases. See [Migration](../operations/MIGRATION.md#unreleased-changes-after-0-8-4) for consumer actions.
 
 ## Related references
 

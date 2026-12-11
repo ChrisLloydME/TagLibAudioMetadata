@@ -128,7 +128,7 @@ Number pairs use container-aware paths:
 - generic/Xiph formats use separate number/total keys;
 - ASF combines totals into native text attributes.
 
-Track/disc integers begin at one; movement and BPM begin at zero. Native `trkn`/`disk` pairs are authoritative on MP4. Ordinary typed, Basic and number-text edits resolve an explicit component first, then a valid canonical sibling, then unambiguous legacy evidence, and retire recognized private `AUDIOMATOR_*_TEXT`/`TAGLIBAUDIOMETADATA_*_TEXT` provenance of the edited group in the same staged transaction. Untouched groups keep their provenance; missing components with opaque or conflicting private evidence reject rather than guess. Numeric writes never create or rename these atoms. Dedicated number-text APIs are the explicit formatted-input path, and the normalization plan remains available for headless cleanup.
+Track/disc integers accept zero as explicit removal and otherwise begin at one; movement and BPM begin at zero. Native `trkn`/`disk` pairs are authoritative on MP4. Ordinary typed, Basic and number-text edits resolve an explicit component first, then a valid canonical sibling, then unambiguous legacy evidence, and retire recognized private `AUDIOMATOR_*_TEXT`/`TAGLIBAUDIOMETADATA_*_TEXT` provenance of the edited group in the same staged transaction. Untouched groups keep their provenance; missing components with opaque or conflicting private evidence reject rather than guess. Numeric writes never create or rename these atoms. Dedicated number-text APIs are the explicit formatted-input path, and the normalization plan remains available for headless cleanup.
 
 `BasicMetadata` has replacement semantics only for fields the Basic replacement path actually writes. It preserves untouched multi-value arrays through exact native collections, restores unchanged native ID3 comment/lyric collections, and carries Xiph/APE text keys through their exact physical spelling. Other opaque or unmodeled data may survive because TagLib saves the native tag, but it is not reconstructed from the Basic model. `BasicMetadata` multi-value scalars are display strings with format-dependent separators and are not a lossless array representation. Removing a custom dictionary key does not request deletion; callers use `MetadataPatchValue.remove`.
 
@@ -181,6 +181,8 @@ A process-wide recursive mutex covers TagLib object lifetimes and Objective-C ob
 | `.../TagLibMetadataManager+Structured.swift` | Structured conversion, validation, write, verification. |
 | `.../TagLibMetadataManager+Verification.swift` | Verification helpers, warning construction, raw normalization, explicit provenance. |
 | `Sources/CTagLibBridge/Internal/TLLegacyID3Dates.inc` | Reads literal legacy v2.3 date slots before engine synthesis. |
+| `Sources/CTagLibBridge/Internal/TLTrackerCommentWrites.inc` | S3M/IT/XM fixed-slot comment layout and writes. |
+| `Sources/CTagLibBridge/Internal/TLASFTextWrites.inc` | ASF attribute ordering, repeated text and validation. |
 | `.../MetadataSnapshotPatch.swift` | `MetadataPatch`, typed patch validation and application. |
 | `.../MP4MetadataEditor.swift` | `editableMP4Fields` projection and the native-plus-raw MP4 editor transaction. |
 | `.../RawMetadataPatch.swift` | Exact raw delta validation, application, and verification. |
@@ -189,6 +191,7 @@ A process-wide recursive mutex covers TagLib object lifetimes and Objective-C ob
 | `.../MetadataMapping.swift` | Native family, storage, shape, target, and capability vocabulary. |
 | `.../MetadataMappingCatalog.swift` | Declarative semantic-to-native target table (source of truth). |
 | `.../MetadataAudioContentIdentity.swift` | Opt-in bounded audio scanner and guarded-write checks. |
+| `.../TrackerCommentSlots.swift` | S3M/IT/XM fixed-slot comment encoding and validation. |
 | `.../TagLibMetadataModels.swift` | Basic, raw, structured, policy, and error models. |
 | `.../MetadataFieldSchema.swift` | Public field keys, schema, mappings, and registry lookups. |
 | `.../FormatCapability.swift` | Capability model and field-level support queries. |
@@ -219,7 +222,7 @@ The single SwiftPM test target is organized physically by layer:
 - `Performance/` contains opt-in, non-gating throughput experiments.
 - Root-level tests cover public Objective-C selectors, Swift nested types, current version-aware function references, and console-diagnostics hygiene.
 
-`scripts/validate-contracts.sh` is the canonical acceptance lane. It runs the policy regressions and public-surface/catalog reconciliation, requires a source-bound calibration result that killed the 41 review-defined faults, then runs the complete Debug or Release suite with strict warnings through `scripts/validate-tests.sh`. The resulting evidence under `.build/test-evidence/` includes before/after manifests, framework summaries, scenario records, and a summary; `scripts/summarize-test-run.py` fails closed on changed source identity, missing framework summaries, unexpected skips, missing matrices/oracles/adapters, case-count shrinkage, or named failures. `scripts/tests/` holds the gate-policy regressions. This hierarchy communicates failure semantics without multiplying XCTest targets or changing test discovery. See [Testing](../operations/TESTING.md) and [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md).
+`scripts/validate-contracts.sh` is the canonical acceptance lane. It runs the policy regressions and public-surface/catalog reconciliation, requires a source-bound calibration result that killed the 45 review-defined faults, then runs the complete Debug or Release suite with strict warnings through `scripts/validate-tests.sh`. The resulting evidence under `.build/test-evidence/` includes before/after manifests, framework summaries, scenario records, and a summary; `scripts/summarize-test-run.py` fails closed on changed source identity, missing framework summaries, unexpected skips, missing matrices/oracles/adapters, case-count shrinkage, or named failures. `scripts/tests/` holds the gate-policy regressions. This hierarchy communicates failure semantics without multiplying XCTest targets or changing test discovery. See [Testing](../operations/TESTING.md) and [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md).
 
 ## Declared capabilities and read lookup costs
 

@@ -1,23 +1,103 @@
 # Compatibility and migration
 
-## Post-0.8.4 MP4 integer repair
+This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases and from the latest release to the current unreleased source. Version `0.8.4` (2026-11-30) is the latest published release; `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
-The F-10 repair on `fix-and-rework` narrows MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` to `0...Int32.max`. These six owners use four-byte QuickTime signed type-21 atoms; the former `UInt32.max` allowance produced negative signed values for external readers even though the package's TagLib-based readback returned the original positive number. Typed `MetadataPatch`, Basic through the typed planner, `applyMP4MetadataEditorPatch` for its exposed IDs, low-level full-model `writeMetadata` for `atID`/`geID`, and structured `mp4Atoms` writes now enforce the same limit. Values above `Int32.max` reject before staging and leave the original file unchanged.
+The current `main` branch is unreleased post-`0.8.4` work ending at `14e8d7c` for code and tests. It pins `taglib-binary-2.3.1-r3`, adds no public API removal, and changes read ownership, write validation, preservation, erase and reader behavior. The last complete package campaign accepted `a84e23d`; current `14e8d7c` is not fully accepted. Use `0.8.4` for production.
 
-`plID` and `cnID` retain their eight-byte signed type-21 representation and nonnegative input range through `Int.max`. Non-MP4 text-backed destinations keep their existing wider schema ranges. The one-byte `stik` media-kind value remains `0...255` for API compatibility and is explicitly deferred: external readers may interpret `128...255` as negative. See [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md) and [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md).
+## Unreleased changes after 0.8.4
 
-### Migration actions
+| Area | Consumer-visible change |
+| --- | --- |
+| Binary identity | Current source pins TagLib 2.3.1-r3; `0.8.4` and earlier releases use r2. The r3 iOS slices carry deployment and supported-platform metadata. |
+| Read ownership | MPEG follows `ID3v2 > APEv2 > ID3v1`; TrueAudio follows `ID3v2 > ID3v1`; canonical ID3v2 frames outrank `TXXX`; MP4 native atoms outrank freeforms; WAV uses RIFF INFO `ICRD` only when ID3v2 has no year; AIFF/AIFF-C have no RIFF INFO surface. |
+| Legacy promotion | First MPEG and FLAC edits promote legacy date owners without discarding the original secondary tag bytes. FLAC erase does not promote legacy dates. |
+| Tag boundaries | Ordinary writes reject a primary ID3v2.2 tag, an existing ID3v2.3 TrueAudio tag, and a clear that would leave a primary ID3, Xiph or APEv2 tag empty while a secondary tag remains. WAV clears that would expose retained RIFF INFO values reject before staging. |
+| Number intent | Typed track/disc `.integer(0)` removes the selected component; it is not a stored zero. A zero number with a positive total keeps the total-only pair where supported, and both zero clear the pair. Low-level `writeTrackNumberText` uses `nil` for unchanged and an empty string for removal. |
+| Native widths | MP4 `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` are limited to `0...Int32.max`; MP4 BPM and movement to `0...32767`. `plID`/`cnID` remain eight-byte signed atoms through `Int.max`. |
+| Structured and container writes | Duplicate normalized structured property keys reject; ID3 frame grammar is enforced; empty text means removal; typed fields beat auxiliary `fields`; structured Xiph/APE `YEAR`/`DATE` is a delta over the named owner; ASF structured `YEAR`/`DATE` rejects; multi-value WAV INFO raw writes reject; repeated ASF attributes preserve order where representable; S3M/IT comments use fixed slots and the IT song message. |
+| Erase and hardening | Native ID3 frames and artwork, FLAC `PICTURE` blocks and XM fields are removed by verified erase. Nonregular reads reject before the TagLib lock, symlink probes do not follow the link, pathless file URLs reject, and staging names no longer embed the source basename. |
+| Errors | `MetadataValidationError` gains `unsupportedVerificationTextField` for low-level verification contexts, and structured reads report `TagLibManagerError.fileChanged` for a mid-extraction change. Exhaustive switches need a new case or a wildcard. |
+
+### MP4 integer repair
+
+The F-10 repair narrows MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` to `0...Int32.max`. These six owners use four-byte QuickTime signed type-21 atoms; the former `UInt32.max` allowance produced negative signed values for external readers even though the package's TagLib-based readback returned the original positive number. Typed `MetadataPatch`, Basic through the typed planner, `applyMP4MetadataEditorPatch` for its exposed IDs, low-level full-model `writeMetadata` for `atID`/`geID`, and structured `mp4Atoms` writes now enforce the same limit. Values above `Int32.max` reject before staging and leave the original file unchanged.
+
+`plID` and `cnID` retain their eight-byte signed type-21 representation and nonnegative input range through `Int.max`. Non-MP4 text-backed destinations keep their existing wider schema ranges. The one-byte `stik` media-kind value remains `0...255` for API compatibility and is explicitly deferred: external readers may interpret `128...255` as negative. MP4 BPM (`tmpo`) and movement (`©mvi`/`©mvc`) reject above `32767` before staging. See [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md) and [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md).
+
+#### Migration actions
 
 1. Reject or clamp UI input for MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` at `Int32.max` instead of `UInt32.max`.
 2. Keep MP4 Album and Catalog IDs (`plID`/`cnID`) on their existing nonnegative `Int` range.
 3. Expect `MetadataPatchValidationError.integerOutOfRange` for typed/Basic/editor overflows and an explicit low-level or structured rejection for the corresponding bridge surfaces.
 4. If you use `stik` values above `127`, revalidate them with the external reader you depend on; the package has not changed that adjacent representation.
 
-## Post-0.8.4 ID3v2.3 flag and UTF-8 policy
+### ID3v2.3 flag and UTF-8 policy
 
 Date frames carrying ID3v2.3 status, format, or grouping flags remain readable, but facade writes reject before staging and leave the original bytes unchanged. Unrelated writes report `unsupportedWritePolicy`; typed date edits still report the earlier date-field rejection. The pinned TagLib save path cannot retain those frame headers. The contract entry `C-ID3-V23-FLAGS` now advertises this as a `read_only_reject` outcome instead of `supported`.
 
 Nonstandard ID3v2.3 date text using encoding byte `3` (UTF-8) is accepted on read. Unrelated writes preserve the date values when TagLib can retain them, while independent date edits remain read-only. This is a compatibility decision for non-strict taggers, not a claim that UTF-8 is the standard v2.3 date encoding.
+
+#### Migration actions
+
+1. Treat flagged ID3v2.3 date frames as read-only and surface the rejection instead of retrying with a different encoding.
+2. Do not use nonstandard UTF-8 v2.3 date text as evidence that an independent date edit is supported.
+
+### Tag ownership and read precedence
+
+MPEG containers (MP3, MP2 and raw AAC) now select one highest-priority non-empty tag: ID3v2, then APEv2, then ID3v1. A non-empty ID3v2 tag does not leak absent fields or years from a secondary APEv2 or ID3v1 tag. ID3v1-only MPEG and TrueAudio read Basic YEAR from ID3v1, and an APEv2-only MPEG reads its literal YEAR and DATE independently. TrueAudio uses `ID3v2 > ID3v1`. Canonical ID3v2 frames (`TPUB`, `TPE3`, `TSRC`, `UFID`, and `TRCK`/`TPOS`/`MVIN` slash totals) outrank synonymous `TXXX` aliases regardless of physical frame order. On MP4, native atoms outrank registered freeform aliases; exact spelling and registered order break ties. A present native `rtng` code remains authoritative even when unknown.
+
+FLAC, APE-family files and raw AAC keep one authoritative tag while preserving secondary tags during ordinary edits. WAV reads Basic YEAR from RIFF INFO `ICRD` only when ID3v2 supplies no year. AIFF/AIFF-C no longer advertise a RIFF INFO surface. FLAC reports `id3v2MajorVersion == nil` when its primary surface is Xiph and a legacy ID3 tag is present.
+
+#### Migration actions
+
+1. Stop reconstructing a complete model from a secondary tag; absent ID3v2 fields now stay absent.
+2. Query the concrete `StructuredMetadata.id3v2MajorVersion` and raw key owners instead of inferring ownership from an extension-level capability.
+3. If you edit raw MP4 keys, address the exact visible freeform or native atom; alias precedence is read-side, not permission to synthesize a duplicate.
+
+### Legacy promotion and date preservation
+
+The first MPEG edit promotes the authoritative ID3v1 year and the independent APEv2 YEAR/DATE, WORK and CONTENTGROUP values into ID3v2 frames. Explicit YEAR and DATE values are written independently, and the original ID3v1/APEv2 bytes are retained. Removing the visible raw `DATE` key from an ID3v1-only file clears the inherited year in the new ID3v2 tag. On FLAC, a first text edit promotes dates from the authoritative legacy tag into Xiph while retaining the original ID3 bytes; ambiguous ownership such as concurrent `TDAT` and `TXXX(DATE)` sources rejects before staging. FLAC verified erase does not promote legacy dates.
+
+#### Migration actions
+
+1. Re-read the file after the first promotion instead of assuming the original secondary tag disappeared.
+2. Resolve ambiguous FLAC legacy dates explicitly; do not retry around the rejection.
+3. Use explicit year/date fields when the desired owner differs from the legacy value.
+
+### Write boundaries, structured payloads and tracker slots
+
+Ordinary writes reject a primary ID3v2.2 tag on the ID3 containers and an existing ID3v2.3 TrueAudio tag; verified erase remains the supported removal path. A write that would leave a primary ID3, Xiph or APEv2 tag empty while a non-empty secondary tag remains rejects before staging. WAV typed/Basic clears that would expose a retained RIFF INFO value reject; raw multi-value requests for a single-valued INFO key reject before mutation. FLAC legacy-date promotion that cannot preserve the existing owners rejects.
+
+Typed track/disc `.integer(0)` is explicit removal of that component, not a stored zero. A zero number with a positive total keeps a total-only pair where the container supports it; a zero total keeps a positive number; both zero clear the pair. Basic and low-level components follow the same intent, but an unchanged zero in a Basic snapshot is not a new removal request. Low-level `writeTrackNumberText` uses `nil` for unchanged and an empty string for removal.
+
+Structured `properties` keys are trimmed and duplicate normalized keys reject. ID3 frame IDs must be four uppercase ASCII letters or digits, and frame payloads must match their type. Empty text removes the frame identity; it is not an empty-valued write. `StructuredID3v2Frame.fields` carries only auxiliary keys: reads exclude reserved/typed keys, writes merge non-reserved keys first, and typed properties always win. Structured Xiph/APE `YEAR`/`DATE` set/removal is a delta over the named owner; an omitted date retains its native values. ASF structured `YEAR`/`DATE` properties reject; use typed dates or exact `asfAttributes`. Repeated ASF attributes and artwork preserve request order where the object layout can represent it, and unrepresentable order/cardinality rejects before staging.
+
+The low-level full-model writer uses canonical `TIT1`/`GRP1` Content Group and Grouping owners on ID3-backed formats and retires the old `TXXX` fallbacks. APE front-cover descriptions persist, and MP4 freeform names containing `:` parse as ordinary freeform keys.
+
+S3M and IT comments address fixed instrument/sample name slots; IT uses the remaining lines as the song message. XM uses the same slot rules for Raw and Structured `COMMENT` edits. Names cannot round-trip NUL or byte `FF`. Text beyond the available slots or message space rejects before staging, including with verification disabled.
+
+#### Migration actions
+
+1. Handle `unsupportedWritePolicy` for primary-tag and WAV/FLAC boundary cases; do not silently fall back to `eraseAllMetadataWithVerification` unless full removal is intended.
+2. Deduplicate structured property keys after normalization and send reserved/typed values through their typed properties.
+3. Validate tracker comment slot widths and line counts in the UI before writing.
+4. Treat ASF order/cardinality rejection as a safe failure, not a retryable transient error.
+5. Treat typed track/disc zero as removal; use `nil`, not an empty string, when a low-level track text call should leave the pair unchanged.
+6. Expect `TIT1`/`GRP1` from the low-level Content Group/Grouping writer; do not rely on the retired `TXXX` fallbacks.
+7. Handle `TagLibManagerError.fileChanged` from a structured read that observed a concurrent change.
+
+### Binary r3 and reader hardening
+
+The current source pins `taglib-binary-2.3.1-r3` with checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`. The r3 iOS framework slices add `MinimumOSVersion` and `CFBundleSupportedPlatforms`; the macOS slice adds `LSMinimumSystemVersion` and its platform key. The public API and mapping contract are unchanged, but the resolved binary differs from the `0.8.4` release.
+
+Nonregular paths (FIFOs, sockets, devices) are rejected before parser selection and before the process-wide TagLib lock. Format probes do not follow a final symlink. File URLs without a filesystem path reject, and staging filenames no longer embed the source basename, so a long valid filename cannot overflow the sibling name. The low-level `expectedTextFields` verifier rejects unknown, raw or Basic-only MP4 keys with `MetadataValidationError.unsupportedVerificationTextField` before staging.
+
+#### Migration actions
+
+1. Update binary-identity checks and caches to r3; do not substitute an r2 artifact.
+2. Expect `invalidFile`/`unsupportedFormat` for nonregular or symlinked read inputs rather than a parser error or a hang.
+3. Update exhaustive switches for the new validation error case.
+4. Keep the low-level verification field list to supported camel-case Basic projections.
 
 ## Migrating from 0.8.3 to 0.8.4
 
@@ -114,9 +194,6 @@ Version `0.8.0` intentionally removes compatibility-only API. It is not a patch-
 | `isReadableFormat`, `isWritableFormat`, `formatCapability(for:)`, `FormatSupportLevel.verified`, `failedToRead` | Explicit extension lookup, `fixtureCovered`, and throwing error with underlying detail |
 
 Existing native-file aliases and the legacy numbering inventory/explicit recovery plan remain supported. They preserve user data and do not reintroduce removed API meanings. Raw engine `DATE` can still denote YEAR on MP4/ID3; typed native ownership must be obtained from the catalog, not inferred from that engine key. Bridge `metadataFieldMappings()` now lists YEAR as the canonical PropertyMap spelling and DATE as its engine alias; consumers inspecting ordered descriptors must use that order. This is not a native-file rewrite. Old runtime bridge-selector probing and contradictory ignored native-target hints have been removed.
-
-
-This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.4` (2026-11-30) is the current release; `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
 ### Diagnostic repair follow-up
 

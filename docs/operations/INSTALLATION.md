@@ -2,7 +2,7 @@
 
 The package consumes an immutable, checksum-pinned TagLib 2.3.1 dynamic XCFramework. It has no source, static, Homebrew, or system-library fallback.
 
-This page applies to version `0.8.4` and to the tagged releases it supersedes. Version `0.8.4` includes mapping contract 2.2 behavior, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and byte-preserving write work. The TagLib binary identity is unchanged from `0.7.3`. Use the [migration guide](MIGRATION.md) when comparing behavior across releases.
+This page applies to the tagged `0.8.4` release and to the unreleased current source. Version `0.8.4` includes mapping contract 2.2 behavior, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and byte-preserving write work. The `0.8.4` release uses TagLib 2.3.1-r2. The current unreleased source pins `taglib-binary-2.3.1-r3`; the r3 archive adds deployment and supported-platform metadata to its iOS framework slices. The mapping contract ID is unchanged. Use the [migration guide](MIGRATION.md) when comparing behavior across releases, including the [unreleased post-`0.8.4` changes](MIGRATION.md#unreleased-changes-after-0-8-4).
 
 ## Add the package
 
@@ -26,7 +26,7 @@ The `0.8.4` release notes describe the delta from `0.8.3`; see the [changelog](.
 )
 ```
 
-For reproducible evaluation, select the exact revision instead of a branch name. Branch dependencies move over time. Use them only for evaluation or coordinated integration; production dependencies should use a tagged version range or an exact release. The repository assigns a release version only in the release commit; untagged `main` work has none.
+For reproducible evaluation, select the exact revision instead of a branch name. Branch dependencies move over time. Use them only for evaluation or coordinated integration; production dependencies should use a tagged version range or an exact release. The repository assigns a release version only in the release commit; untagged `main` work has none. Current `main` pins the r3 binary and includes the unreleased behavior changes described in [Migration](MIGRATION.md#unreleased-changes-after-0-8-4); do not assume `0.8.4` behavior when evaluating that branch.
 
 Targets that directly use `TagLibMetadataExtractor` or `TagLibAudioMetadata` must declare the low-level product explicitly:
 
@@ -61,14 +61,19 @@ The facade does not re-export bridge declarations. See [Bridge reference](../ref
 
 ## Binary identity
 
+The artifact depends on the release boundary. `from: "0.8.4"` resolves the r2 artifact; the current `main` branch resolves r3.
+
+| Boundary | Binary release | SwiftPM checksum |
+| --- | --- | --- |
+| `0.8.4` tag | `taglib-binary-2.3.1-r2` | `d7a36b2492266a17fcd97bd776cd841d9fc85275270bc0c3cb9621395b3178c7` |
+| Current unreleased source | `taglib-binary-2.3.1-r3` | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
+
 | Field | Value |
 | --- | --- |
 | Upstream | TagLib `v2.3.1` |
 | Commit | `54ae7d8ac45755e286a5c574280f48d5bef93aef` |
 | utf8cpp commit | `819011bb01628fe1aa2f1da9f2c842a48fd5680b` |
-| Release | `taglib-binary-2.3.1-r3` |
 | Asset | `TagLibAudioMetadataTagLib-2.3.1-apple-dynamic.xcframework.zip` |
-| SwiftPM checksum | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
 | Framework | `TagLibAudioMetadataTagLib.framework` |
 | Install name | `@rpath/TagLibAudioMetadataTagLib.framework/TagLibAudioMetadataTagLib` |
 | Bundle identifier | `com.chrislloyd.taglibaudiometadata.taglib` |
@@ -83,7 +88,7 @@ The asset contains the TagLib and utf8cpp license texts and generated headers. S
 | iOS device | `arm64` | 16.0 |
 | iOS Simulator | `arm64`, `x86_64` | 16.0 |
 
-The pinned r3 archive contains `MinimumOSVersion` and `CFBundleSupportedPlatforms` (`iPhoneOS` or `iPhoneSimulator`) in each iOS framework `Info.plist`. The macOS slice records `LSMinimumSystemVersion` and `CFBundleSupportedPlatforms` (`MacOSX`). The build script validates these keys, deployment targets, SDK and platform names, bundle versions, and slice architectures after packaging.
+The pinned r3 archive contains `MinimumOSVersion` and `CFBundleSupportedPlatforms` (`iPhoneOS` or `iPhoneSimulator`) in each iOS framework `Info.plist`. The macOS slice records `LSMinimumSystemVersion` and `CFBundleSupportedPlatforms` (`MacOSX`). The `0.8.4` r2 artifact did not carry these keys. The build script validates the keys, deployment targets, SDK and platform names, bundle versions, and slice architectures after packaging.
 
 ## Embedding and signing
 

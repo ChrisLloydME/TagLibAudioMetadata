@@ -115,7 +115,7 @@ Comment and lyric routing depends on the container. On ID3-backed formats, typed
 - `.standaloneDate` owns the independent DATE slot.
 - `.releaseDate` owns RELEASEDATE.
 - `.originalReleaseDate` owns ORIGINALDATE.
-- MP4 YEAR is `©day`; RELEASEDATE and DATE are freeforms. ID3v2.4 uses the verified frames and user-text codec; existing ID3v2.3 date targets are read-only. An INFO-only WAV reports no ID3v2 tag and reads Basic YEAR from RIFF INFO `ICRD`; an ID3v1-only MPEG reads Basic YEAR from ID3v1. A real ID3v2 tag remains authoritative in both containers.
+- MP4 YEAR is `©day`; RELEASEDATE and DATE are freeforms. ID3v2.4 uses the verified frames and user-text codec; existing ID3v2.3 date targets are read-only. An INFO-only WAV reports no ID3v2 tag and reads Basic YEAR from RIFF INFO `ICRD`; an ID3v1-only MPEG reads Basic YEAR from ID3v1. ID3v2 YEAR wins when present in WAV and MPEG; an ID3v2 tag that supplies no year does not suppress WAV's RIFF INFO `ICRD` fallback.
 - No field is synthesized from another, and no year-equality validation or cross-field clearing occurs.
 
 ## Raw map rules
@@ -177,7 +177,7 @@ Prefer `RawMetadataPatch` for preservation-oriented partial edits. It preserves 
 
 Basic and typed Patch WAV writes target ID3v2 and always leave RIFF INFO untouched. Raw PropertyMap edits follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2. An existing INFO key cannot store multiple values; a raw multi-value request for it rejects before mutation and preserves the original owner and bytes.
 
-When ID3v2 supplies no year, WAV reads fall back to RIFF INFO `ICRD`. A Basic or typed Patch year removal rejects before staging if a nonempty `ICRD` would still supply the year. Use the raw `DATE` property to remove that INFO value.
+When ID3v2 supplies no year, WAV reads fall back to RIFF INFO `ICRD`. A Basic or typed Patch removal of a field that a non-empty INFO owner currently supplies rejects before staging, not only for year: the preflight covers title, artist, album, genre, comment, copyright, composer, track number/total, and year. Use the raw `DATE` or another raw key to remove that INFO value explicitly.
 
 ### ASF boundaries
 
@@ -238,7 +238,7 @@ Verification is not a lossless oracle. Metadata that TagLib does not expose cann
 
 `eraseAllMetadataWithVerification` writes an empty metadata model, clears the raw `PropertyMap`, wipes the native metadata container where supported, and reads the file back. Detected residual fields cause a thrown verification failure before commit. For MP4 and ID3-backed formats, verified erase invokes native removal directly. It reopens the staged file and rejects residual native frames, artwork, lyrics, or comments before commit. Verified tracker erase checks the comment readback against empty native slots and reports the accepted structural residuals described in [Tracker comments](../guide/WRITING.md#tracker-comments). The Low-Level `wipeMetadata` path removes FLAC native PICTURE blocks together with its tag and comment blocks; pictures are container metadata, not comment attachments, so stripping tags alone is not sufficient.
 
-Erase is limited to the metadata surfaces exposed by the supported parser. It is not a forensic scrub of every unknown container byte. For ASF, the native attribute and picture map is cleared and verified. Mixed TrueAudio APEv2 surfaces reject before commit. Use a dedicated sanitizer when the requirement goes beyond the package's metadata model.
+Erase is limited to the metadata surfaces exposed by the supported parser. It is not a forensic scrub of every unknown container byte. For ASF, the native attribute and picture map is cleared and verified. Mixed TrueAudio APEv2 metadata with any item other than the encoder provenance marker rejects before commit; an encoder-only APE footer is retained. Use a dedicated sanitizer when the requirement goes beyond the package's metadata model.
 
 ## Transaction relationship
 
@@ -257,7 +257,7 @@ Preservation and verification happen on a sibling staging copy. The destination 
 
 ## Related evidence
 
-- [Mapping contract](../reference/MAPPING_SPEC.md) — native target policy and the `0.7.2` through `0.8.4` corrections.
+- [Mapping contract](../reference/MAPPING_SPEC.md) — native target policy and the `0.7.2` through post-`0.8.4` corrections.
 - [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md) — independent matrices and coverage limits.
 - [Testing](../operations/TESTING.md) — commands, gate policy, and evidence interpretation.
 - [Migration](../operations/MIGRATION.md) — release-specific ownership and bounds changes.

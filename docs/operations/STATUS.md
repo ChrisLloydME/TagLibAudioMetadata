@@ -6,56 +6,40 @@ This page is a snapshot of the latest known validation state for the current sou
 
 | Item | State |
 | --- | --- |
-| Current release | `0.8.4`, declared 2026-11-30 |
+| Latest published release | `0.8.4`, tag `0.8.4`, declared 2026-11-30 |
 | Release source | `5ec8ab9`; release preparation changes documentation only |
-| Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`; no new campaign was recorded for `0.8.2`, `0.8.3` or `0.8.4`) |
+| Current source | Post-`0.8.4` unreleased work; source `14e8d7c`; later commits are documentation only |
+| Latest accepted source | `a84e23d` (complete post-`0.8.4` package campaign: Debug, Release, 45/45 calibration, ASan, TSan, consumers, five platform builds, privilege regression) |
 | Previous release | `0.8.3`, tag `ebd21c7`, declared 2026-11-25; release source `5b0bf5f` |
-| Later tag | None |
-| Binary identity | Release `0.8.4` uses TagLib 2.3.1-r2; current source (post-`0.8.4`) pins `taglib-binary-2.3.1-r3` in `Package.swift`. |
-| Documentation scope | This page records release evidence. See [Migration](MIGRATION.md) and the [changelog](../../CHANGELOG.md) for release and development changes. |
-| Current state | `0.8.4` adds the native MP4 editor and byte-preserving `ilst` writes over `0.8.3`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2`, `0.8.3` and `0.8.4` sources have no separate recorded gate. |
+| Package release tags after 0.8.4 | None. The separate binary tag `taglib-binary-2.3.1-r3` is not a package release. |
+| Binary identity | `0.8.4` uses TagLib 2.3.1-r2; the current source pins `taglib-binary-2.3.1-r3` in `Package.swift` (checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`). |
+| Documentation scope | This page describes the current unreleased source, the last accepted source and the latest published release boundary. See [Migration](MIGRATION.md) and the [changelog](../../CHANGELOG.md) for consumer-visible changes. |
+| Current state | `0.8.4` remains the latest published release. The unreleased post-release work changes tag ownership and read precedence, legacy promotion, ID3v2.2/2.3 safety, MP4 integer bounds, structured/WAV/ASF/tracker writes, read validation and erase, and pins the r3 binary. It is not part of `0.8.4`. |
 
-The `0.8.4` source is `5ec8ab9`, the merge of the MP4 editor and preservation work. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch`, replays untouched MP4 `ilst` atoms byte-for-byte or rejects before mutation, reconciles freeforms by projected key, and fixes an out-of-bounds read in the unpreservable-atom diagnostic. No new acceptance campaign was recorded for this source, and the release commit changes documentation only relative to it. The latest recorded package-only Debug acceptance remains the `0.8.1` source at `558df00`, described below; it does not cover the `0.8.2` diagnostic, `0.8.3` Store ID or `0.8.4` MP4 editor and preservation changes. Tag creation and publication are maintainer-owned.
+The `0.8.4` source is `5ec8ab9`, the merge of the MP4 editor and preservation work. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch`, replays untouched MP4 `ilst` atoms byte-for-byte or rejects before mutation, reconciles freeforms by projected key, and fixes an out-of-bounds read in the unpreservable-atom diagnostic. The `0.8.4` release uses TagLib 2.3.1-r2. No separate acceptance campaign was recorded for the `0.8.2`, `0.8.3` or `0.8.4` release sources; the last pre-`0.8.4` package-only Debug acceptance is the `0.8.1` source at `558df00`, described below.
 
-A post-`0.8.4` repair on `fix-and-rework` applies the F-10 evidence: MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` are now limited to `0...Int32.max`, while the eight-byte `plID`/`cnID` owners retain the wider nonnegative range. This is unreleased branch work, not a new release or acceptance claim. See [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md) and [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md).
+The current source ends at `14e8d7c`, 18 commits past the last accepted source `a84e23d`; 16 of those commits are code/test and 2 are documentation. Later commits are documentation only. The complete `a84e23d` campaign accepted Debug and Release with 182 XCTest declarations (2 reviewed opt-in skips), 449 Swift Testing declarations in 87 suites, 92/92 contract scenarios and 45/45 calibration mutants. ASan, TSan, both consumers, five minimum-platform compile/link checks and the unchanged privilege regression also passed. The current source has a bare strict Debug run of 182 XCTest and 471 of 472 Swift Testing declarations in 91 suites; the sole issue is the sandbox setuid/setgid precondition in `CleanRoomPrivilegeTests`. No canonical `validate-contracts.sh`, ASan, TSan or final acceptance campaign is recorded for `14e8d7c`; that gate is release-acceptance blocker F-04 in the [pre-merge audit](../records/audits/AUD-2026-12-11-pre-merge-audit.md#f-04-complete-source-bound-v01v10-package-acceptance-campaign-not-yet-recorded-for-14e8d7c-and-taglib-2-3-1-r3). Tag creation and release publication are maintainer-owned.
 
-Version `0.8.4` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and preservation work. The TagLib binary and mapping contract ID are unchanged from `0.7.3`. Release notes are in the [changelog](../../CHANGELOG.md).
+Version `0.8.4` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and preservation work. The mapping contract ID is unchanged from `0.7.3`; the binary moved from r2 to r3 only in the current unreleased source. Release notes are in the [changelog](../../CHANGELOG.md).
 
-`0.8.4` is a feature update: it adds public editor API and changes MP4 preservation, and removes no public signature. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4). Version `0.8.3` corrected Store ID validation and preservation, `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic.
+`0.8.4` is a feature update: it adds public editor API and changes MP4 preservation, and removes no public signature. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4). Version `0.8.3` corrected Store ID validation and preservation, `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic. Work after `0.8.4` is unreleased; read [Migration](MIGRATION.md#unreleased-changes-after-0-8-4) before depending on it.
 
-## Post-0.8.4 repair candidate acceptance (2026-12-09/10)
+## Post-0.8.4 package acceptance (2026-12-11)
 
-The repaired source candidate is `cd0fc70c4be54326a85fd74ea58727a2f6d2d881`
-on `fix-and-rework`; the V05-V09 direct lanes ran at its documentation-only
-descendant `e953ee6cc904b45df0b58696b31b95addf8577fa`. This candidate is **not
-accepted**. The source-bound V03 Debug and V04 Release gates are rejected on
-the same MP4 encoder-settings projection defect (F-02), so the candidate is not
-a release candidate and no tag or binary publication is justified.
+The full package campaign for the post-`0.8.4` work accepted commit `a84e23d7fb098e62999610b615d0830a8b4f15d0` with source hash `7159d94830e884556de29af47f97d03691719a38fa28143fe6a6a670312059c4`. This is package acceptance for that source only; it is not a release, and later source/test commits `262f014` through `14e8d7c` are not covered.
 
-| Lane | Result |
-| --- | --- |
-| V01 host privilege preflight | Passed with full host access; the restricted workspace sandbox strips setuid/setgid bits, while the repository workspace preserved `4644`, `2644` and `6644`. The unchanged privilege regression passed with full access. |
-| V02 complete calibration | **45/45 mutants killed**; controls passed and source was restored. Artifact is bound to `cd0fc70` and its source hash. |
-| V03 canonical Debug | **Rejected**: 400 Swift Testing declarations in 80 suites, one issue, `NativeOwnershipFollowupTests.encoderOwnersDoNotConsumeEachOthersLegacyStorage` (F-02). |
-| V04 canonical Release | **Rejected**: same failure; `accepted: false`. |
-| V05 AddressSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no AddressSanitizer diagnostic. The pinned TagLib XCFramework is not ASan-instrumented. |
-| V06 ThreadSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no ThreadSanitizer diagnostic. The pinned TagLib XCFramework is not TSan-instrumented. |
-| V07 public consumers | **Passed**: facade and low-level consumers both passed through declared public products. |
-| V08 macOS 13 builds | **Passed compile/link** under full host access: arm64 and x86_64 objects report `MACOS`, `minos 13.0`. The initial restricted-sandbox attempts failed at SwiftPM `sandbox-exec`, not compilation. |
-| V09 iOS 16 builds | **Passed compile/link**: device arm64 and simulator arm64/x86_64 report `IOS`/`IOSSIMULATOR`, `minos 16.0`, using the pinned TagLib 2.3.1-r2 XCFramework. |
-| V10 acceptance | **Not accepted**: F-02 remains the blocker; V07-V09 are bounded positive evidence and do not override V03/V04. |
+| Lane | Result | Evidence |
+| --- | --- | --- |
+| Canonical Debug | **accepted: true**; 182 XCTest (2 reviewed skips), 449 Swift Testing declarations in 87 suites, 92/92 scenarios, no unexpected skips | `.build/test-evidence/debug-d36-review-a84e23d-20261211T083020/` |
+| Canonical Release | **accepted: true**; same counts and scenarios | `.build/test-evidence/release-d36-review-a84e23d-20261211T083020/` |
+| Calibration | **45/45 mutants killed**; controls passed and source restored; artifact source-bound to `a84e23d` | `.build/test-calibration/d36-review-a84e23d-20261211T083020/calibration.json` |
+| AddressSanitizer | Passed the complete suite and privilege regression; no sanitizer finding | `.local/d36-review-repair/d36-review-a84e23d-20261211T083020/asan.log` |
+| ThreadSanitizer | Passed the complete suite and privilege regression; no sanitizer finding | `.local/d36-review-repair/d36-review-a84e23d-20261211T083020/tsan.log` |
+| Consumers | Facade and low-level consumers passed real writes and native/audio checks | `.local/d36-review-repair/d36-review-a84e23d-20261211T083020/consumers.log` |
+| Minimum platforms | Five compile/link checks passed: macOS 13 arm64/x86_64, iOS 16 device arm64, iOS 16 simulator arm64/x86_64 | `.local/d36-review-repair/d36-review-a84e23d-20261211T083020/platform-links-final.log` |
+| Privilege precondition | Passed with full host access; the sandbox-only failure is not present in this campaign | `.local/d36-review-repair/d36-review-a84e23d-20261211T083020/verified-results.log` |
 
-Evidence and per-lane limits are in the
-[V02-V04 record with V01/V05-V10 addenda](../records/verification/VER-2026-12-09-v02-v04-acceptance-lanes.md).
-The acceptance F-02 projection was then repaired in source commit `68700a5`;
-the focused alias regression now reads `encoderSettings == "Settings; second"`.
-F-03 was corrected from 41 to 45 in [Testing](TESTING.md). These are focused
-repair results, not a new acceptance: the source hash changed, so V02-V10 must
-be rerun for the final documentation candidate before it can replace
-`cd0fc70` in the rejected table above. The per-finding repair status is in
-[REM-2026-12-10](../records/remediation/REM-2026-12-10-gemini-f01-f19-repair-summary.md).
-Raw `.build` logs are local evidence; the committed records contain the
-commands, results, candidate identities and limitations.
+The earlier `cd0fc70` candidate was rejected on F-02: Debug, Release, ASan and TSan each executed 400 Swift Testing declarations in 80 suites and failed `NativeOwnershipFollowupTests.encoderOwnersDoNotConsumeEachOthersLegacyStorage`. The projection was repaired in `68700a5`, and the later `a84e23d` campaign supersedes that rejected result. The rejection evidence remains in the [V02-V04 record with V01/V05-V10 addenda](../records/verification/VER-2026-12-09-v02-v04-acceptance-lanes.md); the accepted campaign is recorded in [VER-2026-12-11-post-0.8.4-gate](../records/verification/VER-2026-12-11-post-0.8.4-gate.md). Raw `.build` and `.local` logs are local evidence; the committed record contains the commands, counts, identities and limits.
 
 ## Recorded 0.8.1 acceptance (2026-11-17)
 
@@ -73,6 +57,17 @@ The `0.8.1` release source is accepted for the package-only **Debug** contract c
 | Minimum platforms | 5/5 strict Debug builds: macOS 13 arm64/x86_64, iOS 16 device arm64, iOS 16 simulator arm64/x86_64 | `.build/platform-*.log` |
 
 The acceptance closes F-01, F-02, F-03, F-04 and F-07 from the [pre-release audit](../records/audits/AUD-2026-11-17-pre-release.md). F-05 (Basic unchanged-zero semantics), F-06 (exact alias ownership) and F-10 (low-level private-owner preservation) remain deliberate boundaries. The record/index/status and release-preparation edits that describe this result are documentation-only; the accepted source commit is the gate commit. See [REM-2026-11-17-numbering-contract-repairs](../records/remediation/REM-2026-11-17-numbering-contract-repairs.md).
+
+## What changed after 0.8.4 (unreleased)
+
+- **Binary identity moved to r3.** The current source pins `taglib-binary-2.3.1-r3` with checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`. The r3 framework adds deployment and supported-platform metadata to its iOS slices. It is a published binary tag, not a package release. See [Installation](INSTALLATION.md#binary-identity).
+- **Reads use one authoritative tag owner.** MPEG reads follow `ID3v2 > APEv2 > ID3v1`, TrueAudio follows `ID3v2 > ID3v1`, canonical ID3v2 frames outrank synonymous `TXXX` aliases, and MP4 native atoms outrank freeform aliases. WAV falls back to RIFF INFO `ICRD` only when ID3v2 has no year; AIFF/AIFF-C no longer advertise a RIFF INFO surface. See [Reading](../guide/READING.md#read-structured-metadata).
+- **Legacy promotion preserves the original owners.** First MPEG and FLAC writes retain ID3v1/APEv2 date owners and the original secondary tag bytes; ID3v1-only years and explicit YEAR/DATE values are promoted without collapsing independent dates. FLAC erase does not promote legacy dates. See [Preservation](../explanation/PRESERVATION.md#native-owner-preservation-across-propertymap-replay).
+- **Writes fail closed at tag boundaries.** Ordinary writes reject a primary ID3v2.2 tag, an existing ID3v2.3 TrueAudio tag, and a clear that would leave a primary ID3, Xiph, or APEv2 tag empty while a secondary tag remains. WAV clears that would expose retained RIFF INFO values reject before staging. See [Field-level write validation](../reference/WRITE_VALIDATION.md#shared-rules-that-apply-to-every-row).
+- **Native widths and structured payloads are stricter.** MP4 `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` are capped at `Int32.max`, MP4 BPM and movement at 32767. Structured writes reject duplicate normalized property keys, validate ID3 frame grammar, treat empty text as removal, and keep typed fields authoritative over auxiliary `fields`. See [Writing](../guide/WRITING.md).
+- **Tracker, ASF and WAV writes are container-aware.** Tracker comments use S3M/IT fixed slots and the IT song message; repeated ASF attributes and artwork preserve request order where the layout permits; WAV INFO-backed clears and multi-value INFO raw writes reject before mutation. See [Writing](../guide/WRITING.md#tracker-comments) and [Preservation](../explanation/PRESERVATION.md#asf-boundaries).
+- **Reader and transaction hardening is unreleased.** Nonregular files are rejected before the TagLib lock, final symlinks are not followed during format probes, pathless file URLs reject, and staging filenames no longer embed the source basename. See [Transactions](../explanation/TRANSACTIONS.md#preconditions-and-rejection-cases).
+- **Evidence differs from `0.8.4`.** The last full package campaign is `a84e23d`; current `14e8d7c` is not fully gated. The [changelog](../../CHANGELOG.md) owns the itemized list, and [Migration](MIGRATION.md#unreleased-changes-after-0-8-4) owns consumer actions.
 
 ## What changed in 0.8.4
 
@@ -203,26 +198,29 @@ No full accepted gate has been rerun on the exact `0.7.2` release commit. An ear
 ## Coverage and limits
 
 - The lifecycle and sparse-state matrices are explicit field/state subsets, not a complete field × format × tag-version × writer cross-product. The contract catalog adds another finite decision layer; it is not a universal safety claim. The coverage inventory and minimum case counts are owned by [Mapping test acceptance](MAPPING_TEST_STRATEGY.md); the contract system is described in [Testing](TESTING.md).
-- Existing ID3v2.3 tags are read-only for independent date writes. Inspect `StructuredMetadata.id3v2MajorVersion`; an extension-level ID3v2.4 capability does not prove a concrete v2.3 file is writable.
-- MP4 track/disc components are unsigned 16-bit values through 65535; MP4 movement is bounded to 0...32767. External readers may decode MP4 native pairs differently.
+- Existing ID3v2.3 tags are read-only for independent date writes. Inspect `StructuredMetadata.id3v2MajorVersion`; an extension-level ID3v2.4 capability does not prove a concrete v2.3 file is writable. Ordinary writes to a primary ID3v2.2 tag and to an existing ID3v2.3 TrueAudio tag reject before staging; verify with the concrete file, not only the family label.
+- MP4 track/disc components are unsigned 16-bit values through 65535; MP4 movement and BPM are bounded to 0...32767. MP4 `plID`/`cnID` use 8-byte signed atoms through `Int.max`; `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` use 4-byte signed atoms capped at `Int32.max`. The one-byte `stik` value remains `0...255` and may be interpreted as signed by external readers. External readers may decode MP4 native pairs differently.
 - Audio-content identity remains unavailable for many layouts, including MP3, MP4/M4A, raw AAC, Ogg, ASF, APE-family, DSD, and ambiguous chunk layouts. A nil identity never establishes continuity; see [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md).
 - Fixture coverage is finite. `fixtureCovered` does not certify every codec variant, unknown native structure, minimum-OS runtime, device, or external decoder.
-- Ogg Speex, IT and S3M remain explicit unverified catalog decisions with no typed runtime scenario. Matroska registrations remain target-only with no registered family, native codec, or fixture.
+- Ogg Speex remains an explicit unverified catalog decision with no typed runtime scenario. S3M and IT remain experimental; their comment and erase paths have focused committed-fixture evidence, not a general tracker guarantee. Matroska registrations remain target-only with no registered family, native codec, or fixture.
 - Calibration proves that the representative defect classes are detectable, not that every future defect will be caught. The pinned TagLib binary is not sanitizer-instrumented and its correctness is not established by package tests.
-- The `0.8.2`, `0.8.3` and `0.8.4` releases have no recorded acceptance campaigns of their own. The latest recorded package-only Debug acceptance is `0.8.1` at `558df00`, and it does not cover the MP4 diagnostic, Store ID or MP4 editor and preservation changes. No Release lane, hosted CI, device run, minimum-OS runtime or application acceptance was executed for the `0.8.4` release source.
-- The `0.8.4` MP4 editor and `ilst` byte-preservation work adds focused `MP4MetadataEditorTests` and gate declarations, but no full `validate-contracts.sh` run is recorded for that source. Its evidence is the committed focused suite and source inspection, not package acceptance. See [REM-2026-11-29-mp4-editor-preservation](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
+- The `0.8.2`, `0.8.3` and `0.8.4` release sources have no recorded acceptance campaigns of their own. The last pre-`0.8.4` package-only Debug acceptance is `0.8.1` at `558df00`, and it does not cover the MP4 diagnostic, Store ID, MP4 editor or preservation changes.
+- The post-`0.8.4` source `a84e23d` has a complete package campaign: Debug and Release, 45/45 calibration, ASan, TSan, both consumers, five minimum-platform compile/link checks and the privilege regression. The current source `14e8d7c` does not: it has a bare strict Debug run with one sandbox prerequisite failure and focused checks, but no canonical gate, ASan, TSan or final acceptance. Treat `a84e23d` as the latest accepted package source and `14e8d7c` as unaccepted.
+- The `0.8.4` MP4 editor and `ilst` byte-preservation work added focused `MP4MetadataEditorTests` and gate declarations, but no full `validate-contracts.sh` run is recorded for the `0.8.4` release source itself. The later `a84e23d` campaign covers that code plus subsequent repairs; it does not retroactively accept the `0.8.4` release source. See [REM-2026-11-29-mp4-editor-preservation](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 - A successful package test run does not validate an embedding application's signing, rpath, entitlement, or interactive UI behavior.
 
 ## Historical evidence
 
 | Revision or release | Evidence | Current interpretation |
 | --- | --- | --- |
-| `0.8.4` | Current release, declared 2026-11-30; release source `5ec8ab9`; release preparation changes documentation only | Packages the MP4 editor, byte-preserving `ilst` replay and freeform reconciliation above; adds public API but no recorded acceptance campaign, mapping-contract or binary change |
+| `0.8.4` | Latest published release, tag `0.8.4`, declared 2026-11-30; release source `5ec8ab9`; release preparation changes documentation only | Packages the MP4 editor, byte-preserving `ilst` replay and freeform reconciliation above; uses TagLib 2.3.1-r2 and has no separate recorded acceptance campaign |
 | `0.8.3` | Previous release (tag `ebd21c7`), declared 2026-11-25; release source `5b0bf5f`; release preparation changes documentation only | Packages the Store ID validation and preservation fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
 | `0.8.2` | Earlier release (tag `6b03cb9`), declared 2026-11-23; release source `ac175ad`; release preparation changes documentation only | Packages the MP4 diagnostic formatting fix above; no recorded acceptance campaign, public signature, mapping-contract or binary change |
 | `0.8.1` | Earlier release (tag `b8ed547`), declared 2026-11-17; release source `558df00`; release preparation changes documentation only | Packages the numbering repairs, explicit-zero intent and opaque-recovery rejection above; no public signature, mapping-contract or binary change |
 | `0.8.0` | Earlier release (tag `9e986eb`), declared 2026-11-15; accepted source `959d688`; release preparation changes documentation only | Packages the breaking API cleanup, public write-contract repairs and contract test system above; does not include the `0.8.1` numbering repairs |
 | `05416aa` | Merge of the contract-system upgrade; documentation and evidence only after `959d688` | Included in `0.8.0`; production code unchanged |
+| `a84e23d` | Post-`0.8.4` full package acceptance: Debug and Release (182 XCTest / 449 Swift Testing in 87 suites / 92 scenarios / 45 mutants), ASan, TSan, both consumers, five platform builds, privilege regression | Latest accepted source; package-only acceptance, not a release. Later source/test commits `262f014` through `14e8d7c` are not covered |
+| `14e8d7c` | Current source: bare strict Debug with 182 XCTest and 471/472 Swift Testing in 91 suites; sole failure is the sandbox setuid/setgid precondition; focused repair and V07-V09 evidence only | Current unreleased source; not fully accepted (audit F-04) |
 | `558df00` | Numbering-contract repair Debug acceptance: 181 XCTest / 306 Swift Testing / 81 scenarios / 97 policy / 23 calibration mutants, focused ASan/TSan, consumers, five platform builds | `0.8.1` release source; package-only Debug evidence |
 | `959d688` | Final `0.8.0` package-only acceptance: 181 XCTest / 274 Swift Testing / 75 scenarios / 92 policy / 13 calibration mutants, full ASan/TSan | `0.8.0` release source |
 | `c3c655e` | Public write-contract acceptance: 181 XCTest / 231 Swift Testing / 41 policy | Superseded counts; production repairs are included in `0.8.0` |

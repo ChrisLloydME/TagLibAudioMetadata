@@ -16,8 +16,10 @@ included license texts are authoritative.
 | Build recipe | `scripts/build-taglib-xcframework.sh` |
 
 TagLib is the audio metadata engine behind `CTagLibBridge`. The repository has
-no TagLib source or static fallback. The build verifies an exact clean upstream
-checkout and packages macOS, iOS device, and iOS Simulator dynamic slices.
+no TagLib source or static fallback. The current unreleased source uses
+`taglib-binary-2.3.1-r3`; the tagged `0.8.4` release used r2. The build verifies
+an exact clean upstream checkout and packages macOS, iOS device, and iOS
+Simulator dynamic slices.
 
 TagLib is dual-licensed. Distributors may choose either LGPL-2.1 or MPL-1.1.
 Exact texts are preserved at `ThirdParty/TagLib/COPYING.LGPL` and

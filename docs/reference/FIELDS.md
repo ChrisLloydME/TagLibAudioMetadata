@@ -24,7 +24,7 @@ Typed writes are withheld for: .rate — no verified native rating type or scale
 
 `BasicMetadata.date` carries standalone DATE (the same slot as `.standaloneDate`), while `BasicMetadata.year` carries YEAR. Use the typed or Basic field whose model you are actually editing.
 
-The `.comment` and `.lyrics` rows list the qualified ID3 frames and the ordinary MP4 atoms they own. On MP4, typed edits use `©cmt`/`©lyr`; the structured `comments`/`lyrics` collections are not interchangeable with those typed fields and are ignored by the MP4 structured writer. On ASF, a semantic custom field is addressed through a native Unicode attribute even though the `customFields` API is keyed like a PropertyMap field.
+The `.comment` and `.lyrics` rows list the qualified ID3 frames and the ordinary MP4 atoms they own. On MP4, typed edits use `©cmt`/`©lyr`; the structured `comments`/`lyrics` collections are not interchangeable with those typed fields and are rejected by the MP4 and ASF structured writers before staging. On ASF, a semantic custom field is addressed through a native Unicode attribute even though the `customFields` API is keyed like a PropertyMap field.
 
 ## How to query the registry
 
@@ -57,7 +57,7 @@ Column meanings:
 - **PropertyMap keys** are the prefixless keys used by `RawMetadataDump`, `RawMetadataPatch`, and the raw writers. They are also the generic Xiph, APE, and ASF PropertyMap surfaces where the format supports them.
 - **ID3v2** lists the native text frame, `TXXX:<description>` user-text frame, `EXTFRAME:<frame>` versioned extension, or `UFID:<owner>` identifier frame. `—` means the schema has no direct ID3v2 target.
 - **MP4** lists native atoms and `----:com.apple.iTunes:<description>` freeform keys. A `(read)` suffix marks a non-preferred target that is not a typed write destination.
-- **Vorbis**, **APE**, **ASF**, and **RIFF** list the exact native key or attribute. RIFF INFO is a read/preserve registration: typed and Basic WAV/AIFF writes use ID3v2, and `FormatCapability.metadataFieldFormats` never selects `.riffInfo`.
+- **Vorbis**, **APE**, **ASF**, and **RIFF** list the exact native key or attribute. RIFF INFO is a read/preserve registration: typed and Basic WAV writes use ID3v2 while preserving INFO, AIFF/AIFF-C use ID3v2 and have no INFO surface, and `FormatCapability.metadataFieldFormats` never selects `.riffInfo`.
 - **Flags** identify `multi` (multi-value), `people`, `role` (role-qualified key required), `artwork`.
 - **Component** suffixes `(number)` and `(total)` identify the two components of a shared native pair. They are not independent native slots.
 
@@ -351,7 +351,7 @@ Global typed integer constraints are not a guarantee of native precision for eve
 <!-- END GENERATED PATCH CONTRACT -->
 Role-qualified fields (`performer`, `involvedPeople`, `musicianCredits`) have schemas but are rejected by the typed patch API because their native keys carry a role. Use `RawMetadataPatch` or `StructuredMetadata` for those. `.artwork`, `.custom`, and `.explicitContent` use dedicated `MetadataPatch` properties. `rate` accepts an integer at the schema layer but is read-only for typed writes because no verified native rating type and scale are registered.
 
-The generated `.year`, `.standaloneDate`, `.releaseDate`, and `.originalReleaseDate` rows describe schema-level kinds and ranges, not a concrete file's editability. Existing ID3v2.3 tags are read-only for independent date writes: typed patches reject before staging and a Basic replacement rejects only when a date changes. Read `StructuredMetadata.id3v2MajorVersion` before presenting that edit. See [Formats](FORMATS.md#dates).
+The generated `.year`, `.standaloneDate`, `.releaseDate`, and `.originalReleaseDate` rows describe schema-level kinds and ranges, not a concrete file's editability. Existing ID3v2.3 tags are read-only for independent date writes: typed patches reject on the staged copy before native mutation and a Basic replacement rejects only when a date changes. Read `StructuredMetadata.id3v2MajorVersion` before presenting that edit. See [Formats](FORMATS.md#dates).
 
 Empty text, empty arrays, and array elements that are empty after trimming are validation errors; `.remove` is the explicit deletion request. Do not use `.text("")` or `.values([])` as an implicit deletion alias.
 
