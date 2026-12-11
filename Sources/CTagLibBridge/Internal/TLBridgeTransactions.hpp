@@ -5,10 +5,12 @@
 #include <exception>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 
 NS_ASSUME_NONNULL_BEGIN
 
 void TLog(NSString *format, ...);
+std::string TagLibFileSystemPath(NSURL * _Nullable url);
 std::recursive_mutex &TagLibBridgeMutex();
 void SetTagLibBridgeExceptionError(NSError * _Nullable * _Nullable error,
                                    NSString *operation,

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <limits.h>
 #include <map>
 #include <memory>
 #include <stdarg.h>
@@ -27,6 +28,16 @@ static int TLBridgeFullSync(int descriptor) {
 }
 
 NSErrorDomain const TagLibMetadataErrorDomain = @"TagLibMetadataExtractor";
+
+std::string TagLibFileSystemPath(NSURL *url)
+{
+    NSString *path = url.isFileURL ? url.path : nil;
+    char representation[PATH_MAX];
+    if (path.length == 0 || ![url getFileSystemRepresentation:representation maxLength:sizeof(representation)]) {
+        return {};
+    }
+    return representation;
+}
 
 // Simple logging helper for TagLib debugging
 static bool TagLibDebugLoggingEnabled() {
@@ -147,7 +158,7 @@ BOOL CoordinateTagLibFileMutation(NSURL * _Nullable fileURL,
                                   NSString *operation,
                                   TagLibFileMutationCoordinationBlock _Nullable mutation)
 {
-    if (!fileURL || !fileURL.isFileURL || !mutation) {
+    if (!mutation || TagLibFileSystemPath(fileURL).empty()) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:9112
@@ -436,6 +447,11 @@ BOOL PerformAtomicTagLibMutation(NSURL * _Nullable fileURL,
                                  NSString *operation,
                                  TagLibAtomicMutationBlock _Nullable mutation)
 {
+    if (TagLibFileSystemPath(fileURL).empty()) {
+        if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9100
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a file URL with a path"}];
+        return NO;
+    }
     return CoordinateTagLibFileMutation(fileURL, error, operation, ^BOOL(NSError **coordinationError) {
         return PerformAtomicTagLibMutationUncoordinated(fileURL, coordinationError, operation, mutation);
     });

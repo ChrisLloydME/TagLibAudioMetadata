@@ -1,8 +1,9 @@
 static BOOL IsRegularFileAtURL(NSURL *fileURL)
 {
-    if (!fileURL || !fileURL.isFileURL) return NO;
+    const auto path = TagLibFileSystemPath(fileURL);
+    if (path.empty()) return NO;
     struct stat information = {};
-    return lstat(fileURL.path.fileSystemRepresentation, &information) == 0 &&
+    return lstat(path.c_str(), &information) == 0 &&
         S_ISREG(information.st_mode);
 }
 
@@ -20,12 +21,12 @@ public:
 
 static std::unique_ptr<TagLibPreflightStream> OpenTagLibPreflightStream(NSURL *url, NSError **error)
 {
-    if (!url.isFileURL) {
+    auto path = TagLibFileSystemPath(url);
+    if (path.empty()) {
         if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9100
-            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a file URL"}];
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a file URL with a path"}];
         return nullptr;
     }
-    std::string path(url.path.fileSystemRepresentation);
     const int descriptor = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     struct stat information = {};
     if (descriptor < 0 || fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode)) {
@@ -1650,11 +1651,12 @@ static bool OggPacketStartsWith(const unsigned char *packet,
 static TLTagFileFormat DetectOggCodecAtURL(NSURL * _Nullable fileURL, bool &isOgg)
 {
     isOgg = false;
-    if (!fileURL || !fileURL.isFileURL) {
+    const auto path = TagLibFileSystemPath(fileURL);
+    if (path.empty()) {
         return TLTagFileFormatUnknown;
     }
 
-    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    int descriptor = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (descriptor < 0) {
         return TLTagFileFormatUnknown;
     }

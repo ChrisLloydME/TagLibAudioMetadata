@@ -2,12 +2,38 @@ import Foundation
 import os
 import Testing
 import CTagLibBridge
+import CTagLibBridgeInternalAPI
 import TagLibAudioMetadata
 
 /// R21/F-12: a FIFO with an Ogg extension must be rejected before any
 /// process-wide TagLib guard or blocking Ogg probe, and a regular Ogg file must
 /// remain readable afterwards.
 struct F12NonregularReadTests {
+    @Test(arguments: ["file://", "file://host"])
+    func pathlessFileURLsReturnBridgeErrors(_ address: String) throws {
+        let url = try #require(URL(string: address))
+        #expect(url.isFileURL)
+        let operations: [() throws -> Void] = [
+            { _ = try TagLibMetadataExtractor.extractMetadata(from: url) },
+            { _ = try TagLibMetadataExtractor.primaryID3v2Version(at: url) },
+            { _ = try TagLibMetadataExtractor.dumpMetadataText(from: url) },
+            { try TagLibMetadataExtractor.writeMetadata(TagLibAudioMetadata(), to: url) },
+            { try TagLibMetadataExtractor.writeRawPropertyMap([:], to: url) },
+            { try TagLibMetadataExtractor.writeRawPropertyMapValues([:], to: url) },
+            { try TagLibMetadataExtractor.writeTrackNumberText("1", discNumberText: nil, to: url) },
+        ]
+        for operation in operations {
+            do {
+                try operation()
+                Issue.record("A pathless file URL was accepted")
+            } catch {
+                let bridgeError = error as NSError
+                #expect(bridgeError.domain == "TagLibMetadataExtractor")
+                #expect([9100, 9204].contains(bridgeError.code))
+            }
+        }
+    }
+
     private static func bounded<T: Sendable>(_ operation: @escaping @Sendable () async -> T) async -> T? {
         await withTaskGroup(of: T?.self) { group in
             group.addTask { await operation() }
