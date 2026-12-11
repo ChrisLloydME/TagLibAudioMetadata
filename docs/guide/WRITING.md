@@ -48,11 +48,11 @@ for warning in result.warnings {
 }
 ```
 
-Rules enforced before staging:
+Rules enforced before native mutation:
 
 - Field/value kinds come from `MetadataFieldRegistry`. Track, disc, totals, BPM, movement numbering, Store IDs, and TV numbers are integers (see the [native Store ID ranges](../reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities)); compilation and the MP4 Booleans are Booleans; ordinary fields accept text and, when the schema is multi-value, an array.
 - Track/disc components accept `0...Int32.max` for text-backed pairs and `0...65535` on native MP4 pairs. A submitted zero clears that component; an omitted component keeps its current value. Movement numbering and BPM accept `0...Int32.max` at the schema layer, with MP4 restricted to `0...32767` by the native `©mvi`/`©mvc` and `tmpo` codecs. `rate` accepts an integer at the schema layer but is read-only for typed writes.
-- An existing ID3v2.3 tag is read-only for date fields: a typed date patch rejects before staging, even when the requested value equals the current value. Inspect `StructuredMetadata.id3v2MajorVersion` before offering date edits for a concrete file.
+- An existing ID3v2.3 tag is read-only for date fields: a typed date patch rejects on the staged copy before native mutation, even when the requested value equals the current value. An existing v2.3 TrueAudio tag rejects ordinary writes entirely, and a primary ID3v2.2 tag rejects ordinary writes. Inspect `StructuredMetadata.id3v2MajorVersion` before offering date edits for a concrete file.
 - Role-qualified fields `.performer`, `.involvedPeople`, and `.musicianCredits` are rejected because their keys carry roles. Use a raw or structured API.
 - `customFields` accepts only unknown keys. Known keys, aliases, case variants, and a typed/custom collision are rejected.
 - `.text` and `.values` are trimmed once; empty text, empty arrays, and empty elements are errors. `.remove` is the explicit deletion request.

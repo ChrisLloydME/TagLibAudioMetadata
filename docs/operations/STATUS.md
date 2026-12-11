@@ -11,7 +11,7 @@ This page is a snapshot of the latest known validation state for the current sou
 | Latest accepted source | `558df00` (package-only Debug acceptance recorded for `0.8.1`; no new campaign was recorded for `0.8.2`, `0.8.3` or `0.8.4`) |
 | Previous release | `0.8.3`, tag `ebd21c7`, declared 2026-11-25; release source `5b0bf5f` |
 | Later tag | None |
-| Published binary identity | TagLib 2.3.1-r2; unchanged from `0.7.3` |
+| Binary identity | Release `0.8.4` uses TagLib 2.3.1-r2; current source (post-`0.8.4`) pins `taglib-binary-2.3.1-r3` in `Package.swift`. |
 | Documentation scope | This page records release evidence. See [Migration](MIGRATION.md) and the [changelog](../../CHANGELOG.md) for release and development changes. |
 | Current state | `0.8.4` adds the native MP4 editor and byte-preserving `ilst` writes over `0.8.3`. The latest recorded package-only Debug acceptance remains `0.8.1` at `558df00`; the `0.8.2`, `0.8.3` and `0.8.4` sources have no separate recorded gate. |
 
