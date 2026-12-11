@@ -1510,6 +1510,7 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
         else file->setProperties(properties);
         return;
     }
+    const auto legacyYear = exactDateReplacement ? TagLib::StringList() : AuthoritativeID3v1Year(file);
     const auto apeItems = ape ? ape->itemListMap() : TagLib::APE::ItemListMap();
     const auto xiphFields = xiph ? xiph->fieldListMap() : TagLib::Ogg::FieldListMap();
     auto engineValues = properties;
@@ -1533,6 +1534,11 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
                 for (const auto &value : values) xiph->addField(key, value, false);
             }
         }
+    }
+    if (!legacyYear.isEmpty()) {
+        TagLib::PropertyMap promoted;
+        promoted.replace("YEAR", legacyYear);
+        SetExactNativeDateKeys(file, promoted, "YEAR");
     }
 }
 

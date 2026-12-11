@@ -128,8 +128,16 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
         // An exact native edit can be the first write to the preferred tag.
         // Carry forward the effective legacy fields before applying the delta.
         auto *primary = xiph ? static_cast<TagLib::Tag *>(xiph) : static_cast<TagLib::Tag *>(ape);
-        if (!primary->setProperties(file->properties()).isEmpty()) {
+        auto properties = file->properties();
+        const auto legacyYear = AuthoritativeID3v1Year(file);
+        if (!legacyYear.isEmpty()) properties.erase("DATE");
+        if (!primary->setProperties(properties).isEmpty()) {
             throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy metadata to the primary tag");
+        }
+        if (!legacyYear.isEmpty()) {
+            TagLib::PropertyMap promoted;
+            promoted.replace("YEAR", legacyYear);
+            SetExactNativeDateKeys(file, promoted, "YEAR");
         }
     }
     bool changed = false;

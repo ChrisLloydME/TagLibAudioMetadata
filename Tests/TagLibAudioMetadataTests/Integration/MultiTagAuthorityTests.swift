@@ -23,13 +23,13 @@ struct MultiTagAuthorityTests {
         return (Data(bytes.prefix(length)), Data(bytes.dropFirst(length)))
     }
 
-    private static func legacyFooter() -> Data {
+    private static func legacyFooter(year: String = "") -> Data {
         func field(_ text: String, _ width: Int) -> Data {
             // Space padding detects a save that re-renders the footer.
             Data(text.utf8) + Data(repeating: 32, count: width - text.utf8.count)
         }
         return Data("TAG".utf8) + field("Old title", 30) + field("", 30) + field("Old album", 30)
-            + field("", 4) + field("", 30) + Data([255])
+            + field(year, 4) + field("", 30) + Data([255])
     }
 
     private static func rewriteFlacComments(_ bytes: Data, fields: [String: String]) throws -> Data {
@@ -212,6 +212,69 @@ struct MultiTagAuthorityTests {
                 #expect(try TagLibMetadataExtractor.extractMetadata(from: url).album == "Old album")
                 #expect(try TagLibMetadataManager.readMetadataResult(from: url).album == "Old album")
             }
+        }
+    }
+
+    @Test(arguments: ["wv", "mpc", "ape", "flac", "mp3", "tta"])
+    func id3v1YearFollowsTheAuthoritativeTag(_ ext: String) throws {
+        let name = ext == "mpc" || ext == "ape" ? "hardening" : "testAudioFile"
+        try ContractFixture.withCopy(ext, name: name) { url in
+            let layout = Layout(rawValue: ext)
+            let bytes = try Self.splitID3(Data(contentsOf: url)).body
+            let body = bytes.suffix(128).prefix(3) == Data("TAG".utf8)
+                ? Data(bytes.dropLast(128)) : bytes
+            let footer = Self.legacyFooter(year: "1987")
+            let nativeText = layout != nil
+            let audio: Data
+            if layout == .flac {
+                audio = try Self.rewriteFlacComments(body, fields: [:])
+            } else if nativeText {
+                audio = try HardeningFixture.apeState(body).audio
+            } else {
+                audio = body
+            }
+            try (audio + footer).write(to: url)
+            #expect(try Data(contentsOf: url).suffix(128) == footer)
+
+            func checkYears(_ year: String, _ date: String) throws {
+                let bridge = try TagLibMetadataExtractor.extractMetadata(from: url)
+                #expect(bridge.year ?? "" == year)
+                #expect(bridge.standaloneDate ?? "" == date)
+                let swift = try TagLibMetadataManager.readMetadataResult(from: url)
+                #expect(swift.year == year)
+                #expect(swift.date == date)
+            }
+            try checkYears("1987", "")
+            guard nativeText else { return }
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.composer: .text("New composer")]), to: url)
+            func native(_ fields: [String: String]) throws {
+                let result = try Data(contentsOf: url)
+                #expect(result.suffix(128) == footer)
+                let primary = Data(result.dropLast(128))
+                if layout == .flac {
+                    let flac = try IndependentFLACProbe.read(primary)
+                    #expect(flac.audio == (try IndependentFLACProbe.read(audio)).audio)
+                    for key in ["YEAR", "DATE", "COMPOSER"] {
+                        #expect(flac.comments[key] == fields[key].map { [$0] })
+                    }
+                } else {
+                    let ape = try HardeningFixture.apeState(primary)
+                    #expect(ape.audio == audio)
+                    for key in ["YEAR", "DATE", "COMPOSER"] {
+                        #expect(ape.items[key]?.value == fields[key].map { Data($0.utf8) })
+                    }
+                }
+            }
+            try native(["YEAR": "1987", "COMPOSER": "New composer"])
+            try checkYears("1987", "")
+
+            let sample = try #require(layout)
+            try Sample(layout: sample, source: audio, footer: footer, secondary: Data())
+                .seed(["DATE": "2001-02-03"], at: url)
+            try checkYears("", "2001-02-03")
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.composer: .text("New composer")]), to: url)
+            try native(["DATE": "2001-02-03", "COMPOSER": "New composer"])
+            try checkYears("", "2001-02-03")
         }
     }
 

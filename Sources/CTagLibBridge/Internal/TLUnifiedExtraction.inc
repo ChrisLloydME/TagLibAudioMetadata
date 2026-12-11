@@ -377,6 +377,13 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         }
     }
 
+    if (wantsBasic && commonUsesBaseFile) {
+        const auto legacyYear = AuthoritativeID3v1Year(baseFile);
+        if (!legacyYear.isEmpty()) {
+            basic.year = TagStringToNSString(legacyYear.front());
+            basic.standaloneDate = nil;
+        }
+    }
     if (wantsBasic && (NonEmptyTag(NativeXiphComment(baseFile)) || NonEmptyTag(NativeAPETag(baseFile)))) {
         // Tag::year() may derive a four-digit year from native DATE. The
         // low-level model must expose the independent native owners instead.

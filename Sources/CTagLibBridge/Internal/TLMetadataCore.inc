@@ -58,6 +58,14 @@ static TagLib::Tag *AuthoritativeReadTag(TagLib::File *file)
     return file->tag();
 }
 
+// TagLib spells the ID3v1 year DATE in its engine PropertyMap. Only
+// reinterpret it when the tag that supplied the value is actually ID3v1.
+static TagLib::StringList AuthoritativeID3v1Year(TagLib::File *file)
+{
+    auto *tag = dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(file));
+    return tag ? tag->properties().value("DATE") : TagLib::StringList();
+}
+
 static bool HasNonEmptySecondaryXiphOrAPETag(TagLib::File *file)
 {
     if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
@@ -165,6 +173,12 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
             if (item.type() == TagLib::APE::Item::Text) {
                 appendIfWanted(item.key(), item.values());
             }
+        }
+    } else if (dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
+        const auto year = AuthoritativeID3v1Year(file);
+        if (!year.isEmpty()) {
+            properties.erase("DATE");
+            properties.replace("YEAR", year);
         }
     }
     return properties;
