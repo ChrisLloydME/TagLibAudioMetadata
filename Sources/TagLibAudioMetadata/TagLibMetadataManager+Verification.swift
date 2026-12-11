@@ -411,10 +411,16 @@ extension TagLibMetadataManager {
 
     nonisolated static func rawPropertyMapReplacementWarnings(
         expectedProperties: [String: [String]],
-        for url: URL
+        for url: URL,
+        trackerCommentProjection: String? = nil
     ) -> [String] {
         guard let rawDump = bestEffortRawMetadata(from: url) else {
             return ["Could not verify raw metadata replacement after save."]
+        }
+
+        if let trackerCommentProjection,
+           rawDump.properties.first(where: { $0.key == "COMMENT" })?.values != [trackerCommentProjection] {
+            return ["Raw tracker comment differs from its native-slot readback."]
         }
 
         let isMP4 = capability(forExtension: url.pathExtension)?.identifier == "mp4"

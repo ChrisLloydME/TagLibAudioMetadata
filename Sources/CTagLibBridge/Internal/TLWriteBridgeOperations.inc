@@ -45,7 +45,10 @@
             !ValidateNativeNumberPair(metadata.discNumber, metadata.totalDiscs, format, error)) return NO;
     }
     if (TagLibAtomicMutationDepth == 0) {
-        if (fileURL.isFileURL) ValidateLegacyFLACDatePromotion(fileURL);
+        if (fileURL.isFileURL) {
+            ValidateLegacyFLACDatePromotion(fileURL);
+            ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(metadata.comment), 1);
+        }
         if (fileURL.isFileURL && IsRegularFileAtURL(fileURL)) {
             TAGLIB_BRIDGE_SERIAL_GUARD();
             TagLib::FileRef file(fileURL.path.fileSystemRepresentation, false);

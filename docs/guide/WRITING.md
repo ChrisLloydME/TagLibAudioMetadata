@@ -172,6 +172,12 @@ MP4 Encoded By owns `©enc`; Encoder Settings owns `©too`. Compatible freeform 
 
 MP4 track/disc components accept `0...65535` as unsigned stored components. For track/disc, typed `.integer(0)` is an explicit removal request: a zero number keeps a supplied positive total only where the format supports that partial pair, a zero total keeps a supplied positive number, and both zero clears the pair. An omitted component keeps its current value. ASF rejects a zero number with a positive total before staging; all other destinations retain a total-only pair where their native representation permits it. Basic and Low-Level track/disc zero follow the same component intent, while an unchanged zero in a Basic read snapshot is not a new removal request. Movement Number and Count use separate integer atoms `©mvi` and `©mvc` and accept `0...32767`; typed `.integer(0)` stays present for movement, whereas `.remove` deletes the atom. Semantic, Basic and structured facade preflight reject out-of-range values before staging; bridge writers also guard their native range.
 
+## Tracker comments
+
+On S3M and IT, Typed and Basic comments address the fixed instrument and sample names. XM also supports Raw and Structured PropertyMap `COMMENT` edits using the same slot rules as Typed and Basic. Supply a single text value with one line per name. S3M names hold 27 Latin-1 bytes, IT names hold 25, and XM widths depend on each header, up to 22 bytes. A name cannot round-trip a NUL or byte FF. IT uses the lines after its name slots as the song message, bounded by the existing allocation for an embedded message or 7,999 bytes for an appendable message.
+
+Unused names are cleared. Text exceeding the available slots or message space is rejected before staging, including with verification disabled. Raw readback includes blank lines for unused slots. Basic removes trailing slot padding. Verified erase checks the cleared comment and reports structural placeholders and the format-derived S3M or IT tracker name as advisories.
+
 ## Artwork
 
 ```swift

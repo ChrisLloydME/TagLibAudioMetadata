@@ -917,6 +917,7 @@ static bool SaveAPEPreservingSecondaryID3v1(FileType &file)
 }
 
 #include "TLASFTextWrites.inc"
+#include "TLTrackerCommentWrites.inc"
 
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
@@ -970,6 +971,7 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
                          ID3v2SaveVersion(dff->ID3v2Tag(false)));
     }
     if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) return SaveASFWithOrderedAttributes(*asf);
+    if (auto *it = dynamic_cast<TagLib::IT::File *>(file)) return SaveITPreservingMessageLayout(*it);
     return file->save();
 }
 

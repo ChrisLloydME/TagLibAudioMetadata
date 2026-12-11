@@ -361,9 +361,11 @@ extension TagLibMetadataManager {
         default: break
         }
 
+        var trackerProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                trackerProjection = try trackerRawCommentProjection(properties.mapValues { [$0] }, mode: mode, at: url)
                 if mode == .replace, properties.isEmpty {
                     try validatePrimaryTextRemoval(
                         format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
@@ -381,7 +383,8 @@ extension TagLibMetadataManager {
                 let warnings = verifyAfterWrite
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties.mapValues { [$0] },
-                        for: mutationURL
+                        for: mutationURL,
+                        trackerCommentProjection: trackerProjection
                     )
                     : []
                 try throwOnVerificationFailures(warnings)
@@ -441,9 +444,11 @@ extension TagLibMetadataManager {
         default: break
         }
 
+        var trackerProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                trackerProjection = try trackerRawCommentProjection(properties, mode: mode, at: url)
                 if mode == .replace, properties.isEmpty {
                     try validatePrimaryTextRemoval(
                         format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
@@ -461,7 +466,8 @@ extension TagLibMetadataManager {
                 let warnings = verifyAfterWrite
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties,
-                        for: mutationURL
+                        for: mutationURL,
+                        trackerCommentProjection: trackerProjection
                     )
                     : []
                 try throwOnVerificationFailures(warnings)
@@ -503,6 +509,15 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated private static func trackerRawCommentProjection(
+        _ properties: [String: [String]], mode: RawPropertyMapWriteMode, at url: URL
+    ) throws -> String? {
+        guard TrackerCommentSlots.applies(to: url) else { return nil }
+        let values = properties.first { normalizedTrimmed($0.key).uppercased() == "COMMENT" }?.value
+        guard let requested = values ?? (mode == .replace ? [] : nil) else { return nil }
+        return try TrackerCommentSlots.projectedComment(requested.map(normalizedTrimmed), at: url)
+    }
+
     nonisolated static func isAcceptedXMStructuralResidual(_ entry: RawPropertyEntry, for url: URL) -> Bool {
         guard url.pathExtension.lowercased() == "xm" else { return false }
         let key = entry.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -512,25 +527,40 @@ extension TagLibMetadataManager {
         }
     }
 
-    nonisolated private static func xmStructuralResidualsAtErase(for url: URL) -> [String] {
-        guard url.pathExtension.lowercased() == "xm",
+    nonisolated private static func isAcceptedTrackerStructuralResidual(_ entry: RawPropertyEntry, for url: URL) -> Bool {
+        if isAcceptedXMStructuralResidual(entry, for: url) { return true }
+        switch url.pathExtension.lowercased() {
+        case "s3m", "it":
+            switch entry.key.uppercased() {
+            case "TITLE": return entry.values == [""]
+            case "COMMENT": return entry.values.allSatisfy { $0.allSatisfy { $0 == "\n" } }
+            case "TRACKERNAME":
+                return entry.values == [url.pathExtension.lowercased() == "it" ? "Impulse Tracker" : "ScreamTracker III"]
+            default: return false
+            }
+        default: return false
+        }
+    }
+
+    nonisolated private static func trackerStructuralResidualsAtErase(for url: URL) -> [String] {
+        guard TrackerCommentSlots.applies(to: url),
               let rawDump = bestEffortRawMetadata(from: url) else { return [] }
         return rawDump.properties
-            .filter { isAcceptedXMStructuralResidual($0, for: url) }
+            .filter { isAcceptedTrackerStructuralResidual($0, for: url) }
             .map(\.key)
             .sorted()
     }
 
     nonisolated private static func residualWarningsAfterErase(for url: URL) -> [String] {
         var warnings: [String] = []
-        let isXM = url.pathExtension.lowercased() == "xm"
+        let isTracker = TrackerCommentSlots.applies(to: url)
 
         if let metadata = bestEffortMetadata(from: url) {
             var residualFields: [String] = []
-            if !metadata.title.isEmpty && !(isXM && metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("TITLE") }
+            if !metadata.title.isEmpty && !(isTracker && metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("TITLE") }
             if !metadata.artist.isEmpty { residualFields.append("ARTIST") }
             if !metadata.album.isEmpty { residualFields.append("ALBUM") }
-            if !metadata.comment.isEmpty && !(isXM && metadata.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("COMMENT") }
+            if !metadata.comment.isEmpty && !(isTracker && metadata.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("COMMENT") }
             if !metadata.genre.isEmpty { residualFields.append("GENRE") }
             if !metadata.isrc.isEmpty { residualFields.append("ISRC") }
             if !metadata.barcode.isEmpty { residualFields.append("BARCODE") }
@@ -557,7 +587,7 @@ extension TagLibMetadataManager {
 
         if let rawDump = bestEffortRawMetadata(from: url) {
             let remainingKeys = rawDump.properties
-                .filter { !(isXM && isAcceptedXMStructuralResidual($0, for: url)) }
+                .filter { !isAcceptedTrackerStructuralResidual($0, for: url) }
                 .map(\.key)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !isHiddenInternalRawFieldKey($0) && !$0.isEmpty }
@@ -584,13 +614,22 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedFormat
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion, allowLegacyDateRemoval: true) { mutationURL in
-            try eraseAllMetadataInPlaceWithVerification(from: mutationURL)
+        var trackerProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion, allowLegacyDateRemoval: true,
+            validateBeforeStaging: {
+                if TrackerCommentSlots.applies(to: url) {
+                    trackerProjection = try TrackerCommentSlots.projectedComment([], at: url)
+                }
+            }
+        ) { mutationURL in
+            try eraseAllMetadataInPlaceWithVerification(from: mutationURL, trackerCommentProjection: trackerProjection)
         }
     }
 
     nonisolated private static func eraseAllMetadataInPlaceWithVerification(
-        from url: URL
+        from url: URL,
+        trackerCommentProjection: String?
     ) throws -> MetadataWriteResult {
         let meta = TagLibAudioMetadata()
         meta.title = ""
@@ -650,24 +689,12 @@ extension TagLibMetadataManager {
             // Strip directly when an intermediate edit would normalize or
             // reject metadata the native wipe can remove in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
+        } else if trackerCommentProjection != nil {
+            try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(
+                ["TITLE": [""], "COMMENT": [""], "TRACKERNAME": [""]], to: url
+            )
         } else {
-            if url.pathExtension.lowercased() == "xm" {
-                // XM stores title/comment/tracker-name in fixed header fields.
-                // Blanking the values and removing the tracker name is the
-                // supported erase surface; the fixed title/comment slots remain
-                // as empty/whitespace structural placeholders.
-                try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(
-                    [
-                        "TITLE": [""],
-                        "COMMENT": [""],
-                        "TRACKERNAME": [""],
-                    ],
-                    to: url
-                )
-            } else {
-                try TagLibMetadataExtractor.writeMetadataInPlace(meta, to: url)
-            }
-
+            try TagLibMetadataExtractor.writeMetadataInPlace(meta, to: url)
             try TagLibMetadataExtractor.writeRawPropertyMapInPlace([:], to: url)
 
             if shouldWipeNativeMetadataContainer(for: url) {
@@ -700,13 +727,19 @@ extension TagLibMetadataManager {
             !structured.comments.isEmpty || !structured.lyrics.isEmpty {
             warnings.append("Native frames, artwork, comments, or lyrics remain after erase.")
         }
+        if let trackerCommentProjection,
+           structured.properties.first(where: { $0.key == "COMMENT" })?.values != [trackerCommentProjection] {
+            warnings.append("Tracker comment remains after erase.")
+        }
         warnings.append(contentsOf: residualWarningsAfterErase(for: url))
         try throwOnVerificationFailures(warnings)
-        if url.pathExtension.lowercased() == "xm" {
-            let residuals = xmStructuralResidualsAtErase(for: url)
+        if trackerCommentProjection != nil {
+            let residuals = trackerStructuralResidualsAtErase(for: url)
             if !residuals.isEmpty {
+                let formatName = url.pathExtension.uppercased()
+                let slots = formatName == "XM" ? "fixed-size metadata slots" : "metadata slots and derived fields"
                 warnings.append(
-                    "XM fixed-size metadata slots remain as structural placeholders after erase: \(residuals.joined(separator: ", "))."
+                    "\(formatName) \(slots) remain as structural placeholders after erase: \(residuals.joined(separator: ", "))."
                 )
             }
         }

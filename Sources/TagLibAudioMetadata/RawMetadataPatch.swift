@@ -58,11 +58,13 @@ extension TagLibMetadataManager {
 
     nonisolated static func verifyRawMetadataDelta(
         _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump,
-        promotedDates: [String: [String]]? = nil
+        promotedDates: [String: [String]]? = nil,
+        trackerCommentProjection: String? = nil
     ) throws {
         var expected = exactPropertyValues(before)
         for key in patch.removingKeys { expected.removeValue(forKey: key) }
         for (key, entries) in patch.valuesToSet { expected[key] = entries }
+        if let trackerCommentProjection { expected["COMMENT"] = [trackerCommentProjection] }
         var actual = exactPropertyValues(after)
         if let promotedDates {
             actual["YEAR"] = promotedDates["YEAR"]
@@ -98,6 +100,10 @@ extension TagLibMetadataManager {
         verify: Bool,
         to url: URL
     ) throws {
+        let trackerComment = replacements["COMMENT"] ?? (removals.contains("COMMENT") ? [] : nil)
+        let trackerProjection = try trackerComment.flatMap {
+            TrackerCommentSlots.applies(to: url) ? try TrackerCommentSlots.projectedComment($0, at: url) : nil
+        }
         let before = try rawMetadataResult(from: url)
         let beforeStructured = try? readStructuredMetadataResult(from: url)
         let touchesV23Dates = Set(replacements.keys).union(removals).contains {
@@ -137,7 +143,8 @@ extension TagLibMetadataManager {
         }
         try verifyRawMetadataDelta(
             RawMetadataPatch(valuesToSet: replacements, removingKeys: removals),
-            before: before, after: rawMetadataResult(from: url), promotedDates: promotedDates
+            before: before, after: rawMetadataResult(from: url), promotedDates: promotedDates,
+            trackerCommentProjection: trackerProjection
         )
     }
 
@@ -183,6 +190,10 @@ extension TagLibMetadataManager {
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if TrackerCommentSlots.applies(to: url),
+                   let comment = normalized.valuesToSet["COMMENT"] ?? (normalized.removingKeys.contains("COMMENT") ? [] : nil) {
+                    _ = try TrackerCommentSlots.projectedComment(comment, at: url)
+                }
                 if normalized.valuesToSet.isEmpty {
                     try validatePrimaryTextRemoval(
                         format: capability(forExtension: url.pathExtension)?.identifier,

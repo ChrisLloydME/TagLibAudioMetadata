@@ -1283,6 +1283,8 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
                     ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false);
             }
         }
+        NSArray<NSString *> *comment = TrackerCommentRequest(propertyValues);
+        if (comment) ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count);
         if (propertyValues.count > 0) ValidateLegacyFLACDatePromotion(fileURL);
         if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
@@ -1599,7 +1601,7 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
         if (propertyValues) {
             SetPropertiesPreservingNativeDates(file, MergedRawPropertyMapValues(file->properties(), propertyValues));
         }
-        if (!ReplaceStructuredComplexArtwork(file, artwork) || !file->save()) {
+        if (!ReplaceStructuredComplexArtwork(file, artwork) || !SaveMetadataPreservingOtherTagSurfaces(file)) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured metadata");
         }
         return YES;

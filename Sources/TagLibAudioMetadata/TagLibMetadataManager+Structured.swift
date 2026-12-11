@@ -317,7 +317,8 @@ extension TagLibMetadataManager {
         formatFamily: String? = nil,
         includeProperties: Bool,
         replacingCollections: Set<StructuredMetadataReplaceableCollection>,
-        for url: URL
+        for url: URL,
+        trackerCommentProjection: String? = nil
     ) -> (failures: [String], advisories: [String]) {
         guard let after = try? readStructuredMetadataResult(from: url) else {
             return (["Could not verify structured metadata after save."], [])
@@ -330,7 +331,12 @@ extension TagLibMetadataManager {
                 let actual = after.properties.first {
                     $0.key.caseInsensitiveCompare(property.key) == .orderedSame
                 }
-                if property.values.isEmpty {
+                if property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "COMMENT",
+                   let trackerCommentProjection {
+                    if actual?.values != [trackerCommentProjection] {
+                        warnings.append("Structured tracker comment differs from its native-slot readback.")
+                    }
+                } else if property.values.isEmpty {
                     if actual != nil {
                         warnings.append("Structured property \(property.key) was expected to be removed after save.")
                     }
@@ -775,10 +781,19 @@ extension TagLibMetadataManager {
             riffPolicy: riffPolicy
         )
 
+        var trackerCommentProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion ?? observedVersion,
             promotesLegacyFLACText: includeProperties && !effectiveMetadata.properties.isEmpty,
             validateBeforeStaging: {
+                if includeProperties, TrackerCommentSlots.applies(to: url),
+                   let comment = effectiveMetadata.properties.first(where: {
+                       $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "COMMENT"
+                   }) {
+                    trackerCommentProjection = try TrackerCommentSlots.projectedComment(
+                        comment.values.map(normalizedTrimmed), at: url
+                    )
+                }
                 if family == "asf" {
                     try validateASFStructuredWrite(payload, at: url)
                 }
@@ -816,7 +831,8 @@ extension TagLibMetadataManager {
                     formatFamily: family,
                     includeProperties: includeProperties,
                     replacingCollections: replacingCollections,
-                    for: mutationURL
+                    for: mutationURL,
+                    trackerCommentProjection: trackerCommentProjection
                 )
                 verificationFailures.append(contentsOf: verification.failures)
                 warnings.append(contentsOf: verification.failures)

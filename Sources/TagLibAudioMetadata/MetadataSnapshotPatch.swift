@@ -851,7 +851,7 @@ extension TagLibMetadataManager {
             _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
         }
 
-        var xmCommentProjection: String?
+        var trackerCommentProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url,
             expectedVersion: expectedVersion,
@@ -864,8 +864,8 @@ extension TagLibMetadataManager {
                         replacingCollections: [.artwork], riffPolicy: .preserveInfo
                     ), at: url)
                 }
-                if formatIdentifier == "xm", let comment = validatedPatch.fields[.comment] {
-                    xmCommentProjection = try XMCommentSlots.projectedComment(comment.propertyMapValues.first ?? "", at: url)
+                if TrackerCommentSlots.applies(to: url), let comment = validatedPatch.fields[.comment] {
+                    trackerCommentProjection = try TrackerCommentSlots.projectedComment(comment.propertyMapValues, at: url)
                 }
                 if ext == "wav" {
                     try validateWAVDeletionDoesNotResurfaceInfo(
@@ -1440,9 +1440,9 @@ extension TagLibMetadataManager {
                             }?.values ?? []
                     }
                 }
-                if field == .comment, let xmCommentProjection {
-                    if actual != [xmCommentProjection] || afterBasic.comment != (value.propertyMapValues.first ?? "") {
-                        warnings.append("Patched XM comment differs from its fixed-slot readback.")
+                if field == .comment, let trackerCommentProjection {
+                    if actual != [trackerCommentProjection] || afterBasic.comment != (value.propertyMapValues.first ?? "") {
+                        warnings.append("Patched tracker comment differs from its native-slot readback.")
                     }
                     continue
                 }

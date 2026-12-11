@@ -96,6 +96,10 @@ NS_SWIFT_NAME(validateASFTextValues(_:native:at:));
                             atURL:(NSURL *)fileURL
                             error:(NSError **)error
 NS_SWIFT_NAME(validateASFStructuredWrite(_:at:));
++ (nullable NSString *)projectedTrackerComment:(NSString *)text
+                                         atURL:(NSURL *)fileURL
+                                         error:(NSError **)error
+NS_SWIFT_NAME(projectedTrackerComment(_:at:));
 + (BOOL)validateLegacyFLACDatePromotionAtURL:(NSURL *)fileURL error:(NSError **)error
 NS_SWIFT_NAME(validateLegacyFLACDatePromotion(at:));
 + (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL

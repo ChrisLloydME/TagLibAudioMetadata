@@ -100,7 +100,7 @@ static BOOL WriteGenericPropertyMapOnlyFile(const char *filePath,
 
     ApplyGenericPropertyMapToFile(file, metadata);
 
-    if (!file.save()) {
+    if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:saveErrorCode

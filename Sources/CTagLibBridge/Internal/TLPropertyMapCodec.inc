@@ -1467,6 +1467,17 @@ static void SetID3PropertiesPreservingNativeDates(TagLib::ID3v2::Tag *tag,
 static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib::PropertyMap &properties,
                                                bool exactDateReplacement = false)
 {
+    if (HasTrackerCommentSlots(file)) {
+        const auto requested = properties.value("COMMENT");
+        if (requested != file->properties().value("COMMENT")) {
+            if (requested.size() > 1) {
+                throw TagLibUnsupportedWritePolicy("A tracker comment accepts one text value");
+            }
+            ProjectedTrackerComment(*file, requested.isEmpty() ? @"" : TagStringToNSString(requested.front()) ?: @"");
+        }
+        file->setProperties(properties);
+        return;
+    }
     if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) {
         TagLib::PropertyMap changed;
         const auto current = asf->properties();
