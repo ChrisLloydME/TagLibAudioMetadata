@@ -343,7 +343,7 @@
           "nativeIdentity" : "Author",
           "numberComponent" : null,
           "preferredWrite" : true,
-          "shape" : "textArray",
+          "shape" : "text",
           "storage" : "asfAttribute"
         },
         {
@@ -882,7 +882,7 @@
           "nativeIdentity" : "Description",
           "numberComponent" : null,
           "preferredWrite" : true,
-          "shape" : "textArray",
+          "shape" : "text",
           "storage" : "asfAttribute"
         },
         {

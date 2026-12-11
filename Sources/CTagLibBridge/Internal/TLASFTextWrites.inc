@@ -25,11 +25,11 @@ class ASFAttributeOrder {
         return static_cast<unsigned long>(size);
     }
 
-    static void appendOnce(std::vector<Slot> &order, Slot slot)
+    static void appendLast(std::vector<Slot> &order, Slot slot)
     {
-        if (std::find(order.begin(), order.end(), slot) != order.end()) {
-            throw TagLibUnsupportedWritePolicy("Cannot preserve order across duplicate ASF attribute objects");
-        }
+        // TagLib reads every occurrence but writes attributes into the last
+        // object of each kind, rendering the earlier objects empty.
+        order.erase(std::remove(order.begin(), order.end(), slot), order.end());
         order.push_back(slot);
     }
 
@@ -53,7 +53,7 @@ public:
             const auto object = read(file, offset, 24);
             const auto size = objectSize(object, end - offset);
             if (object.startsWith(extended)) {
-                appendOnce(slots, Extended);
+                appendLast(slots, Extended);
             } else if (object.startsWith(extension)) {
                 if (hasExtension || size < 46) {
                     throw TagLibUnsupportedWritePolicy("Cannot determine ASF header extension order");
@@ -67,8 +67,8 @@ public:
                 while (position < limit) {
                     if (limit - position < 24) throw TagLibUnsupportedWritePolicy("Invalid ASF attribute object size");
                     const auto child = read(file, position, 24);
-                    if (child.startsWith(metadata)) appendOnce(nested, Metadata);
-                    if (child.startsWith(library)) appendOnce(nested, Library);
+                    if (child.startsWith(metadata)) appendLast(nested, Metadata);
+                    if (child.startsWith(library)) appendLast(nested, Library);
                     position += objectSize(child, limit - position);
                 }
                 for (auto slot : { Metadata, Library }) {
@@ -85,30 +85,49 @@ public:
         }
     }
 
-    TagLib::ASF::AttributeList forWrite(const TagLib::ASF::AttributeList &desired) const
+    TagLib::ASF::AttributeList forWrite(const TagLib::ASF::AttributeList &desired, bool strictOrder) const
     {
+        using Attribute = TagLib::ASF::Attribute;
         auto slotFor = [](const TagLib::ASF::Attribute &attribute) {
             if (attribute.language() != 0 || attribute.type() == TagLib::ASF::Attribute::GuidType ||
                 attribute.dataSize() > 65535) return Library;
             return attribute.stream() == 0 ? Extended : Metadata;
         };
-        auto first = desired.begin();
-        auto last = desired.end();
+        auto identity = [](const Attribute &attribute) {
+            return std::make_tuple(attribute.language(), attribute.stream(), attribute.type());
+        };
+        std::vector<const Attribute *> remaining;
+        for (const auto &attribute : desired) remaining.push_back(&attribute);
         TagLib::ASF::AttributeList result;
         const auto library = std::find(slots.begin(), slots.end(), Library);
         auto take = [&](Slot slot, bool fromFront) {
-            if (std::none_of(first, last, [&](const auto &attribute) { return slotFor(attribute) == slot; })) return;
-            const auto selected = fromFront ? first : std::prev(last);
-            if (slotFor(*selected) != slot) {
+            auto eligible = [&](const Attribute *attribute) { return slotFor(*attribute) == slot; };
+            if (std::none_of(remaining.begin(), remaining.end(), eligible)) return;
+            auto selected = fromFront ? remaining.begin() : std::prev(remaining.end());
+            if (!eligible(*selected) && !strictOrder) {
+                // Distinct Structured identities have independent ordering.
+                // Reserve only a boundary occurrence of its own identity for
+                // this slot so moving it never reorders same-identity values.
+                std::set<decltype(identity(**selected))> seen;
+                auto boundary = [&](const Attribute *attribute) {
+                    return seen.insert(identity(*attribute)).second && eligible(attribute);
+                };
+                if (fromFront) {
+                    selected = std::find_if(remaining.begin(), remaining.end(), boundary);
+                } else {
+                    const auto found = std::find_if(remaining.rbegin(), remaining.rend(), boundary);
+                    selected = found == remaining.rend() ? remaining.end() : std::prev(found.base());
+                }
+            }
+            if (selected == remaining.end() || !eligible(*selected)) {
                 throw TagLibUnsupportedWritePolicy("Cannot encode the requested ASF attribute order without changing language or stream");
             }
-            result.append(*selected);
-            if (fromFront) ++first;
-            else --last;
+            result.append(**selected);
+            remaining.erase(selected);
         };
         for (auto slot = slots.begin(); slot != library; ++slot) take(*slot, true);
         for (auto slot = slots.end(); --slot != library;) take(*slot, false);
-        for (; first != last; ++first) result.append(*first);
+        for (const auto *attribute : remaining) result.append(*attribute);
         return result;
     }
 };
@@ -149,7 +168,7 @@ static void ValidateASFTextWrite(TagLib::ASF::File &file, const TagLib::Property
             }
         }
         if (!order) order = std::make_unique<ASFAttributeOrder>(file);
-        order->forWrite(ASFUnicodeAttributes(values));
+        order->forWrite(ASFUnicodeAttributes(values), true);
     }
 }
 
@@ -160,7 +179,7 @@ static void PrepareASFAttributeOrder(TagLib::ASF::File &file, bool reorder)
     for (auto &[key, values] : attributes) {
         if (values.size() <= 1) continue;
         if (!order) order = std::make_unique<ASFAttributeOrder>(file);
-        auto ordered = order->forWrite(values);
+        auto ordered = order->forWrite(values, key == "WM/Picture");
         if (reorder) values = std::move(ordered);
     }
 }

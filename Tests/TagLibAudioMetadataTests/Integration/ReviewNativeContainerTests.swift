@@ -116,17 +116,27 @@ struct ReviewNativeContainerTests {
         }
     }
 
-    @Test func asfUpsertPreservesSiblingAttributePayloads() throws {
+    @Test(arguments: [false, true])
+    func asfUpsertPreservesSiblingAttributePayloads(incremental: Bool) throws {
         try withFixture("wma") { url in
             let left = "Review left original 641903"
             let right = "Review right untouched 258167"
             let updated = "Review left updated 903416"
-            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
-                StructuredMetadata(asfAttributes: [
-                    .init(key: "REVIEW_SIBLINGS", type: "string", value: left, language: 0, stream: 0),
-                    .init(key: "REVIEW_SIBLINGS", type: "string", value: right, language: 0, stream: 1)
-                ]), to: url
-            )
+            let attributesToSeed: [StructuredASFAttribute] = [
+                .init(key: "REVIEW_SIBLINGS", type: "string", value: left, language: 0, stream: 0),
+                .init(key: "REVIEW_SIBLINGS", type: "string", value: right, language: 0, stream: 1),
+            ]
+            if incremental {
+                for attribute in attributesToSeed {
+                    try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(asfAttributes: [attribute]), to: url
+                    )
+                }
+            } else {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(asfAttributes: attributesToSeed), to: url
+                )
+            }
             let seeded = try TagLibMetadataManager.readStructuredMetadataResult(from: url).asfAttributes
                 .filter { $0.key == "REVIEW_SIBLINGS" }
             #expect(seeded.count == 2)

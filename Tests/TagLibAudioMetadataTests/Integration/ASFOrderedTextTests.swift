@@ -173,4 +173,32 @@ struct ASFOrderedTextTests {
             #expect(try Data(contentsOf: url) == original)
         }
     }
+
+    @Test func unrelatedEditKeepsMixedLanguageOccurrencesWithDuplicateASFObjects() throws {
+        try ContractFixture.withCopy("wma") { url in
+            let key = "X-DUPLICATE-OBJECTS"
+            let seed = [(1, "first qualified"), (0, "plain"), (1, "second qualified")].map { language, value in
+                IndependentASF.Attribute(
+                    name: key, type: 0, language: language, stream: 0, value: IndependentASF.text(value)
+                )
+            }
+            try IndependentASF.seed(seed, at: url)
+            let original = try Data(contentsOf: url)
+            var state = try IndependentASF.headerState(original)
+            let extendedIndex = try #require(state.children.firstIndex { $0.id == IndependentASF.extended })
+            state.children.insert(.init(id: IndependentASF.extended, payload: Data([0, 0])), at: extendedIndex)
+            let objects = state.children.reduce(into: Data()) { $0 += $1.bytes }
+            let header = IndependentASF.header
+                + HardeningFixture.number(UInt64(objects.count + 30), bytes: 8, little: true)
+                + HardeningFixture.number(UInt64(state.children.count), bytes: 4, little: true) + Data([1, 2])
+            try (header + objects + state.tail).write(to: url)
+
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Unrelated title")]), to: url)
+            let saved = try Data(contentsOf: url)
+            let actual = try IndependentASF.attributes(saved).filter { $0.name == key }
+            #expect(actual.filter { $0.language == 0 } == seed.filter { $0.language == 0 })
+            #expect(actual.filter { $0.language == 1 } == seed.filter { $0.language == 1 })
+            #expect(try IndependentASF.headerState(saved).tail == state.tail)
+        }
+    }
 }
