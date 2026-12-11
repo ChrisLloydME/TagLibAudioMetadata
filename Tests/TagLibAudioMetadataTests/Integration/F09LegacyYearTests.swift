@@ -1,11 +1,15 @@
 import Foundation
 import Testing
+import CTagLibBridge
 import TagLibAudioMetadata
 
 /// F-09 read coverage. INFO-only WAV must report no ID3v2 tag and expose its
 /// ICRD year; ID3v1-only MPEG must fall back to the ID3v1 year. A real ID3v2
 /// tag remains authoritative in both containers.
 struct F09LegacyYearTests {
+    enum RawSurface: CaseIterable {
+        case bridgeScalar, bridgeValues, merge, replaceScalar, replaceValues, structured
+    }
     private static func littleEndian(_ value: Int) -> Data {
         Data((0..<4).map { UInt8((value >> ($0 * 8)) & 0xFF) })
     }
@@ -166,6 +170,59 @@ struct F09LegacyYearTests {
             #expect(promoted.basic.date.isEmpty)
             #expect(promoted.raw.properties.first { $0.key == "DATE" }?.values == ["1999"])
             #expect(try Data(contentsOf: url).suffix(128) == legacy)
+        }
+    }
+
+    @Test(arguments: RawSurface.allCases)
+    func firstRawMPEGWriteKeepsExplicitYearAndDate(_ surface: RawSurface) throws {
+        try HardeningFixture.withCopy("mp3", name: "testAudioFile") { url in
+            let audio = try Self.mp3WithoutTags(url)
+            let legacy = Self.legacyTag(year: "1987")
+            try (audio + legacy).write(to: url)
+            let input = ["TITLE": "Edited", "YEAR": "1999", "DATE": "2024-06-07"]
+            let values = input.mapValues { [$0] }
+            switch surface {
+            case .bridgeScalar:
+                try TagLibMetadataExtractor.writeRawPropertyMap(input, to: url)
+            case .bridgeValues:
+                try TagLibMetadataExtractor.writeRawPropertyMapValues(values, to: url)
+            case .merge:
+                try TagLibMetadataManager.applyRawMetadataPatch(.init(valuesToSet: values), to: url)
+            case .replaceScalar:
+                try TagLibMetadataManager.writeRawMetadataPropertyMapWithVerification(input, to: url)
+            case .replaceValues:
+                try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(values, to: url)
+            case .structured:
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(properties: values.map { .init(key: $0.key, values: $0.value) }),
+                    to: url, includeProperties: true
+                )
+            }
+            let bytes = try Data(contentsOf: url)
+            let frames = try HardeningFixture.frames(bytes)
+            #expect(frames["TDRC"] == [Data([3]) + Data("1999".utf8)])
+            #expect(frames["TXXX"]?.contains(Data([3]) + Data("DATE\02024-06-07".utf8)) == true)
+            #expect(bytes.suffix(audio.count + legacy.count) == audio + legacy)
+        }
+    }
+
+    @Test func firstRawMPEGDeltaKeepsInheritedAndRequestedDatesSeparate() throws {
+        try HardeningFixture.withCopy("mp3", name: "testAudioFile") { url in
+            let audio = try Self.mp3WithoutTags(url)
+            let legacy = Self.legacyTag(year: "1987")
+            let cases: [(patch: RawMetadataPatch, year: String, date: String)] = [
+                (.init(valuesToSet: ["YEAR": ["1999"]]), "1999", ""),
+                (.init(valuesToSet: ["DATE": ["2024-06-07"]]), "1987", "2024-06-07"),
+                (.init(removingKeys: ["DATE"]), "", ""),
+            ]
+            for (patch, year, date) in cases {
+                try (audio + legacy).write(to: url)
+                try TagLibMetadataManager.applyRawMetadataPatch(patch, to: url)
+                let result = try TagLibMetadataManager.readMetadataResult(from: url)
+                #expect(result.year == year)
+                #expect(result.date == date)
+                #expect(try Data(contentsOf: url).suffix(128) == legacy)
+            }
         }
     }
 

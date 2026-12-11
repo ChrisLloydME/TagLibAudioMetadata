@@ -318,6 +318,7 @@ extension TagLibMetadataManager {
         includeProperties: Bool,
         replacingCollections: Set<StructuredMetadataReplaceableCollection>,
         for url: URL,
+        verifyPromotedMPEGDates: Bool = false,
         trackerCommentProjection: String? = nil
     ) -> (failures: [String], advisories: [String]) {
         guard let after = try? readStructuredMetadataResult(from: url) else {
@@ -325,22 +326,24 @@ extension TagLibMetadataManager {
         }
 
         var warnings: [String] = []
+        let promotedValues = verifyPromotedMPEGDates ? promotedMPEGNativeValues(after) : [:]
 
         if includeProperties {
             for property in expected.properties {
-                let actual = after.properties.first {
+                let key = property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let actualValues = verifyPromotedMPEGDates && mpegDatePropertyKeys.contains(key)
+                    ? promotedValues[key] : after.properties.first {
                     $0.key.caseInsensitiveCompare(property.key) == .orderedSame
-                }
-                if property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "COMMENT",
-                   let trackerCommentProjection {
-                    if actual?.values != [trackerCommentProjection] {
+                }?.values
+                if key == "COMMENT", let trackerCommentProjection {
+                    if actualValues != [trackerCommentProjection] {
                         warnings.append("Structured tracker comment differs from its native-slot readback.")
                     }
                 } else if property.values.isEmpty {
-                    if actual != nil {
+                    if actualValues != nil {
                         warnings.append("Structured property \(property.key) was expected to be removed after save.")
                     }
-                } else if actual?.values != property.values {
+                } else if actualValues != property.values {
                     warnings.append("Structured property \(property.key) differs after save.")
                 }
             }
@@ -813,6 +816,9 @@ extension TagLibMetadataManager {
         ) { mutationURL in
             var warnings: [String] = []
             var verificationFailures: [String] = []
+            let verifyMPEGDates = try verifyAfterWrite && includeProperties && verifiesMPEGDatePromotion(
+                keys: effectiveMetadata.properties.map(\.key), format: family, at: mutationURL
+            )
 
             try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
 
@@ -832,6 +838,7 @@ extension TagLibMetadataManager {
                     includeProperties: includeProperties,
                     replacingCollections: replacingCollections,
                     for: mutationURL,
+                    verifyPromotedMPEGDates: verifyMPEGDates,
                     trackerCommentProjection: trackerCommentProjection
                 )
                 verificationFailures.append(contentsOf: verification.failures)

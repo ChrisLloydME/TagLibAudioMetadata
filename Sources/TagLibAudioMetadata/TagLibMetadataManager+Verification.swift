@@ -412,6 +412,7 @@ extension TagLibMetadataManager {
     nonisolated static func rawPropertyMapReplacementWarnings(
         expectedProperties: [String: [String]],
         for url: URL,
+        verifyPromotedMPEGDates: Bool = false,
         trackerCommentProjection: String? = nil
     ) -> [String] {
         guard let rawDump = bestEffortRawMetadata(from: url) else {
@@ -464,13 +465,22 @@ extension TagLibMetadataManager {
             guard !key.isEmpty, !values.isEmpty else { return }
             result[key, default: []].append(contentsOf: values)
         }
-        let actual = rawDump.properties.reduce(into: [String: [String]]()) { result, entry in
+        var actual = rawDump.properties.reduce(into: [String: [String]]()) { result, entry in
             guard !isHiddenInternalRawFieldKey(entry.key) else { return }
             let key = canonicalKey(entry.key)
             let sourceValues = entry.values.isEmpty ? [entry.value] : entry.values
             let values = normalizedValues(sourceValues)
             guard !key.isEmpty, !values.isEmpty else { return }
             result[key, default: []].append(contentsOf: values)
+        }
+        if verifyPromotedMPEGDates {
+            guard let after = try? readStructuredMetadataResult(from: url), after.id3v2MajorVersion != nil else {
+                return ["Could not verify native date fields after legacy MPEG replacement."]
+            }
+            let dates = promotedMPEGNativeValues(after)
+            for key in mpegDatePropertyKeys {
+                actual[key] = dates[key].map(normalizedValues)
+            }
         }
 
         guard expected != actual else { return [] }

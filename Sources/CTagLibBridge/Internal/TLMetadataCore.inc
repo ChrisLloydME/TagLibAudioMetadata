@@ -321,12 +321,26 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
     return properties;
 }
 
-// A delta on a legacy-only file merges against the real date owners.
+static bool MPEGHasAuthoritativeID3v1(TagLib::File *file)
+{
+    return dynamic_cast<TagLib::MPEG::File *>(file) &&
+        dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(file));
+}
+
+// A delta on a legacy-only file merges against the real date owners. The
+// public ID3v1 Raw projection keeps DATE, but that inherited value is a year.
 static TagLib::PropertyMap EditableMetadataProperties(TagLib::File *file)
 {
     if (LegacyFLACID3Tag(file)) return VisibleMetadataProperties(file);
     if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file);
-        mpeg && !NonEmptyTag(mpeg->ID3v2Tag(false))) return VisibleMetadataProperties(file);
+        mpeg && !NonEmptyTag(mpeg->ID3v2Tag(false))) {
+        auto properties = VisibleMetadataProperties(file);
+        if (MPEGHasAuthoritativeID3v1(file) && properties.contains("DATE")) {
+            properties.replace("YEAR", properties.value("DATE"));
+            properties.erase("DATE");
+        }
+        return properties;
+    }
     return file->properties();
 }
 
@@ -338,9 +352,8 @@ static bool MPEGUsesLegacyDates(TagLib::MPEG::File &file)
 
 static void SetMPEGLegacyProperties(TagLib::MPEG::File &file, TagLib::PropertyMap properties)
 {
-    const bool fromID3v1 = dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(&file)) != nullptr;
-    const auto year = fromID3v1 && !properties.contains("YEAR") ? properties.value("DATE") : properties.value("YEAR");
-    const auto date = fromID3v1 ? TagLib::StringList() : properties.value("DATE");
+    const auto year = properties.value("YEAR");
+    const auto date = properties.value("DATE");
     const auto work = properties.value("WORK");
     const auto contentGroup = properties.value("CONTENTGROUP");
     for (const char *key : {"YEAR", "DATE", "WORK", "CONTENTGROUP"}) properties.erase(key);
@@ -367,7 +380,7 @@ static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
 {
     auto *existing = file.ID3v2Tag(false);
     if (NonEmptyTag(existing) || !MPEGUsesLegacyDates(file)) return file.ID3v2Tag(true);
-    SetMPEGLegacyProperties(file, VisibleMetadataProperties(&file));
+    SetMPEGLegacyProperties(file, EditableMetadataProperties(&file));
     return file.ID3v2Tag(false);
 }
 

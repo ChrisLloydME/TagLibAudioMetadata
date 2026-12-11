@@ -59,21 +59,22 @@ extension TagLibMetadataManager {
     nonisolated static func verifyRawMetadataDelta(
         _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump,
         promotedMPEG: StructuredMetadata? = nil,
+        legacyMPEGDateIsYear: Bool = false,
         trackerCommentProjection: String? = nil
     ) throws {
         var expected = exactPropertyValues(before)
+        if promotedMPEG != nil, legacyMPEGDateIsYear {
+            expected["YEAR"] = expected.removeValue(forKey: "DATE")
+            if patch.removingKeys.contains("DATE") { expected.removeValue(forKey: "YEAR") }
+        }
         for key in patch.removingKeys { expected.removeValue(forKey: key) }
         for (key, entries) in patch.valuesToSet { expected[key] = entries }
         if let trackerCommentProjection { expected["COMMENT"] = [trackerCommentProjection] }
         var actual = exactPropertyValues(after)
         if let promotedMPEG {
             let values = promotedMPEGNativeValues(promotedMPEG)
-            // APE has distinct date owners. The ID3v1 Raw dialect uses DATE
-            // for the year, which the ID3v2 engine map also uses for TDRC.
-            if before.properties.contains(where: { $0.key == "YEAR" }) || expected["YEAR"] != nil {
-                actual["YEAR"] = values["YEAR"]
-                actual["DATE"] = values["DATE"]
-            }
+            actual["YEAR"] = values["YEAR"]
+            actual["DATE"] = values["DATE"]
             actual["WORK"] = values["WORK"]
             actual["CONTENTGROUP"] = values["CONTENTGROUP"]
         }
@@ -89,6 +90,19 @@ extension TagLibMetadataManager {
         .year, .standaloneDate, .releaseDate, .originalReleaseDate,
         .encodedBy, .encoderSettings, .contentGroup, .grouping, .work,
     ]
+
+    nonisolated static let mpegDatePropertyKeys: Set<String> = ["YEAR", "DATE"]
+
+    nonisolated static func verifiesMPEGDatePromotion(
+        keys: some Sequence<String>, format: String?, at url: URL
+    ) throws -> Bool {
+        guard ["mpeg-id3", "mpeg-aac"].contains(format ?? ""),
+              !mpegDatePropertyKeys.isDisjoint(with: keys.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() })) else {
+            return false
+        }
+        return try readStructuredMetadataResult(from: url).id3v2MajorVersion == nil
+            && TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue
+    }
 
     nonisolated static func promotedMPEGNativeValues(_ metadata: StructuredMetadata) -> [String: [String]] {
         mpegMigrationFields.reduce(into: [:]) { values, field in
@@ -122,6 +136,17 @@ extension TagLibMetadataManager {
         }
         let before = try rawMetadataResult(from: url)
         let beforeStructured = try? readStructuredMetadataResult(from: url)
+        let mayPromoteMPEG = try verify
+            && ["mpeg-id3", "mpeg-aac"].contains(capability(forExtension: url.pathExtension)?.identifier ?? "")
+            && beforeStructured?.id3v2MajorVersion == nil
+            && TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue
+        var legacyMPEGDateIsYear = false
+        if mayPromoteMPEG,
+           before.properties.contains(where: { $0.key == "DATE" }),
+           !before.properties.contains(where: { $0.key == "YEAR" }) {
+            let basic = try readMetadataResult(from: url)
+            legacyMPEGDateIsYear = !basic.year.isEmpty && basic.date.isEmpty
+        }
         let touchesV23Dates = Set(replacements.keys).union(removals).contains {
             ID3v23DateSafety.datePropertyKeys.contains($0.uppercased())
         }
@@ -149,8 +174,7 @@ extension TagLibMetadataManager {
 
         guard verify else { return }
         var promotedMPEG: StructuredMetadata?
-        if ["mpeg-id3", "mpeg-aac"].contains(capability(forExtension: url.pathExtension)?.identifier ?? ""),
-           let beforeStructured, beforeStructured.id3v2MajorVersion == nil {
+        if mayPromoteMPEG {
             let afterStructured = try readStructuredMetadataResult(from: url)
             if afterStructured.id3v2MajorVersion != nil {
                 promotedMPEG = afterStructured
@@ -159,6 +183,7 @@ extension TagLibMetadataManager {
         try verifyRawMetadataDelta(
             RawMetadataPatch(valuesToSet: replacements, removingKeys: removals),
             before: before, after: rawMetadataResult(from: url), promotedMPEG: promotedMPEG,
+            legacyMPEGDateIsYear: legacyMPEGDateIsYear,
             trackerCommentProjection: trackerProjection
         )
     }

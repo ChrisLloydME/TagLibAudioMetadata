@@ -537,7 +537,12 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TagLib::PropertyMap properties = EditableMetadataProperties(file);
     for (NSString *key in keysToRemove ?: @[]) {
         NSString *trimmedKey = TrimmedStringOrNil(key);
-        if (trimmedKey) properties.erase(NSStringToTagString(trimmedKey));
+        if (!trimmedKey) continue;
+        const auto propertyKey = NSStringToTagString(trimmedKey);
+        properties.erase(propertyKey);
+        // The old Raw snapshot exposes the ID3v1 year under DATE. Preserve
+        // removal of that visible key, before applying any explicit YEAR set.
+        if (propertyKey.upper() == "DATE" && MPEGHasAuthoritativeID3v1(file)) properties.erase("YEAR");
     }
 
     // Delta callers specify actual value arrays, not a display projection.

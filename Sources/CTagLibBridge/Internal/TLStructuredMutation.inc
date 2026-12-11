@@ -1307,7 +1307,16 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
             return NO;
         }
         if (propertyValues) {
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(EditableMetadataProperties(&file), propertyValues));
+            auto existing = EditableMetadataProperties(&file);
+            if (MPEGHasAuthoritativeID3v1(&file)) {
+                for (NSString *key in propertyValues) {
+                    if ([UppercaseTrimmedString(key) isEqualToString:@"DATE"] && propertyValues[key].count == 0) {
+                        existing.erase("YEAR");
+                        break;
+                    }
+                }
+            }
+            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(existing, propertyValues));
         }
         TagLib::ID3v2::Tag *tag = PrepareMPEGID3v2Tag(file);
         UpsertID3v2StructuredFrames(tag, frames);

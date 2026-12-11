@@ -11,13 +11,13 @@
 | [`applyMP4MetadataEditorPatch`](#applymp4metadataeditorpatch) | — | [MP4MetadataEditor.swift:46](../../Sources/TagLibAudioMetadata/MP4MetadataEditor.swift#L46) |
 | [`applyMetadataPatch`](#applymetadatapatch) | — | [MetadataSnapshotPatch.swift:351](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L351) |
 | [`applyNumberNormalization`](#applynumbernormalization) | — | [MetadataNumberInventory.swift:494](../../Sources/TagLibAudioMetadata/MetadataNumberInventory.swift#L494) |
-| [`applyRawMetadataPatch`](#applyrawmetadatapatch) | — | [RawMetadataPatch.swift:166](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L166) |
+| [`applyRawMetadataPatch`](#applyrawmetadatapatch) | — | [RawMetadataPatch.swift:191](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L191) |
 | [`bestEffortMetadata`](#besteffortmetadata) | — | [TagLibMetadataManager+Read.swift:704](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L704) |
 | [`bestEffortRawMetadata`](#besteffortrawmetadata) | — | [TagLibMetadataManager+Read.swift:710](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L710) |
 | [`bestEffortRawMetadataText`](#besteffortrawmetadatatext) | — | [TagLibMetadataManager+Read.swift:739](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L739) |
-| [`bestEffortStructuredMetadata`](#besteffortstructuredmetadata) | — | [TagLibMetadataManager+Structured.swift:578](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L578) |
+| [`bestEffortStructuredMetadata`](#besteffortstructuredmetadata) | — | [TagLibMetadataManager+Structured.swift:581](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L581) |
 | [`capability`](#capability) | — | [FormatCapability.swift:189](../../Sources/TagLibAudioMetadata/FormatCapability.swift#L189) |
-| [`eraseAllMetadataWithVerification`](#eraseallmetadatawithverification) | — | [TagLibMetadataManager+Write.swift:607](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L607) |
+| [`eraseAllMetadataWithVerification`](#eraseallmetadatawithverification) | — | [TagLibMetadataManager+Write.swift:613](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L613) |
 | [`fileVersion`](#fileversion) | — | [MetadataSnapshotPatch.swift:209](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L209) |
 | [`formatSupportLevel`](#formatsupportlevel) | — | [FormatCapability.swift:214](../../Sources/TagLibAudioMetadata/FormatCapability.swift#L214) |
 | [`isReadableExtension`](#isreadableextension) | — | [TagLibMetadataManager.swift:18](../../Sources/TagLibAudioMetadata/TagLibMetadataManager.swift#L18) |
@@ -29,12 +29,12 @@
 | [`readBasicSnapshot`](#readbasicsnapshot) | — | [TagLibMetadataManager+Read.swift:676](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L676) |
 | [`readMetadataResult`](#readmetadataresult) | — | [TagLibMetadataManager+Read.swift:669](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Read.swift#L669) |
 | [`readSnapshot`](#readsnapshot) | — | [MetadataSnapshotPatch.swift:317](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L317) |
-| [`readStructuredMetadataResult`](#readstructuredmetadataresult) | — | [TagLibMetadataManager+Structured.swift:582](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L582) |
-| [`replaceBasicMetadata`](#replacebasicmetadata) | — | [TagLibMetadataManager+Write.swift:760](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L760) |
-| [`updateBasicMetadata`](#updatebasicmetadata) | — | [TagLibMetadataManager+Write.swift:847](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L847) |
-| [`writeRawMetadataPropertyMapValuesWithVerification`](#writerawmetadatapropertymapvalueswithverification) | — | [TagLibMetadataManager+Write.swift:426](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L426) |
+| [`readStructuredMetadataResult`](#readstructuredmetadataresult) | — | [TagLibMetadataManager+Structured.swift:585](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L585) |
+| [`replaceBasicMetadata`](#replacebasicmetadata) | — | [TagLibMetadataManager+Write.swift:766](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L766) |
+| [`updateBasicMetadata`](#updatebasicmetadata) | — | [TagLibMetadataManager+Write.swift:853](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L853) |
+| [`writeRawMetadataPropertyMapValuesWithVerification`](#writerawmetadatapropertymapvalueswithverification) | — | [TagLibMetadataManager+Write.swift:429](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L429) |
 | [`writeRawMetadataPropertyMapWithVerification`](#writerawmetadatapropertymapwithverification) | — | [TagLibMetadataManager+Write.swift:345](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L345) |
-| [`writeStructuredMetadataWithVerification`](#writestructuredmetadatawithverification) | — | [TagLibMetadataManager+Structured.swift:697](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L697) |
+| [`writeStructuredMetadataWithVerification`](#writestructuredmetadatawithverification) | — | [TagLibMetadataManager+Structured.swift:700](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L700) |
 | [`writeTagMetadata`](#writetagmetadata) | — | [TagLibMetadataManager+Write.swift:176](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L176) |
 | [`writeTrackNumberText`](#writetracknumbertext) | — | [TagLibMetadataManager+Write.swift:215](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L215) |
 
@@ -121,7 +121,7 @@ func applyRawMetadataPatch(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [RawMetadataPatch.swift:166](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L166)
+Source: [RawMetadataPatch.swift:191](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L191)
 
 ### `applyRawMetadataPatch(_:to:expectedVersion:expectedAudioContent:)`
 
@@ -137,7 +137,7 @@ func applyRawMetadataPatch(
 > Guards a rebased raw delta with the baseline audio identity and the exact
 > revision used to decide the merge. Missing identities require explicit reload.
 
-Source: [RawMetadataPatch.swift:177](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L177)
+Source: [RawMetadataPatch.swift:202](../../Sources/TagLibAudioMetadata/RawMetadataPatch.swift#L202)
 
 ## `bestEffortMetadata`
 
@@ -192,7 +192,7 @@ func bestEffortStructuredMetadata(
 ) -> StructuredMetadata?
 ```
 
-Source: [TagLibMetadataManager+Structured.swift:578](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L578)
+Source: [TagLibMetadataManager+Structured.swift:581](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L581)
 
 ## `capability`
 
@@ -219,7 +219,7 @@ func eraseAllMetadataWithVerification(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Write.swift:607](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L607)
+Source: [TagLibMetadataManager+Write.swift:613](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L613)
 
 ## `fileVersion`
 
@@ -385,7 +385,7 @@ func readStructuredMetadataResult(
 ) throws -> StructuredMetadata
 ```
 
-Source: [TagLibMetadataManager+Structured.swift:582](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L582)
+Source: [TagLibMetadataManager+Structured.swift:585](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L585)
 
 ## `replaceBasicMetadata`
 
@@ -402,7 +402,7 @@ func replaceBasicMetadata(
 > Diff the normalized model against a versioned snapshot, then use the
 > same native planner and verification as typed field edits.
 
-Source: [TagLibMetadataManager+Write.swift:760](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L760)
+Source: [TagLibMetadataManager+Write.swift:766](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L766)
 
 ## `updateBasicMetadata`
 
@@ -415,7 +415,7 @@ func updateBasicMetadata(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Write.swift:847](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L847)
+Source: [TagLibMetadataManager+Write.swift:853](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L853)
 
 ## `writeRawMetadataPropertyMapValuesWithVerification`
 
@@ -431,7 +431,7 @@ func writeRawMetadataPropertyMapValuesWithVerification(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Write.swift:426](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L426)
+Source: [TagLibMetadataManager+Write.swift:429](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Write.swift#L429)
 
 ## `writeRawMetadataPropertyMapWithVerification`
 
@@ -465,7 +465,7 @@ func writeStructuredMetadataWithVerification(
 ) throws -> MetadataWriteResult
 ```
 
-Source: [TagLibMetadataManager+Structured.swift:697](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L697)
+Source: [TagLibMetadataManager+Structured.swift:700](../../Sources/TagLibAudioMetadata/TagLibMetadataManager+Structured.swift#L700)
 
 ## `writeTagMetadata`
 
