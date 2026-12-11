@@ -12,28 +12,46 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
     metadata.originalReleaseDate = nil;
 
     const TagLib::ID3v2::FrameList& frames = tag->frameList();
+    std::map<std::string, int> ranks;
+    auto takeText = [&](const char *slot, int rank, NSString * _Nullable candidate, void (^assign)(NSString *)) {
+        if (!candidate.length) return;
+        auto it = ranks.find(slot);
+        if (it != ranks.end() && it->second <= rank) return;
+        ranks[slot] = rank;
+        assign(candidate);
+    };
 
+    bool hasNativeTRCK = false;
+    bool nativeTRCKHasSlash = false;
+    bool hasNativeTPOS = false;
+    bool nativeTPOSHasSlash = false;
+    bool hasNativeMVIN = false;
+    bool nativeMVINHasSlash = false;
+    int trackNumberRank = INT_MAX;
+    int trackTotalRank = INT_MAX;
+    int discNumberRank = INT_MAX;
+    int discTotalRank = INT_MAX;
+    int movementNumberRank = INT_MAX;
+    int movementCountRank = INT_MAX;
+    int advisoryRank = INT_MAX;
+
+    // Pass 1: Canonical native ID3v2 frames (rank 0) take precedence over any
+    // synonymous TXXX alias regardless of physical frame order or TagLib's
+    // merged PropertyMap projection.
     for (auto it = frames.begin(); it != frames.end(); ++it) {
         TagLib::ID3v2::Frame* frame = *it;
+        if (!frame) continue;
+        if (dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(frame)) {
+            continue;
+        }
         TagLib::ByteVector frameID = frame->frameID();
         std::string frameIDStr(frameID.data(), frameID.size());
 
-        // User-defined text frames (TXXX) - handle these before generic text frames
-        // because UserTextIdentificationFrame is also a TextIdentificationFrame.
-        if (auto userFrame = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(frame)) {
-            TagLib::String description = userFrame->description();
-            TagLib::StringList userFields = userFrame->fieldList();
-            if (userFields.isEmpty()) {
-                continue;
-            }
-            TagLib::String userValue = userFields.back();
-            NSString *descriptionString = TagStringToNSString(description);
-            NSString *userValueString = TagStringToNSString(userValue);
-
-            if ([descriptionString.uppercaseString isEqualToString:@"DATE"]) {
-                metadata.standaloneDate = userValueString;
-            } else if (!ApplyKnownCustomMetadataField(descriptionString, userValueString, metadata)) {
-                SetCustomMetadataField(metadata, descriptionString, userValueString);
+        if (auto ufidFrame = dynamic_cast<TagLib::ID3v2::UniqueFileIdentifierFrame*>(frame)) {
+            if (ufidFrame->owner() == "http://musicbrainz.org" && !ufidFrame->identifier().isEmpty()) {
+                TagLib::String idString(ufidFrame->identifier(), TagLib::String::UTF8);
+                NSString *mbTrack = TrimmedStringOrNil(TagStringToNSString(idString));
+                takeText("musicBrainzTrackId", 0, mbTrack, ^(NSString *v) { metadata.musicBrainzTrackId = v; });
             }
         }
         // Text identification frames
@@ -42,172 +60,184 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
             if (fieldList.isEmpty()) continue;
 
             TagLib::String value = fieldList.toString(", ");
+            NSString *nsValue = TagStringToNSString(value);
 
             if (frameIDStr == "TIT2") {
-                metadata.title = TagStringToNSString(value);
+                takeText("title", 0, nsValue, ^(NSString *v) { metadata.title = v; });
             }
             else if (frameIDStr == "TPE1") {
-                metadata.artist = TagStringToNSString(value);
+                takeText("artist", 0, nsValue, ^(NSString *v) { metadata.artist = v; });
             }
             else if (frameIDStr == "TALB") {
-                metadata.album = TagStringToNSString(value);
+                takeText("album", 0, nsValue, ^(NSString *v) { metadata.album = v; });
             }
             else if (frameIDStr == "TCOM") {
-                metadata.composer = TagStringToNSString(value);
+                takeText("composer", 0, nsValue, ^(NSString *v) { metadata.composer = v; });
             }
             else if (frameIDStr == "TCON") {
-                metadata.genre = TagStringToNSString(value);
+                takeText("genre", 0, nsValue, ^(NSString *v) { metadata.genre = v; });
             }
             // Track number
             else if (frameIDStr == "TRCK") {
-                NSInteger trackNum = 0, trackTotal = 0;
-                ParseNumberPair(value, trackNum, trackTotal);
-                metadata.trackNumberText = PreferredNumberText(
-                    metadata.trackNumberText,
-                    TagStringToNSString(value)
-                );
-                metadata.trackNumber = trackNum;
-                metadata.totalTracks = trackTotal;
+                if (!hasNativeTRCK) {
+                    hasNativeTRCK = true;
+                    nativeTRCKHasSlash = value.find("/") != -1;
+                    NSInteger trackNum = 0, trackTotal = 0;
+                    ParseNumberPair(value, trackNum, trackTotal);
+                    metadata.trackNumberText = nsValue;
+                    metadata.trackNumber = trackNum;
+                    metadata.totalTracks = trackTotal;
+                    trackNumberRank = 0;
+                    if (nativeTRCKHasSlash) trackTotalRank = 0;
+                }
             }
             // Disc number
             else if (frameIDStr == "TPOS") {
-                NSInteger discNum = 0, discTotal = 0;
-                ParseNumberPair(value, discNum, discTotal);
-                metadata.discNumberText = PreferredNumberText(
-                    metadata.discNumberText,
-                    TagStringToNSString(value)
-                );
-                metadata.discNumber = discNum;
-                metadata.totalDiscs = discTotal;
+                if (!hasNativeTPOS) {
+                    hasNativeTPOS = true;
+                    nativeTPOSHasSlash = value.find("/") != -1;
+                    NSInteger discNum = 0, discTotal = 0;
+                    ParseNumberPair(value, discNum, discTotal);
+                    metadata.discNumberText = nsValue;
+                    metadata.discNumber = discNum;
+                    metadata.totalDiscs = discTotal;
+                    discNumberRank = 0;
+                    if (nativeTPOSHasSlash) discTotalRank = 0;
+                }
             }
             // BPM
             else if (frameIDStr == "TBPM") {
-                metadata.bpm = value.toInt();
+                if (ranks.find("bpm") == ranks.end()) {
+                    ranks["bpm"] = 0;
+                    metadata.bpm = value.toInt();
+                }
             }
             // Album Artist
             else if (frameIDStr == "TPE2") {
-                metadata.albumArtist = TagStringToNSString(value);
+                takeText("albumArtist", 0, nsValue, ^(NSString *v) { metadata.albumArtist = v; });
             }
             // Sort fields
             else if (frameIDStr == "TSOT") {
-                metadata.sortTitle = TagStringToNSString(value);
+                takeText("sortTitle", 0, nsValue, ^(NSString *v) { metadata.sortTitle = v; });
             }
             else if (frameIDStr == "TSOP") {
-                metadata.sortArtist = TagStringToNSString(value);
+                takeText("sortArtist", 0, nsValue, ^(NSString *v) { metadata.sortArtist = v; });
             }
             else if (frameIDStr == "TSOA") {
-                metadata.sortAlbum = TagStringToNSString(value);
+                takeText("sortAlbum", 0, nsValue, ^(NSString *v) { metadata.sortAlbum = v; });
             }
             else if (frameIDStr == "TSO2") {
-                metadata.sortAlbumArtist = TagStringToNSString(value);
+                takeText("sortAlbumArtist", 0, nsValue, ^(NSString *v) { metadata.sortAlbumArtist = v; });
             }
             else if (frameIDStr == "TSOC") {
-                metadata.sortComposer = TagStringToNSString(value);
+                takeText("sortComposer", 0, nsValue, ^(NSString *v) { metadata.sortComposer = v; });
             }
             // Date fields
             else if (frameIDStr == "TDRL") {
-                metadata.releaseDate = TagStringToNSString(value);
+                takeText("releaseDate", 0, nsValue, ^(NSString *v) { metadata.releaseDate = v; });
             }
             else if (frameIDStr == "TDRC") {
-                NSString *dateValue = TagStringToNSString(value);
-                if (dateValue.length > 0) {
-                    // Preserve the complete stored text; Year is not a
-                    // four-character projection.
-                    metadata.year = dateValue;
-                }
+                // Preserve the complete stored text; Year is not a
+                // four-character projection.
+                takeText("year", 0, nsValue, ^(NSString *v) { metadata.year = v; });
             }
             else if (frameIDStr == "TYER") {
-                NSString *yearValue = TagStringToNSString(value);
-                if (yearValue.length > 0) {
-                    metadata.year = yearValue;
-                }
+                takeText("year", 1, nsValue, ^(NSString *v) { metadata.year = v; });
             }
             else if (frameIDStr == "TDAT") {
-                metadata.standaloneDate = TagStringToNSString(value);
+                takeText("standaloneDate", 0, nsValue, ^(NSString *v) { metadata.standaloneDate = v; });
             }
-            else if (frameIDStr == "TDOR" || frameIDStr == "TORY") {
-                metadata.originalReleaseDate = TagStringToNSString(value);
+            else if (frameIDStr == "TDOR") {
+                takeText("originalReleaseDate", 0, nsValue, ^(NSString *v) { metadata.originalReleaseDate = v; });
+            }
+            else if (frameIDStr == "TORY") {
+                takeText("originalReleaseDate", 1, nsValue, ^(NSString *v) { metadata.originalReleaseDate = v; });
             }
             // Personnel
             else if (frameIDStr == "TPE3") {
-                metadata.conductor = TagStringToNSString(value);
+                takeText("conductor", 0, nsValue, ^(NSString *v) { metadata.conductor = v; });
             }
             else if (frameIDStr == "TPE4") {
-                metadata.remixer = TagStringToNSString(value);
+                takeText("remixer", 0, nsValue, ^(NSString *v) { metadata.remixer = v; });
             }
             else if (frameIDStr == "TEXT") {
-                metadata.lyricist = TagStringToNSString(value);
+                takeText("lyricist", 0, nsValue, ^(NSString *v) { metadata.lyricist = v; });
             }
             else if (frameIDStr == "TPUB") {
-                metadata.label = TagStringToNSString(value);
+                takeText("label", 0, nsValue, ^(NSString *v) { metadata.label = v; });
             }
             else if (frameIDStr == "TENC") {
-                metadata.encodedBy = TagStringToNSString(value);
+                takeText("encodedBy", 0, nsValue, ^(NSString *v) { metadata.encodedBy = v; });
             }
             else if (frameIDStr == "TSSE") {
-                metadata.encoderSettings = TagStringToNSString(value);
+                takeText("encoderSettings", 0, nsValue, ^(NSString *v) { metadata.encoderSettings = v; });
             }
             else if (frameIDStr == "TSRC") {
-                metadata.isrc = TagStringToNSString(value);
+                takeText("isrc", 0, nsValue, ^(NSString *v) { metadata.isrc = v; });
             }
             else if (frameIDStr == "TCOP") {
-                metadata.copyright = TagStringToNSString(value);
+                takeText("copyright", 0, nsValue, ^(NSString *v) { metadata.copyright = v; });
             }
             else if (frameIDStr == "TIT3") {
-                metadata.subtitle = TagStringToNSString(value);
+                takeText("subtitle", 0, nsValue, ^(NSString *v) { metadata.subtitle = v; });
             }
             else if (frameIDStr == "TIT1") {
-                metadata.contentGroup = TagStringToNSString(value);
+                takeText("contentGroup", 0, nsValue, ^(NSString *v) { metadata.contentGroup = v; });
             }
             else if (frameIDStr == "GRP1") {
-                metadata.grouping = TagStringToNSString(value);
+                takeText("grouping", 0, nsValue, ^(NSString *v) { metadata.grouping = v; });
             }
             else if (frameIDStr == "TLAN") {
-                metadata.language = TagStringToNSString(value);
+                takeText("language", 0, nsValue, ^(NSString *v) { metadata.language = v; });
             }
             else if (frameIDStr == "TKEY") {
-                metadata.musicalKey = TagStringToNSString(value);
+                takeText("musicalKey", 0, nsValue, ^(NSString *v) { metadata.musicalKey = v; });
             }
             else if (frameIDStr == "TMOO") {
-                metadata.mood = TagStringToNSString(value);
+                takeText("mood", 0, nsValue, ^(NSString *v) { metadata.mood = v; });
             }
             else if (frameIDStr == "TMED") {
-                metadata.mediaType = TagStringToNSString(value);
+                takeText("mediaType", 0, nsValue, ^(NSString *v) { metadata.mediaType = v; });
             }
             else if (frameIDStr == "MVNM") {
-                metadata.movement = TagStringToNSString(value);
+                takeText("movement", 0, nsValue, ^(NSString *v) { metadata.movement = v; });
             }
             else if (frameIDStr == "MVIN") {
-                NSInteger movementNumber = 0, movementCount = 0;
-                ParseNumberPair(value, movementNumber, movementCount);
-                metadata.movementNumber = movementNumber;
-                metadata.movementCount = movementCount;
+                if (!hasNativeMVIN) {
+                    hasNativeMVIN = true;
+                    nativeMVINHasSlash = value.find("/") != -1;
+                    NSInteger movementNumber = 0, movementCount = 0;
+                    ParseNumberPair(value, movementNumber, movementCount);
+                    metadata.movementNumber = movementNumber;
+                    metadata.movementCount = movementCount;
+                    movementNumberRank = 0;
+                    if (nativeMVINHasSlash) movementCountRank = 0;
+                }
             }
             else if (frameIDStr == "TSST") {
-                metadata.discSubtitle = TagStringToNSString(value);
+                takeText("discSubtitle", 0, nsValue, ^(NSString *v) { metadata.discSubtitle = v; });
             }
             else if (frameIDStr == "TOAL") {
-                metadata.originalAlbum = TagStringToNSString(value);
+                takeText("originalAlbum", 0, nsValue, ^(NSString *v) { metadata.originalAlbum = v; });
             }
             else if (frameIDStr == "TOPE") {
-                metadata.originalArtist = TagStringToNSString(value);
+                takeText("originalArtist", 0, nsValue, ^(NSString *v) { metadata.originalArtist = v; });
             }
             // Compilation flag
             else if (frameIDStr == "TCMP") {
-                metadata.compilation = (value == "1");
+                if (ranks.find("compilation") == ranks.end()) {
+                    ranks["compilation"] = 0;
+                    metadata.compilation = (value == "1");
+                }
             }
         }
         // Comments
         else if (auto commFrame = dynamic_cast<TagLib::ID3v2::CommentsFrame*>(frame)) {
-            if (metadata.comment == nil) {
-                metadata.comment = TagStringToNSString(commFrame->text());
-            }
+            takeText("comment", 0, TagStringToNSString(commFrame->text()), ^(NSString *v) { metadata.comment = v; });
         }
         // Lyrics
         else if (auto lyricsFrame = dynamic_cast<TagLib::ID3v2::UnsynchronizedLyricsFrame*>(frame)) {
-            if (metadata.lyrics == nil) {
-                metadata.lyrics = TagStringToNSString(lyricsFrame->text());
-            }
+            takeText("lyrics", 0, TagStringToNSString(lyricsFrame->text()), ^(NSString *v) { metadata.lyrics = v; });
         }
         // Attached picture (album art)
         else if (auto picFrame = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame*>(frame)) {
@@ -217,6 +247,183 @@ static void ExtractID3v2Metadata(TagLib::ID3v2::Tag* tag, TagLibAudioMetadata* m
                 metadata.artworkData = [NSData dataWithBytes:picData.data() length:picData.size()];
                 metadata.artworkMimeType = TagStringToNSString(picFrame->mimeType());
             }
+        }
+    }
+
+    // Pass 2: User-defined text frames (TXXX) supply canonical TXXX-owned
+    // fields and act as ranked fallbacks only when the corresponding native
+    // frame (or explicit total) is absent.
+    for (auto it = frames.begin(); it != frames.end(); ++it) {
+        auto userFrame = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(*it);
+        if (!userFrame) continue;
+
+        TagLib::String description = userFrame->description();
+        const auto userFields = ID3v2UserTextValues(*userFrame);
+        if (userFields.isEmpty()) continue;
+
+        TagLib::String userValue = userFields.toString(", ");
+        NSString *descriptionString = TagStringToNSString(description);
+        NSString *userValueString = TagStringToNSString(userValue);
+        NSString *normalizedKey = UppercaseTrimmedString(descriptionString);
+        NSString *trimmedValue = TrimmedStringOrNil(userValueString);
+        if (!normalizedKey) continue;
+
+        if ([normalizedKey isEqualToString:@"DATE"]) {
+            takeText("standaloneDate", 1, userValueString, ^(NSString *v) { metadata.standaloneDate = v; });
+        } else if ([normalizedKey isEqualToString:@"YEAR"]) {
+            // Canonical ID3v2 YEAR lives in TDRC/TYER, not TXXX:YEAR.
+            continue;
+        } else if ([normalizedKey isEqualToString:@"ORIGINALDATE"] || [normalizedKey isEqualToString:@"ORIGINAL YEAR"]) {
+            int rank = [normalizedKey isEqualToString:@"ORIGINALDATE"] ? 1 : 2;
+            takeText("originalReleaseDate", rank, trimmedValue, ^(NSString *v) { metadata.originalReleaseDate = v; });
+        } else if ([normalizedKey isEqualToString:@"LABEL"] || [normalizedKey isEqualToString:@"PUBLISHER"]) {
+            int rank = [normalizedKey isEqualToString:@"LABEL"] ? 1 : 2;
+            takeText("label", rank, trimmedValue, ^(NSString *v) { metadata.label = v; });
+        } else if ([normalizedKey isEqualToString:@"CONDUCTOR"]) {
+            takeText("conductor", 1, trimmedValue, ^(NSString *v) { metadata.conductor = v; });
+        } else if ([normalizedKey isEqualToString:@"REMIXER"]) {
+            takeText("remixer", 1, trimmedValue, ^(NSString *v) { metadata.remixer = v; });
+        } else if ([normalizedKey isEqualToString:@"LYRICIST"]) {
+            takeText("lyricist", 1, trimmedValue, ^(NSString *v) { metadata.lyricist = v; });
+        } else if ([normalizedKey isEqualToString:@"ISRC"]) {
+            takeText("isrc", 1, trimmedValue, ^(NSString *v) { metadata.isrc = v; });
+        } else if ([normalizedKey isEqualToString:@"ENCODEDBY"]) {
+            takeText("encodedBy", 1, trimmedValue, ^(NSString *v) { metadata.encodedBy = v; });
+        } else if ([normalizedKey isEqualToString:@"ENCODING"] || [normalizedKey isEqualToString:@"ENCODERSETTINGS"]) {
+            int rank = [normalizedKey isEqualToString:@"ENCODING"] ? 1 : 2;
+            takeText("encoderSettings", rank, trimmedValue, ^(NSString *v) { metadata.encoderSettings = v; });
+        } else if ([normalizedKey isEqualToString:@"SUBTITLE"]) {
+            takeText("subtitle", 1, trimmedValue, ^(NSString *v) { metadata.subtitle = v; });
+        } else if ([normalizedKey isEqualToString:@"DISCSUBTITLE"]) {
+            takeText("discSubtitle", 1, trimmedValue, ^(NSString *v) { metadata.discSubtitle = v; });
+        } else if ([normalizedKey isEqualToString:@"GROUPING"]) {
+            takeText("grouping", 1, trimmedValue, ^(NSString *v) { metadata.grouping = v; });
+        } else if ([normalizedKey isEqualToString:@"CONTENTGROUP"] || [normalizedKey isEqualToString:@"WM/CONTENTGROUPDESCRIPTION"]) {
+            int rank = [normalizedKey isEqualToString:@"CONTENTGROUP"] ? 1 : 2;
+            takeText("contentGroup", rank, trimmedValue, ^(NSString *v) { metadata.contentGroup = v; });
+        } else if ([normalizedKey isEqualToString:@"LANGUAGE"]) {
+            takeText("language", 1, trimmedValue, ^(NSString *v) { metadata.language = v; });
+        } else if ([normalizedKey isEqualToString:@"INITIALKEY"] || [normalizedKey isEqualToString:@"KEY"]) {
+            int rank = [normalizedKey isEqualToString:@"INITIALKEY"] ? 1 : 2;
+            takeText("musicalKey", rank, trimmedValue, ^(NSString *v) { metadata.musicalKey = v; });
+        } else if ([normalizedKey isEqualToString:@"MOOD"]) {
+            takeText("mood", 1, trimmedValue, ^(NSString *v) { metadata.mood = v; });
+        } else if ([normalizedKey isEqualToString:@"MEDIA"] || [normalizedKey isEqualToString:@"MEDIATYPE"] || [normalizedKey isEqualToString:@"MEDIA TYPE"]) {
+            int rank = [normalizedKey isEqualToString:@"MEDIA"] ? 1 : ([normalizedKey isEqualToString:@"MEDIATYPE"] ? 2 : 3);
+            takeText("mediaType", rank, trimmedValue, ^(NSString *v) { metadata.mediaType = v; });
+        } else if ([normalizedKey isEqualToString:@"MOVEMENT"] || [normalizedKey isEqualToString:@"MOVEMENTNAME"]) {
+            int rank = [normalizedKey isEqualToString:@"MOVEMENT"] ? 1 : 2;
+            takeText("movement", rank, trimmedValue, ^(NSString *v) { metadata.movement = v; });
+        } else if ([normalizedKey isEqualToString:@"ORIGINALALBUM"]) {
+            takeText("originalAlbum", 1, trimmedValue, ^(NSString *v) { metadata.originalAlbum = v; });
+        } else if ([normalizedKey isEqualToString:@"ORIGINALARTIST"]) {
+            takeText("originalArtist", 1, trimmedValue, ^(NSString *v) { metadata.originalArtist = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ TRACK ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ TRACKID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_TRACKID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ TRACK ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_TRACKID"] ? 2 : 3);
+            takeText("musicBrainzTrackId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzTrackId = v; });
+        } else if ([normalizedKey isEqualToString:@"TRACKNUMBER"] || [normalizedKey isEqualToString:@"TRACK"]) {
+            int rank = [normalizedKey isEqualToString:@"TRACKNUMBER"] ? 1 : 2;
+            if (!hasNativeTRCK && trimmedValue.length > 0 && rank < trackNumberRank) {
+                trackNumberRank = rank;
+                NSInteger trackNum = 0, trackTotal = 0;
+                ParseNumberPair(NSStringToTagString(trimmedValue), trackNum, trackTotal);
+                metadata.trackNumberText = trimmedValue;
+                metadata.trackNumber = trackNum;
+                if ([trimmedValue containsString:@"/"] && rank < trackTotalRank) {
+                    trackTotalRank = rank;
+                    metadata.totalTracks = trackTotal;
+                }
+            }
+        } else if ([normalizedKey isEqualToString:@"TRACKTOTAL"] || [normalizedKey isEqualToString:@"TOTALTRACKS"]) {
+            int rank = [normalizedKey isEqualToString:@"TRACKTOTAL"] ? 3 : 4;
+            if ((!hasNativeTRCK || !nativeTRCKHasSlash) && trimmedValue.length > 0 && rank < trackTotalRank) {
+                trackTotalRank = rank;
+                metadata.totalTracks = trimmedValue.integerValue;
+            }
+        } else if ([normalizedKey isEqualToString:@"DISCNUMBER"] || [normalizedKey isEqualToString:@"DISC"]) {
+            int rank = [normalizedKey isEqualToString:@"DISCNUMBER"] ? 1 : 2;
+            if (!hasNativeTPOS && trimmedValue.length > 0 && rank < discNumberRank) {
+                discNumberRank = rank;
+                NSInteger discNum = 0, discTotal = 0;
+                ParseNumberPair(NSStringToTagString(trimmedValue), discNum, discTotal);
+                metadata.discNumberText = trimmedValue;
+                metadata.discNumber = discNum;
+                if ([trimmedValue containsString:@"/"] && rank < discTotalRank) {
+                    discTotalRank = rank;
+                    metadata.totalDiscs = discTotal;
+                }
+            }
+        } else if ([normalizedKey isEqualToString:@"DISCTOTAL"] || [normalizedKey isEqualToString:@"TOTALDISCS"]) {
+            int rank = [normalizedKey isEqualToString:@"DISCTOTAL"] ? 3 : 4;
+            if ((!hasNativeTPOS || !nativeTPOSHasSlash) && trimmedValue.length > 0 && rank < discTotalRank) {
+                discTotalRank = rank;
+                metadata.totalDiscs = trimmedValue.integerValue;
+            }
+        } else if ([normalizedKey isEqualToString:@"MOVEMENTNUMBER"]) {
+            if (!hasNativeMVIN && trimmedValue.length > 0 && 1 < movementNumberRank) {
+                movementNumberRank = 1;
+                metadata.movementNumber = trimmedValue.integerValue;
+            }
+        } else if ([normalizedKey isEqualToString:@"MOVEMENTCOUNT"]) {
+            if ((!hasNativeMVIN || !nativeMVINHasSlash) && trimmedValue.length > 0 && 1 < movementCountRank) {
+                movementCountRank = 1;
+                metadata.movementCount = trimmedValue.integerValue;
+            }
+        } else if ([normalizedKey isEqualToString:@"RELEASETYPE"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM TYPE"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMTYPE"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM TYPE"] ? 1 : ([normalizedKey isEqualToString:@"RELEASETYPE"] ? 2 : 3);
+            takeText("releaseType", rank, trimmedValue, ^(NSString *v) { metadata.releaseType = v; });
+        } else if ([normalizedKey isEqualToString:@"RELEASESTATUS"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM STATUS"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMSTATUS"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM STATUS"] ? 1 : ([normalizedKey isEqualToString:@"RELEASESTATUS"] ? 2 : 3);
+            takeText("releaseStatus", rank, trimmedValue, ^(NSString *v) { metadata.releaseStatus = v; });
+        } else if ([normalizedKey isEqualToString:@"BARCODE"] || [normalizedKey isEqualToString:@"UPC"] || [normalizedKey isEqualToString:@"EAN"]) {
+            int rank = [normalizedKey isEqualToString:@"BARCODE"] ? 1 : ([normalizedKey isEqualToString:@"UPC"] ? 2 : 3);
+            takeText("barcode", rank, trimmedValue, ^(NSString *v) { metadata.barcode = v; });
+        } else if ([normalizedKey isEqualToString:@"CATALOGNUMBER"] || [normalizedKey isEqualToString:@"CATALOG NUMBER"] || [normalizedKey isEqualToString:@"CATALOG"]) {
+            int rank = [normalizedKey isEqualToString:@"CATALOGNUMBER"] ? 1 : ([normalizedKey isEqualToString:@"CATALOG NUMBER"] ? 2 : 3);
+            takeText("catalogNumber", rank, trimmedValue, ^(NSString *v) { metadata.catalogNumber = v; });
+        } else if ([normalizedKey isEqualToString:@"RELEASECOUNTRY"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM RELEASE COUNTRY"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMRELEASECOUNTRY"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM RELEASE COUNTRY"] ? 1 : ([normalizedKey isEqualToString:@"RELEASECOUNTRY"] ? 2 : 3);
+            takeText("releaseCountry", rank, trimmedValue, ^(NSString *v) { metadata.releaseCountry = v; });
+        } else if ([normalizedKey isEqualToString:@"ARTISTTYPE"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ARTIST TYPE"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ARTISTTYPE"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ARTIST TYPE"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_ARTISTTYPE"] ? 2 : 3);
+            takeText("artistType", rank, trimmedValue, ^(NSString *v) { metadata.artistType = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ ARTIST ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ARTISTID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ARTISTID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ARTIST ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_ARTISTID"] ? 2 : 3);
+            takeText("musicBrainzArtistId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzArtistId = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUMID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMID"] ? 2 : 3);
+            takeText("musicBrainzAlbumId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzAlbumId = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM ARTIST ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUMARTISTID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMARTISTID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ ALBUM ARTIST ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_ALBUMARTISTID"] ? 2 : 3);
+            takeText("musicBrainzAlbumArtistId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzAlbumArtistId = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ RELEASE GROUP ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ RELEASEGROUPID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_RELEASEGROUPID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ RELEASE GROUP ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_RELEASEGROUPID"] ? 2 : 3);
+            takeText("musicBrainzReleaseGroupId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzReleaseGroupId = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ RELEASE TRACK ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ RELEASETRACKID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_RELEASETRACKID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ RELEASE TRACK ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_RELEASETRACKID"] ? 2 : 3);
+            takeText("musicBrainzReleaseTrackId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzReleaseTrackId = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICBRAINZ WORK ID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ WORKID"] || [normalizedKey isEqualToString:@"MUSICBRAINZ_WORKID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICBRAINZ WORK ID"] ? 1 : ([normalizedKey isEqualToString:@"MUSICBRAINZ_WORKID"] ? 2 : 3);
+            takeText("musicBrainzWorkId", rank, trimmedValue, ^(NSString *v) { metadata.musicBrainzWorkId = v; });
+        } else if ([normalizedKey isEqualToString:@"ACOUSTID ID"] || [normalizedKey isEqualToString:@"ACOUSTID_ID"]) {
+            int rank = [normalizedKey isEqualToString:@"ACOUSTID ID"] ? 1 : 2;
+            takeText("acoustId", rank, trimmedValue, ^(NSString *v) { metadata.acoustId = v; });
+        } else if ([normalizedKey isEqualToString:@"ACOUSTID FINGERPRINT"] || [normalizedKey isEqualToString:@"ACOUSTID_FINGERPRINT"]) {
+            int rank = [normalizedKey isEqualToString:@"ACOUSTID FINGERPRINT"] ? 1 : 2;
+            takeText("acoustIdFingerprint", rank, trimmedValue, ^(NSString *v) { metadata.acoustIdFingerprint = v; });
+        } else if ([normalizedKey isEqualToString:@"MUSICIP PUID"] || [normalizedKey isEqualToString:@"MUSICIP_PUID"]) {
+            int rank = [normalizedKey isEqualToString:@"MUSICIP PUID"] ? 1 : 2;
+            takeText("musicIpPuid", rank, trimmedValue, ^(NSString *v) { metadata.musicIpPuid = v; });
+        } else if ([normalizedKey isEqualToString:@"ITUNESADVISORY"] || [normalizedKey isEqualToString:@"ADVISORY"] || [normalizedKey isEqualToString:@"EXPLICITCONTENT"] || [normalizedKey isEqualToString:@"EXPLICIT"]) {
+            int rank = [normalizedKey isEqualToString:@"ITUNESADVISORY"] ? 1
+                : ([normalizedKey isEqualToString:@"ADVISORY"] ? 2
+                   : ([normalizedKey isEqualToString:@"EXPLICITCONTENT"] ? 3 : 4));
+            if (trimmedValue.length > 0 && rank < advisoryRank) {
+                advisoryRank = rank;
+                SetExplicitAdvisoryFromRawValue(metadata, NSStringToTagString(trimmedValue));
+            }
+        } else if (!ApplyKnownCustomMetadataField(descriptionString, userValueString, metadata)) {
+            SetCustomMetadataField(metadata, descriptionString, userValueString);
         }
     }
 }
@@ -301,21 +508,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.compilation = items["cpil"].toBool();
     }
 
-    // Apple/iTunes rating: present 0 = not explicit, 1 = explicit, 2 = clean.
-    // Unknown historic codes (for example 4) remain raw provenance instead of
-    // being silently recoded as explicit or clean.
-    if (items.contains("rtng")) {
-        const TagLib::MP4::Item &ratingItem = items["rtng"];
-        std::string ratingRaw = std::to_string(ratingItem.toInt());
-        TagLib::String ratingString(ratingRaw.c_str(), TagLib::String::UTF8);
-        SetExplicitAdvisoryFromRawValue(metadata, ratingString);
-    } else if (items.contains("----:com.apple.iTunes:ITUNESADVISORY")) {
-        SetExplicitAdvisoryFromRawValue(
-            metadata,
-            items["----:com.apple.iTunes:ITUNESADVISORY"].toStringList().toString()
-        );
-    }
-
     // Sort fields
     if (items.contains("sonm")) {
         metadata.sortTitle = TagStringToNSString(items["sonm"].toStringList().toString());
@@ -333,10 +525,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.sortComposer = TagStringToNSString(items["soco"].toStringList().toString());
     }
 
-    // Content Group owns ©grp. Grouping is the independent iTunes freeform.
-    if (items.contains("\xA9" "grp")) {
-        metadata.contentGroup = MP4TextItemValue(items, "\xA9" "grp") ?: @"";
-    }
     if (items.contains("----:com.apple.iTunes:GROUPING")) {
         metadata.grouping = TagStringToNSString(
             items["----:com.apple.iTunes:GROUPING"].toStringList().toString()
@@ -349,13 +537,8 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
     }
 
     // Lyrics
-    if (items.contains("©lyr")) {
-        metadata.lyrics = TagStringToNSString(items["©lyr"].toStringList().toString());
-    }
-
-    // Encoded by
-    if (items.contains("©too")) {
-        metadata.encodedBy = TagStringToNSString(items["©too"].toStringList().toString());
+    if (items.contains("\xA9" "lyr")) {
+        metadata.lyrics = TagStringToNSString(items["\xA9" "lyr"].toStringList().toString());
     }
 
     // Cover art
@@ -387,16 +570,7 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         }
     }
 
-    // Date fields
-    // Standard iTunes/MP4 release date atom (©day, e.g. "2024-11-12")
-    // NOTE: We split the string literal so that the \xA9 escape stops before 'd',
-    //       avoiding an out-of-range hex escape like "\xA9d".
-    if (items.contains("\xA9" "day")) {
-        metadata.year = TagStringToNSString(items["\xA9" "day"].toStringList().toString());
-    } else {
-        // The engine DATE projection may come from independent F(DATE).
-        metadata.year = nil;
-    }
+    // Independent date fields use their own freeform owners.
     if (items.contains("----:com.apple.iTunes:RELEASEDATE")) {
         metadata.releaseDate = TagStringToNSString(
             items["----:com.apple.iTunes:RELEASEDATE"].toStringList().toString()
@@ -473,14 +647,64 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         }
     }
     // Canonical native owners take precedence over old freeform projections.
+    metadata.year = items.contains("\xA9" "day")
+        ? TagStringToNSString(items["\xA9" "day"].toStringList().toString()) : nil;
+    metadata.conductor = MP4TextItemValue(items, "\xA9" "con") ?: metadata.conductor;
+    metadata.itunesPurchaseDate = MP4TextItemValue(items, "purd") ?: metadata.itunesPurchaseDate;
+    if (items.contains("atID")) metadata.itunesArtistId = [NSString stringWithFormat:@"%u", items["atID"].toUInt()];
+    if (items.contains("cnID")) metadata.itunesCatalogId = [NSString stringWithFormat:@"%lld", items["cnID"].toLongLong()];
+    if (items.contains("geID")) metadata.itunesGenreId = [NSString stringWithFormat:@"%u", items["geID"].toUInt()];
+    if (items.contains("stik")) metadata.itunesMediaType = [NSString stringWithFormat:@"%u", unsigned(items["stik"].toByte())];
     if (items.contains("\xA9" "mvn")) metadata.movement = MP4TextItemValue(items, "\xA9" "mvn") ?: @"";
     if (items.contains("\xA9" "mvi")) metadata.movementNumber = items["\xA9" "mvi"].toInt();
     if (items.contains("\xA9" "mvc")) metadata.movementCount = items["\xA9" "mvc"].toInt();
-    metadata.encodedBy = MP4TextItemValue(items, "\xA9" "enc") ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODEDBY");
-    metadata.encoderSettings = MP4TextItemValue(items, "\xA9" "too")
-        ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODERSETTINGS")
-        ?: MP4TextItemValue(items, "----:com.apple.iTunes:ENCODING");
 
+    // Present native rtng always owns the advisory projection, including
+    // unknown historic codes. Registered freeform aliases are read only when
+    // the native atom is absent.
+    if (items.contains("rtng")) {
+        std::string ratingRaw = std::to_string(items["rtng"].toInt());
+        TagLib::String ratingString(ratingRaw.c_str(), TagLib::String::UTF8);
+        SetExplicitAdvisoryFromRawValue(metadata, ratingString);
+    } else {
+        NSString *aliasAdvisory = MP4PreferredAliasValue(
+            items,
+            @[@"ITUNESADVISORY", @"ADVISORY", @"EXPLICITCONTENT", @"EXPLICIT"]
+        );
+        if (aliasAdvisory.length > 0) {
+            SetExplicitAdvisoryFromRawValue(metadata, NSStringToTagString(aliasAdvisory));
+        }
+    }
+
+    NSString *nativePublisher = MP4TextItemValue(items, "\xA9" "pub");
+    metadata.label = nativePublisher
+        ?: MP4PreferredAliasValue(items, @[@"LABEL", @"PUBLISHER"])
+        ?: metadata.label;
+
+    // Content Group owns ©grp. Grouping is the independent iTunes freeform.
+    NSString *nativeContentGroup = MP4TextItemValue(items, "\xA9" "grp");
+    metadata.contentGroup = nativeContentGroup
+        ?: MP4PreferredAliasValue(items, @[@"CONTENTGROUP"])
+        ?: metadata.contentGroup;
+
+    NSString *nativeWork = MP4TextItemValue(items, "\xA9" "wrk");
+    metadata.work = nativeWork
+        ?: MP4PreferredAliasValue(items, @[@"WORK"])
+        ?: metadata.work;
+
+    metadata.encodedBy = MP4TextItemValue(items, "\xA9" "enc")
+        ?: MP4PreferredAliasValue(items, @[@"ENCODEDBY"])
+        ?: metadata.encodedBy;
+    metadata.encoderSettings = MP4TextItemValue(items, "\xA9" "too")
+        ?: MP4PreferredAliasValue(items, @[@"ENCODERSETTINGS", @"ENCODING"])
+        ?: metadata.encoderSettings;
+
+    if (items.contains("plID")) {
+        metadata.itunesAlbumId = [NSString stringWithFormat:@"%lld", items["plID"].toLongLong()];
+    } else {
+        NSString *aliasAlbumID = MP4PreferredAliasValue(items, @[@"ITUNESALBUMID"]);
+        if (aliasAlbumID.length > 0) metadata.itunesAlbumId = aliasAlbumID;
+    }
 }
 
 // Extract Xiph Comment metadata (FLAC, OGG Vorbis, Opus, etc.)
@@ -545,10 +769,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "TRACK" }, trackStr)) {
         NSInteger trackNum = 0, trackTotal = 0;
         ParseNumberPair(trackStr, trackNum, trackTotal);
-        metadata.trackNumberText = PreferredNumberText(
-            metadata.trackNumberText,
-            TagStringToNSString(trackStr)
-        );
+        metadata.trackNumberText = TagStringToNSString(trackStr);
         metadata.trackNumber = trackNum;
         if (trackTotal > 0) metadata.totalTracks = trackTotal;
     }
@@ -556,10 +777,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "DISC" }, discStr)) {
         NSInteger discNum = 0, discTotal = 0;
         ParseNumberPair(discStr, discNum, discTotal);
-        metadata.discNumberText = PreferredNumberText(
-            metadata.discNumberText,
-            TagStringToNSString(discStr)
-        );
+        metadata.discNumberText = TagStringToNSString(discStr);
         metadata.discNumber = discNum;
         if (discTotal > 0) metadata.totalDiscs = discTotal;
     }
@@ -585,7 +803,7 @@ static void ExtractAPEMetadata(TagLib::APE::Tag* tag, TagLibAudioMetadata* metad
     if (FirstTextAPEItemValue(items, { "ISRC" }, textValue)) {
         metadata.isrc = TagStringToNSString(textValue);
     }
-    if (FirstTextAPEItemValue(items, { "LABEL" }, textValue)) {
+    if (FirstTextAPEItemValue(items, { "LABEL", "PUBLISHER" }, textValue)) {
         metadata.label = TagStringToNSString(textValue);
     }
 

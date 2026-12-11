@@ -37,7 +37,7 @@ const TLFormatCapabilityDescriptor kDescriptors[] = {
     { TLTagFileFormatAPE, "ape", "Monkey's Audio", "APE", kAPEExtensions, "propertyMap", "propertyMap", true, true, true, nullptr, "APE item metadata is currently surfaced through PropertyMap values." },
     { TLTagFileFormatWavPack, "wavpack", "WavPack", "WavPack", kWavPackExtensions, "propertyMap", "propertyMap", true, true, true, nullptr, "APE item metadata is currently surfaced through PropertyMap values." },
     { TLTagFileFormatMPC, "musepack", "Musepack", "Musepack", kMPCExtensions, "propertyMap", "propertyMap", true, true, true, nullptr, "APE item metadata is currently surfaced through PropertyMap values." },
-    { TLTagFileFormatWAV, "wav", "WAV / RIFF", "WAV", kWAVExtensions, "container", "container", true, true, true, nullptr, "Structured writes use ID3v2; preserveInfo keeps RIFF INFO, id3v2Only removes it." },
+    { TLTagFileFormatWAV, "wav", "WAV / RIFF", "WAV", kWAVExtensions, "container", "container", true, true, true, nullptr, "Structured properties update existing owners under preserveInfo. Native frames use ID3v2, and id3v2Only removes RIFF INFO." },
     { TLTagFileFormatAIFF, "aiff", "AIFF", "AIFF", kAIFFExtensions, "container", "container", true, true, true, nullptr, "Structured writes use ID3v2." },
     { TLTagFileFormatTTA, "trueaudio", "TrueAudio", "TrueAudio", kTTAExtensions, "container", "container", true, true, true, nullptr, "Structured reads and writes support ID3v2 frames, comments, lyrics, artwork, and PropertyMap deltas." },
     { TLTagFileFormatASF, "asf", "ASF / WMA", "WMA", kASFExtensions, "container", "container", true, true, true, nullptr, "ASF attributes are exposed for structured editing." },

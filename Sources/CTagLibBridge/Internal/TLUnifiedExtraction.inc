@@ -38,6 +38,27 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
                            userInfo:@{ NSLocalizedDescriptionKey : description }];
 }
 
++ (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    if (!IsRegularFileAtURL(fileURL)) {
+        if (error) *error = UnifiedExtractionError(9204, @"ID3 version lookup requires an existing regular file");
+        return nil;
+    }
+    try {
+        TAGLIB_BRIDGE_SERIAL_GUARD();
+        TagLib::FileRef fileRef(fileURL.path.fileSystemRepresentation, false);
+        if (fileRef.isNull() || !fileRef.file()->isValid()) {
+            if (error) *error = UnifiedExtractionError(9203, @"Unable to open audio file for ID3 version lookup");
+            return nil;
+        }
+        auto *tag = PrimaryID3v2Tag(fileRef.file());
+        return @(tag ? tag->header()->majorVersion() : 0);
+    } catch (const std::exception &exception) {
+        if (error) *error = UnifiedExtractionError(9203, @(exception.what()));
+        return nil;
+    }
+}
+
 + (nullable NSDictionary<NSString *, NSObject *> *)metadataProjectionsForURL:(NSURL *)fileURL
                                                                        error:(NSError **)error
 {
@@ -53,6 +74,10 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     try {
     if (!fileURL || !fileURL.isFileURL) {
         if (error) *error = UnifiedExtractionError(9200, @"Metadata extraction requires a file URL");
+        return nil;
+    }
+    if (!IsRegularFileAtURL(fileURL)) {
+        if (error) *error = UnifiedExtractionError(9204, @"Metadata extraction requires an existing regular file");
         return nil;
     }
 
@@ -106,7 +131,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     TagLib::PropertyMap commonProperties;
     auto applyCommon = [&](TagLib::File *file) {
         // Preserve full extraction order; unrequested views skip their work.
-        if (wantsBasic) ApplyBasicTagMetadata(file->tag(), basic);
+        if (wantsBasic) ApplyBasicTagMetadata(AuthoritativeReadTag(file), basic);
         commonUsesBaseFile = file == baseFile;
         if (wantsBasic || wantsPropertyMap) {
             commonProperties = VisibleMetadataProperties(file);
@@ -121,18 +146,21 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         if (auto *file = dynamic_cast<TagLib::MPEG::File *>(baseFile)) {
             openedExpectedType = true;
             applyCommon(file);
-            basic.codec = format == TLTagFileFormatMPEGAAC ? @"AAC" : ([extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3");
-            if (format == TLTagFileFormatMPEGID3) {
-                if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
-                if (wantsBasic && file->APETag()) ExtractAPEMetadata(file->APETag(), basic);
-                if (wantsBasic && file->ID3v1Tag()) ApplyBasicTagMetadata(file->ID3v1Tag(), basic);
-                if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
-                if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
-            } else if (file->ID3v2Tag()) {
-                // Raw AAC carries ID3v2 metadata through TagLib's MPEG parser.
-                if (wantsBasic) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
+            basic.codec = format == TLTagFileFormatMPEGAAC ? @"AAC"
+                : ([extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3");
+            if (wantsBasic) {
+                auto *authority = AuthoritativeReadTag(file);
+                if (auto *id3 = dynamic_cast<TagLib::ID3v2::Tag *>(authority)) ExtractID3v2Metadata(id3, basic);
+                else if (auto *ape = dynamic_cast<TagLib::APE::Tag *>(authority)) {
+                    ExtractAPEMetadata(ape, basic);
+                    basic.year = FirstStringFromProperty(commonProperties, { "YEAR" }, true);
+                    basic.standaloneDate = FirstStringFromProperty(commonProperties, { "DATE" }, true);
+                }
+            }
+            if (file->hasID3v2Tag()) {
+                if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
                 if (wantsStructured) {
-                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                    AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
                 }
             }
         }
@@ -161,7 +189,12 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"FLAC";
-            if (wantsBasic && file->xiphComment()) ExtractXiphCommentMetadata(file->xiphComment(), basic);
+            if (wantsBasic && NonEmptyTag(file->xiphComment())) {
+                ExtractXiphCommentMetadata(file->xiphComment(), basic);
+            } else if (wantsBasic && LegacyFLACID3Tag(file)) {
+                basic.year = FirstStringFromProperty(commonProperties, { "YEAR" }, true);
+                basic.standaloneDate = FirstStringFromProperty(commonProperties, { "DATE" }, true);
+            }
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
             if (wantsBasic) ExtractFLACPicture(file, basic);
             if (wantsStructured) AppendStructuredComplexPictures(file, @"flac", artworkOut);
@@ -250,12 +283,14 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"WAV";
-            if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
+            if (wantsBasic && file->hasID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
-            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
+            if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
             if (wantsStructured) {
-                AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
-                [warningsOut addObject:@"WAV structured writes default to ID3v2 while preserving existing RIFF INFO fields."];
+                if (file->hasID3v2Tag()) {
+                    AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+                }
+                [warningsOut addObject:@"WAV structured properties update existing RIFF INFO or ID3v2 owners; native frames use ID3v2."];
             }
         }
     } else if (format == TLTagFileFormatAIFF) {
@@ -276,11 +311,10 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"TrueAudio";
-            if (wantsBasic && file->ID3v2Tag()) ExtractID3v2Metadata(file->ID3v2Tag(), basic);
-            if (wantsBasic && file->ID3v1Tag()) ApplyBasicTagMetadata(file->ID3v1Tag(), basic);
+            if (wantsBasic && NonEmptyTag(file->ID3v2Tag(false))) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
-            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(), rawFramesOut);
-            if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
+            if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
+            if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
         }
     } else if (format == TLTagFileFormatASF) {
         if (auto *file = dynamic_cast<TagLib::ASF::File *>(baseFile)) {
@@ -352,7 +386,22 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         }
     }
 
-    if (wantsBasic && (NativeXiphComment(baseFile) || NativeAPETag(baseFile))) {
+    if (wantsBasic && HasTrackerCommentSlots(baseFile)) {
+        NSString *comment = TagStringToNSString(baseFile->tag()->comment());
+        NSUInteger length = comment.length;
+        // Empty trailing slots contribute delimiters to the raw projection.
+        while (length > 0 && [comment characterAtIndex:length - 1] == '\n') --length;
+        basic.comment = length > 0 ? [comment substringToIndex:length] : nil;
+    }
+
+    if (wantsBasic && commonUsesBaseFile) {
+        const auto legacyYear = AuthoritativeID3v1Year(baseFile);
+        if (!legacyYear.isEmpty()) {
+            basic.year = TagStringToNSString(legacyYear.front());
+            basic.standaloneDate = nil;
+        }
+    }
+    if (wantsBasic && (NonEmptyTag(NativeXiphComment(baseFile)) || NonEmptyTag(NativeAPETag(baseFile)))) {
         // Tag::year() may derive a four-digit year from native DATE. The
         // low-level model must expose the independent native owners instead.
         // Reuse only evidence from this exact open file. Explicitly selected
@@ -362,9 +411,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         basic.standaloneDate = FirstStringFromProperty(nativeDates, { "DATE" }, true);
     }
 
-    const bool isTrackerFormat =
-        format == TLTagFileFormatMOD || format == TLTagFileFormatS3M ||
-        format == TLTagFileFormatIT || format == TLTagFileFormatXM;
+    const bool isTrackerFormat = IsTrackerModuleFormat(format);
     const bool hasFormatCredibleProperties = isTrackerFormat
         ? basic.channels > 0
         : HasCredibleAudioProperties(basic);
@@ -377,13 +424,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         if (wantsStructured) [warningsOut addObject:@"Tracker fields vary by module format; only PropertyMap entries exposed by TagLib are returned."];
     }
 
-    TagLib::ID3v2::Tag *primaryID3 = nullptr;
-    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(baseFile)) primaryID3 = mpeg->ID3v2Tag(false);
-    else if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile)) primaryID3 = wav->ID3v2Tag();
-    else if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(baseFile)) primaryID3 = aiff->tag();
-    else if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(baseFile)) primaryID3 = tta->ID3v2Tag(false);
-    else if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(baseFile)) primaryID3 = dsf->tag();
-    else if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(baseFile)) primaryID3 = dff->ID3v2Tag(false);
+    auto *primaryID3 = PrimaryID3v2Tag(baseFile);
     if (primaryID3 && primaryID3->header()->majorVersion() == 3 && (wantsBasic || wantsRawFrames || wantsStructured)) {
         NSArray *dates = LiteralV23DateFrames(fileURL, error);
         if (!dates) return nil;
@@ -404,6 +445,11 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             basic.year = value(@"TYER") ?: value(@"TDRC");
             basic.standaloneDate = value(@"TDAT") ?: basic.standaloneDate;
             basic.originalReleaseDate = value(@"TORY") ?: value(@"TDOR");
+        }
+    }
+    if (wantsBasic && (!primaryID3 || !basic.year.length)) {
+        if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(baseFile); wav && wav->hasInfoTag()) {
+            basic.year = TagStringToNSString(wav->InfoTag()->fieldText("ICRD"));
         }
     }
     NSDictionary<NSString *, NSObject *> *raw = @{

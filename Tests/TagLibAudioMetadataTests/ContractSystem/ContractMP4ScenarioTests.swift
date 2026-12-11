@@ -192,11 +192,107 @@ struct ContractMP4ScenarioTests {
             evidence.check("audio.unchanged", afterBridge.audio == audio)
             try evidence.finish()
         }
+
+        var crossEvidence = ContractCase(
+            scenario: "S-CROSS-FULL-01",
+            runtimeTest: "contractFullModelRetention",
+            adapter: "facade.writeTagMetadata+bridge.writeMetadata"
+        )
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: ["TITLE": ["Seed"], "CONTRACT": ["keep"]], to: url)
+            let before = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.seed.title", before.values("TITLE") == ["Seed"])
+            crossEvidence.check("flac.seed.unknown", before.values("CONTRACT") == ["keep"])
+            let model = try TagLibMetadataExtractor.extractMetadata(from: url)
+            model.title = "Cross Full Model"
+            let result = try PublicSurfaceAdapters.invoke(
+                .facadeWriteTagMetadata, url: url, input: .model(model, .none)
+            )
+            if case .write = result { crossEvidence.check("flac.write.returned", true) } else {
+                crossEvidence.check("flac.write.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.native.title", after.values("TITLE") == ["Cross Full Model"])
+            crossEvidence.check("flac.unknown.preserved", after.values("CONTRACT") == ["keep"])
+            crossEvidence.check("flac.audio.unchanged", after.audio == before.audio)
+        }
+
+        try ContractFixture.withCopy("mp3") { url in
+            let txxx = Data([3]) + Data("CONTRACT".utf8) + Data([0]) + Data("keep".utf8)
+            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + (try ContractID3Seed.v24Frame("TXXX", txxx))
+            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
+            let before = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.seed.title", before.frame("TIT2")?.text == "Seed")
+            let model = try TagLibMetadataExtractor.extractMetadata(from: url)
+            model.title = "Cross Full Model"
+            let result = try PublicSurfaceAdapters.invoke(
+                .bridgeWriteMetadata, url: url, input: .model(model, .none)
+            )
+            if case .none = result { crossEvidence.check("id3.write.returned", true) } else {
+                crossEvidence.check("id3.write.returned", false)
+            }
+            let after = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.native.title", after.frame("TIT2")?.text == "Cross Full Model")
+            crossEvidence.check("id3.unknown.preserved",
+                                after.frames("TXXX").map(\.payload) == before.frames("TXXX").map(\.payload))
+            crossEvidence.check("id3.audio.unchanged", after.audio == before.audio)
+        }
+
+        try crossEvidence.finish()
     }
 
     // MARK: - Raw write modes and deltas
 
     @Test func contractRawValueModes() throws {
+        var crossEvidence = ContractCase(
+            scenario: "S-CROSS-RAW-01",
+            runtimeTest: "contractRawValueModes",
+            adapter: "facade.writeRawMapValues"
+        )
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "TITLE": ["Seed"], "ALBUM": ["Seed Album"], "CONTRACT": ["keep"],
+            ], to: url)
+            let before = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.seed.title", before.values("TITLE") == ["Seed"])
+            crossEvidence.check("flac.seed.album", before.values("ALBUM") == ["Seed Album"])
+            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
+                .rawValues(["TITLE": ["Raw Cross"]], mode: .replace, verify: false))
+            if case .write = result { crossEvidence.check("flac.raw.replace.returned", true) } else {
+                crossEvidence.check("flac.raw.replace.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.raw.title", after.values("TITLE") == ["Raw Cross"])
+            crossEvidence.check("flac.raw.album.absent", after.values("ALBUM").isEmpty)
+            crossEvidence.check("flac.raw.unknown.absent", after.values("CONTRACT").isEmpty)
+            crossEvidence.check("flac.audio.unchanged", after.audio == before.audio)
+        }
+
+        try ContractFixture.withCopy("mp3") { url in
+            let txxx = Data([3]) + Data("CONTRACT".utf8) + Data([0]) + Data("keep".utf8)
+            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + (try ContractID3Seed.v24Frame("TXXX", txxx))
+            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
+            let before = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.seed.title", before.frame("TIT2")?.text == "Seed")
+            crossEvidence.check("id3.seed.unknown", before.frames("TXXX").count == 1)
+            let result = try PublicSurfaceAdapters.invoke(.facadeWriteRawMapValues, url: url, input:
+                .rawValues(["TITLE": ["Raw Cross"]], mode: .merge, verify: false))
+            if case .write = result { crossEvidence.check("id3.raw.merge.returned", true) } else {
+                crossEvidence.check("id3.raw.merge.returned", false)
+            }
+            let after = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.raw.title", after.frame("TIT2")?.text == "Raw Cross")
+            crossEvidence.check("id3.raw.unknown.preserved",
+                                after.frames("TXXX").map(\.payload) == before.frames("TXXX").map(\.payload))
+            crossEvidence.check("id3.audio.unchanged", after.audio == before.audio)
+        }
+
+        try crossEvidence.finish()
+
         for (scenario, mode) in [("S-MP4-RAW-01", TagLibMetadataManager.RawPropertyMapWriteMode.replace),
                                  ("S-MP4-RAW-02", .merge)] {
             try ContractFixture.withCopy("m4a") { url in
@@ -230,6 +326,7 @@ struct ContractMP4ScenarioTests {
                 try evidence.finish()
             }
         }
+
     }
 
     @Test func contractRawDeltaAndBridgeReplace() throws {
@@ -531,9 +628,77 @@ struct ContractMP4ScenarioTests {
             evidence.check("reopen.track", reopened.track == 0 && reopened.trackTotal == 0)
             try evidence.finish()
         }
-    }
 
-    // MARK: - Transactions and batches
+        var crossEvidence = ContractCase(
+            scenario: "S-CROSS-ERASE-01",
+            runtimeTest: "contractEraseAndReopen",
+            adapter: "facade.eraseAll"
+        )
+
+        try ContractFixture.withCopy("mp3") { url in
+            let image = Data("contract-image".utf8)
+            let apic = Data([3]) + Data("image/jpeg\0".utf8) + Data([3]) + Data([0]) + image
+            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + (try ContractID3Seed.v24Frame("APIC", apic))
+            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
+            let before = try ContractID3Oracle.read(url)
+            crossEvidence.check("id3.seed.apic", before.frames("APIC").count == 1)
+            crossEvidence.check("id3.seed.title", before.frame("TIT2")?.text == "Seed")
+            let result = try PublicSurfaceAdapters.invoke(.facadeEraseAll, url: url)
+            if case .write = result { crossEvidence.check("id3.erase.returned", true) } else {
+                crossEvidence.check("id3.erase.returned", false)
+            }
+            let bytes = try Data(contentsOf: url)
+            crossEvidence.check("id3.native.tags.absent",
+                                !bytes.contains(Data("APIC".utf8)) && !bytes.contains(Data("TIT2".utf8)))
+            crossEvidence.check("id3.audio.unchanged", bytes == before.audio)
+            crossEvidence.check("id3.reopen.title.empty",
+                                try TagLibMetadataManager.readMetadataResult(from: url).title.isEmpty)
+        }
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: ["TITLE": ["Seed"], "CONTRACT": ["keep"]], to: url)
+            let cover = Data("contract-cover".utf8)
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                StructuredMetadata(artwork: [
+                    .init(container: "flac", pictureTypeCode: 3, mimeType: "image/jpeg", data: cover),
+                ]),
+                to: url
+            )
+            let before = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.seed.artwork", !((before.otherBlocks[6] ?? []).isEmpty))
+            crossEvidence.check("flac.seed.comments", before.values("TITLE") == ["Seed"])
+            let result = try PublicSurfaceAdapters.invoke(.facadeEraseAll, url: url)
+            if case .write = result { crossEvidence.check("flac.erase.returned", true) } else {
+                crossEvidence.check("flac.erase.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            crossEvidence.check("flac.native.comments.absent", after.comments.isEmpty)
+            crossEvidence.check("flac.native.picture.absent", (after.otherBlocks[6] ?? []).isEmpty)
+            crossEvidence.check("flac.audio.unchanged", after.audio == before.audio)
+            crossEvidence.check("flac.reopen.title.empty",
+                                try TagLibMetadataManager.readMetadataResult(from: url).title.isEmpty)
+        }
+
+        try ContractFixture.withCopy("xm") { url in
+            let before = try RepairXMHeader.read(url)
+            crossEvidence.check("xm.seed.tracker", !before.trackerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            let result = try PublicSurfaceAdapters.invoke(.facadeEraseAll, url: url)
+            if case .write = result { crossEvidence.check("xm.erase.returned", true) } else {
+                crossEvidence.check("xm.erase.returned", false)
+            }
+            let after = try RepairXMHeader.read(url)
+            crossEvidence.check("xm.residual.tracker.empty",
+                                after.trackerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            crossEvidence.check("xm.residual.title.empty",
+                                after.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            crossEvidence.check("xm.sample.unchanged", after.suffix.suffix(2_048) == before.suffix.suffix(2_048))
+            crossEvidence.check("xm.reopen.title.empty",
+                                try TagLibMetadataManager.readMetadataResult(from: url).title.isEmpty)
+        }
+
+        try crossEvidence.finish()
+    }
 
     @Test func contractStaleGuards() throws {
         try ContractFixture.withCopy("m4a") { url in
@@ -587,6 +752,34 @@ struct ContractMP4ScenarioTests {
                 evidence.check("audio.guard.reject", true)
             }
             evidence.check("audio.guard.unchanged", try Data(contentsOf: url) == before)
+            try evidence.finish()
+        }
+
+        try ContractFixture.withCopy("flac") { url in
+            var evidence = ContractCase(
+                scenario: "S-CROSS-GUARD-01",
+                runtimeTest: "contractStaleGuards",
+                adapter: "facade.applyPatchGuarded",
+                outcome: "unsupported_reject"
+            )
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
+            let staleVersion = try #require(snapshot.fileVersion)
+            let audio = try #require(snapshot.audioContentIdentity)
+            try TagLibMetadataManager.applyMetadataPatch(
+                MetadataPatch(fields: [.title: .text("External FLAC edit")]), to: url
+            )
+            let bytes = try Data(contentsOf: url)
+            do {
+                _ = try PublicSurfaceAdapters.invoke(.facadeApplyPatchGuarded, url: url, input: .patchGuarded(
+                    MetadataPatch(fields: [.title: .text("Stale FLAC edit")]),
+                    expectedVersion: staleVersion,
+                    audio: audio
+                ))
+                evidence.check("flac.stale.reject", false)
+            } catch {
+                evidence.check("flac.stale.reject", true)
+            }
+            evidence.check("flac.stale.unchanged", try Data(contentsOf: url) == bytes)
             try evidence.finish()
         }
     }

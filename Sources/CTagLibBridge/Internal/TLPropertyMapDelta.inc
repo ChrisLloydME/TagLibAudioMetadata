@@ -122,8 +122,31 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
         return NO;
     }
 
+    auto *xiph = NativeXiphComment(file);
+    auto *ape = NativeAPETag(file, true);
+    if (HasNonEmptySecondaryXiphOrAPETag(file) && !NonEmptyTag(xiph) && !NonEmptyTag(ape)) {
+        // An exact native edit can be the first write to the preferred tag.
+        // Carry forward the effective legacy fields before applying the delta.
+        auto *primary = xiph ? static_cast<TagLib::Tag *>(xiph) : static_cast<TagLib::Tag *>(ape);
+        auto properties = EditableMetadataProperties(file);
+        const auto flacDates = LegacyFLACID3Dates(file, true);
+        for (const char *key : { "YEAR", "DATE" }) {
+            if (flacDates.contains(key)) properties.erase(key);
+        }
+        const auto legacyYear = AuthoritativeID3v1Year(file);
+        if (!legacyYear.isEmpty()) properties.erase("DATE");
+        if (!primary->setProperties(properties).isEmpty()) {
+            throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy metadata to the primary tag");
+        }
+        if (!flacDates.isEmpty()) SetExactNativeDateKeys(file, flacDates);
+        if (!legacyYear.isEmpty()) {
+            TagLib::PropertyMap promoted;
+            promoted.replace("YEAR", legacyYear);
+            SetExactNativeDateKeys(file, promoted, "YEAR");
+        }
+    }
     bool changed = false;
-    if (auto *xiph = NativeXiphComment(file)) {
+    if (xiph) {
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);
             if (trimmed) { xiph->removeFields(NSStringToTagString(trimmed)); changed = true; }
@@ -138,7 +161,7 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             }
             changed = true;
         }
-    } else if (auto *ape = NativeAPETag(file)) {
+    } else if (ape) {
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);
             if (trimmed) { ape->removeItem(NSStringToTagString(trimmed)); changed = true; }
@@ -158,6 +181,7 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             changed = true;
         }
     } else if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) {
+        ValidateASFTextWrite(*asf, BuildRawPropertyMapValues(valuesToSet), true);
         TagLib::ASF::Tag *tag = asf->tag();
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);
@@ -367,6 +391,63 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     return YES;
 }
 
+// Apply a WAV property delta to its existing owners. Newly introduced keys
+// belong to ID3v2. A key owned by both surfaces updates both in one save.
+struct WAVPropertyMapChanges {
+    bool info = false;
+    bool id3 = false;
+
+    TagLib::RIFF::WAV::File::TagTypes tags() const
+    {
+        using WAV = TagLib::RIFF::WAV::File;
+        return static_cast<WAV::TagTypes>((info ? WAV::Info : 0) | (id3 ? WAV::ID3v2 : 0));
+    }
+};
+
+static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
+                                    NSDictionary<NSString *, NSArray<NSString *> *> *valuesToSet,
+                                    NSArray<NSString *> *keysToRemove,
+                                    WAVPropertyMapChanges &changes,
+                                    NSError **error)
+{
+    if (!ValidateWAVInfoMultiValueRequest(&wav, valuesToSet, error)) return NO;
+    const auto originalInfo = wav.InfoTag()->properties();
+    const auto originalID3 = wav.ID3v2Tag()->properties();
+    auto info = originalInfo;
+    auto id3 = originalID3;
+
+    for (NSString *key in keysToRemove ?: @[]) {
+        if (NSString *trimmed = TrimmedStringOrNil(key)) {
+            const auto tagKey = NSStringToTagString(trimmed);
+            info.erase(tagKey);
+            id3.erase(tagKey);
+        }
+    }
+    for (NSString *key in valuesToSet ?: @{}) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed) continue;
+        const auto tagKey = NSStringToTagString(trimmed);
+        TagLib::StringList values;
+        for (NSString *value in valuesToSet[key]) {
+            values.append(NSStringToTagString(value));
+        }
+        if (values.isEmpty()) {
+            info.erase(tagKey);
+            id3.erase(tagKey);
+            continue;
+        }
+        const bool inInfo = originalInfo.contains(tagKey);
+        if (inInfo) info.replace(tagKey, values);
+        if (!inInfo || originalID3.contains(tagKey)) id3.replace(tagKey, values);
+    }
+
+    changes.info = !(info == originalInfo);
+    changes.id3 = !(id3 == originalID3);
+    if (changes.info) wav.InfoTag()->setProperties(info);
+    if (changes.id3) SetID3PropertiesPreservingNativeDates(wav.ID3v2Tag(), id3);
+    return YES;
+}
+
 + (BOOL)applyPropertyMapValuesInPlace:(NSDictionary<NSString *, NSArray<NSString *> *> *)valuesToSet
                          removingKeys:(NSArray<NSString *> *)keysToRemove
                                 toURL:(NSURL *)fileURL
@@ -422,50 +503,14 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     // into ID3v2 and duplicates INFO values. Apply the delta to the surface(s)
     // that actually own each key, and create new keys in ID3v2.
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
-        TagLib::PropertyMap info = wav->InfoTag()->properties();
-        TagLib::PropertyMap id3 = wav->ID3v2Tag()->properties();
-        bool infoChanged = false;
-        bool id3Changed = false;
-
-        for (NSString *key in keysToRemove ?: @[]) {
-            NSString *trimmedKey = TrimmedStringOrNil(key);
-            if (!trimmedKey) continue;
-            TagLib::String tagKey = NSStringToTagString(trimmedKey);
-            if (info.contains(tagKey)) { info.erase(tagKey); infoChanged = true; }
-            if (id3.contains(tagKey)) { id3.erase(tagKey); id3Changed = true; }
-        }
-
-        for (NSString *key in valuesToSet ?: @{}) {
-            NSString *trimmedKey = TrimmedStringOrNil(key);
-            if (!trimmedKey) continue;
-            TagLib::String tagKey = NSStringToTagString(trimmedKey);
-            TagLib::StringList values;
-            for (NSString *value in valuesToSet[key]) {
-                values.append(NSStringToTagString(value));
-            }
-            const bool inInfo = info.contains(tagKey);
-            const bool inID3 = id3.contains(tagKey);
-            if (inInfo) { info.replace(tagKey, values); infoChanged = true; }
-            if (inID3 || !inInfo) { id3.replace(tagKey, values); id3Changed = true; }
-        }
-
-        wav->InfoTag()->setProperties(info);
-        SetID3PropertiesPreservingNativeDates(wav->ID3v2Tag(), id3);
-        if (infoChanged &&
-            !wav->save(TagLib::RIFF::WAV::File::Info, TagLib::File::StripNone)) {
+        WAVPropertyMapChanges changes;
+        if (!ApplyWAVPropertyMapDelta(*wav, valuesToSet, keysToRemove, changes, error)) return NO;
+        const auto tags = changes.tags();
+        if (tags && !SaveWAVPreservingID3Version(wav, tags, TagLib::File::StripNone)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:9253
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save RIFF INFO metadata changes" }];
-            }
-            return NO;
-        }
-        if (id3Changed &&
-            !SaveWAVPreservingID3Version(wav, TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone)) {
-            if (error) {
-                *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:9253
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save ID3v2 metadata changes" }];
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib could not save WAV property-map changes" }];
             }
             return NO;
         }
@@ -489,10 +534,15 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
         return YES;
     }
 
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     for (NSString *key in keysToRemove ?: @[]) {
         NSString *trimmedKey = TrimmedStringOrNil(key);
-        if (trimmedKey) properties.erase(NSStringToTagString(trimmedKey));
+        if (!trimmedKey) continue;
+        const auto propertyKey = NSStringToTagString(trimmedKey);
+        properties.erase(propertyKey);
+        // The old Raw snapshot exposes the ID3v1 year under DATE. Preserve
+        // removal of that visible key, before applying any explicit YEAR set.
+        if (propertyKey.upper() == "DATE" && MPEGHasAuthoritativeID3v1(file)) properties.erase("YEAR");
     }
 
     // Delta callers specify actual value arrays, not a display projection.
@@ -555,6 +605,152 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
     }
     return YES;
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Targeted property-map mutation", NO)
+}
+
++ (nullable NSSet<NSString *> *)wavInfoPropertyKeysAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    try {
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::RIFF::WAV::File wav(fileURL.path.fileSystemRepresentation, false);
+    if (!wav.isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect RIFF INFO properties");
+        return nil;
+    }
+    NSMutableSet<NSString *> *keys = [NSMutableSet set];
+    if (wav.hasInfoTag() && wav.InfoTag()) {
+        const TagLib::PropertyMap infoProps = wav.InfoTag()->properties();
+        for (const auto &[key, values] : infoProps) {
+            if (values.isEmpty()) continue;
+            bool hasNonEmpty = false;
+            for (const auto &value : values) {
+                if (TrimmedStringOrNil(TagStringToNSString(value)) != nil) {
+                    hasNonEmpty = true;
+                    break;
+                }
+            }
+            if (!hasNonEmpty) continue;
+            NSString *upper = UppercaseTrimmedString(TagStringToNSString(key));
+            if (upper.length > 0) [keys addObject:upper];
+        }
+        if (TrimmedStringOrNil(TagStringToNSString(wav.InfoTag()->fieldText("ICRD"))) != nil) {
+            [keys addObject:@"DATE"];
+            [keys addObject:@"ICRD"];
+        }
+    }
+    return [keys copy];
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO property lookup", nil)
+}
+
+// Prove that every currently authoritative item is removed. Opaque items
+// only count when explicitly removed by native identity. The save guard
+// handles cases that cannot be decided from this inventory.
+static bool PrimaryTextTagWouldEmpty(TagLib::File *file, NSSet<NSString *> *nativeKeys,
+                                    NSSet<NSString *> *propertyKeys, bool replaceProperties)
+{
+    if (!HasNonEmptySecondaryXiphOrAPETag(file)) return false;
+    auto contains = [](NSSet<NSString *> *keys, const TagLib::String &key) {
+        NSString *name = TagStringToNSString(key);
+        return name && [keys containsObject:name.uppercaseString];
+    };
+    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) {
+        const auto &fields = xiph->fieldListMap();
+        return std::all_of(fields.begin(), fields.end(), [&](const auto &entry) {
+            return entry.second.isEmpty() || replaceProperties ||
+                contains(nativeKeys, entry.first) || contains(propertyKeys, entry.first);
+        });
+    }
+    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) {
+        const auto &items = ape->itemListMap();
+        return std::all_of(items.begin(), items.end(), [&](const auto &entry) {
+            const auto &[key, item] = entry;
+            if (contains(nativeKeys, key)) return true;
+            if (item.type() != TagLib::APE::Item::Text || (propertyKeys.count == 0 && !replaceProperties)) return false;
+            if (key.upper() == "YEAR" || key.upper() == "DATE") {
+                return replaceProperties || contains(propertyKeys, key);
+            }
+            // Read the exact engine key the existing item contributes. APE
+            // can project a native name under a different PropertyMap key.
+            TagLib::APE::Tag owner;
+            owner.setItem(key, item);
+            const auto projection = owner.properties();
+            return projection.size() == 1 &&
+                (replaceProperties || contains(propertyKeys, projection.begin()->first));
+        });
+    }
+    return false;
+}
+
+static NSArray<NSString *> *ClearNumberTextPropertyKeys(NSString *track, NSString *disc)
+{
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    if (track && !TrimmedStringOrNil(track)) {
+        [keys addObjectsFromArray:@[@"TRACKNUMBER", @"TRACKTOTAL", @"TOTALTRACKS"]];
+    }
+    if (disc && !TrimmedStringOrNil(disc)) {
+        [keys addObjectsFromArray:@[@"DISCNUMBER", @"DISCTOTAL", @"TOTALDISCS"]];
+    }
+    return keys;
+}
+
+static BOOL ValidateCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nativeKeys,
+                                             NSArray<NSString *> *propertyKeys, bool replaceProperties, NSError **error)
+{
+    if (!replaceProperties && nativeKeys.count == 0 && propertyKeys.count == 0) return YES;
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FileRef reference(stream.get(), false);
+    auto *file = reference.file();
+    if (file && file->isValid() &&
+        PrimaryTextTagWouldEmpty(file, [NSSet setWithArray:nativeKeys], [NSSet setWithArray:propertyKeys], replaceProperties)) {
+        throw TagLibUnsupportedWritePolicy("Removing the last primary Xiph or APEv2 item would expose preserved secondary ID3 metadata");
+    }
+    return YES;
+}
+
++ (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
+                                       removingKeys:(NSArray<NSString *> *)keys
+                                 removingProperties:(NSArray<NSString *> *)properties
+                                  replaceProperties:(BOOL)replaceProperties
+                                              error:(NSError **)error
+{
+    try {
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return nil;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FileRef reference(stream.get(), false);
+    auto *file = reference.file();
+    if (!file || !file->isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect primary tag");
+        return nil;
+    }
+    return @(PrimaryTextTagWouldEmpty(file, [NSSet setWithArray:keys], [NSSet setWithArray:properties], replaceProperties));
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Primary tag removal preflight", nil)
+}
+
++ (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL error:(NSError **)error
+{
+    try {
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    const TLTagFileFormat format = DetectTagFileFormat(fileURL);
+    if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
+        TagLib::MPEG::File mpeg(fileURL.path.fileSystemRepresentation, false);
+        if (!mpeg.isValid()) {
+            if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect MPEG secondary tags");
+            return nil;
+        }
+        return @(HasNonEmptySecondaryMPEGTag(&mpeg));
+    }
+    if (format == TLTagFileFormatTTA) {
+        TagLib::TrueAudio::File tta(fileURL.path.fileSystemRepresentation, false);
+        if (!tta.isValid()) {
+            if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect TrueAudio secondary tags");
+            return nil;
+        }
+        return @(HasNonEmptySecondaryTrueAudioTag(&tta));
+    }
+    return @NO;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Secondary legacy tag lookup", nil)
 }
 
 + (BOOL)applyPropertyMapValuesPreservingInfoSurfaceInPlace:(NSDictionary<NSString *, NSArray<NSString *> *> *)valuesToSet
@@ -748,7 +944,7 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
         }
         return YES;
     }
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     const bool isAPE = dynamic_cast<TagLib::APE::File *>(file) != nullptr ||
         dynamic_cast<TagLib::WavPack::File *>(file) != nullptr ||
         dynamic_cast<TagLib::MPC::File *>(file) != nullptr;
@@ -895,7 +1091,7 @@ static BOOL ApplyMP4PropertyMapDelta(TagLib::MP4::File &mp4File,
         }
         return YES;
     }
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     for (const char *key : { "ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT", "RTNG" }) {
         properties.erase(key);
     }

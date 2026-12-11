@@ -38,6 +38,22 @@ static NSString * _Nullable BuildTRCKString(NSInteger trackNumber, NSInteger tot
     return trackPart;
 }
 
+// Numeric low-level writes have explicit component intent. PropertyMap writers
+// otherwise interpret "3" as an omitted total and preserve the old total, and
+// treat nil as no change. Make (0,0) an empty clear and (n,0) an explicit zero
+// total so those writers cannot silently retain the previous pair.
+static NSString *BuildExplicitPropertyMapTrackNumberText(NSInteger trackNumber,
+                                                         NSInteger totalTracks,
+                                                         NSInteger padWidth)
+{
+    if (totalTracks == 0) {
+        if (trackNumber == 0) return @"";
+        NSString *numberText = BuildTRCKString(trackNumber, 0, padWidth);
+        return [numberText stringByAppendingString:@"/0"];
+    }
+    return BuildTRCKString(trackNumber, totalTracks, padWidth);
+}
+
 static NSString * _Nullable BuildNumberTextPreservingFormatting(NSString * _Nullable existingText,
                                                                 NSInteger number,
                                                                 NSInteger total)
@@ -84,7 +100,7 @@ static BOOL WriteGenericPropertyMapOnlyFile(const char *filePath,
 
     ApplyGenericPropertyMapToFile(file, metadata);
 
-    if (!file.save()) {
+    if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:saveErrorCode
@@ -116,7 +132,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
         return NO;
     }
 
-    ValidateWritablePrimaryTagSurface(&file);
+    ValidateWritablePrimaryTagSurface(&file, true);
     file.strip();
 
     if (!file.save()) {
@@ -153,11 +169,17 @@ static BOOL StripAllTagsAndSave(FileType &file,
                                        (long)kMaximumGeneratedNumberPaddingWidth]
         );
     }
-    if (fileURL.isFileURL && !ValidateNativeNumberPair(trackNumber, totalTracks, DetectTagFileFormat(fileURL), error)) return NO;
+    if (fileURL.isFileURL) {
+        const auto format = DetectTagFileFormat(fileURL);
+        if (IsTrackerModuleFormat(format)) {
+            return SetNumericValidationError(error, @"Tracker modules do not store track or disc numbers");
+        }
+        if (!ValidateNativeNumberPair(trackNumber, totalTracks, format, error)) return NO;
+    }
     if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"track-number", error)) return NO;
+        if (!ValidateDirectID3Write(fileURL, @"track-number", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Track-number write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"track-number", mutationError)) return NO;
+            if (!ValidateDirectID3Write(temporaryURL, @"track-number", mutationError)) return NO;
             return [self writeTrackNumber:trackNumber
                               totalTracks:totalTracks
                                  padWidth:padWidth
@@ -249,7 +271,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatFLAC) {
         TagLib::FLAC::File flacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(flacFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               48,
@@ -262,7 +284,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatOggVorbis) {
         TagLib::Ogg::Vorbis::File vorbisFile(filePath);
         if (!WritePropertyMapNumberTextToFile(vorbisFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               74,
@@ -275,7 +297,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatOggOpus) {
         TagLib::Ogg::Opus::File opusFile(filePath);
         if (!WritePropertyMapNumberTextToFile(opusFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               76,
@@ -288,7 +310,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatOggFlac) {
         TagLib::Ogg::FLAC::File oggFlacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(oggFlacFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               78,
@@ -301,7 +323,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatOggSpeex) {
         TagLib::Ogg::Speex::File speexFile(filePath);
         if (!WritePropertyMapNumberTextToFile(speexFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               80,
@@ -314,7 +336,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatAPE) {
         TagLib::APE::File apeFile(filePath);
         if (!WritePropertyMapNumberTextToFile(apeFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               82,
@@ -327,7 +349,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatWavPack) {
         TagLib::WavPack::File wavPackFile(filePath);
         if (!WritePropertyMapNumberTextToFile(wavPackFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               84,
@@ -340,7 +362,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatMPC) {
         TagLib::MPC::File mpcFile(filePath);
         if (!WritePropertyMapNumberTextToFile(mpcFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               86,
@@ -374,7 +396,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatAIFF) {
         TagLib::RIFF::AIFF::File aiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(aiffFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               62,
@@ -387,7 +409,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatTTA) {
         TagLib::TrueAudio::File ttaFile(filePath);
         if (!WritePropertyMapNumberTextToFile(ttaFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               88,
@@ -400,7 +422,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatASF) {
         TagLib::ASF::File asfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(asfFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               90,
@@ -413,7 +435,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatDSF) {
         TagLib::DSF::File dsfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsfFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               92,
@@ -426,7 +448,7 @@ static BOOL StripAllTagsAndSave(FileType &file,
     } else if (format == TLTagFileFormatDSDIFF) {
         TagLib::DSDIFF::File dsdiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsdiffFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
+                                              BuildExplicitPropertyMapTrackNumberText(trackNumber, totalTracks, padWidth),
                                               nil,
                                               error,
                                               94,
@@ -434,58 +456,6 @@ static BOOL StripAllTagsAndSave(FileType &file,
                                               95,
                                               @"TagLib failed to save DSDIFF track numbers",
                                               [NSString stringWithFormat:@"DSDIFF '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatMOD) {
-        TagLib::Mod::File modFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(modFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
-                                              nil,
-                                              error,
-                                              198,
-                                              @"Unable to open MOD file for writing track numbers",
-                                              199,
-                                              @"TagLib failed to save MOD track numbers",
-                                              [NSString stringWithFormat:@"MOD '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatS3M) {
-        TagLib::S3M::File s3mFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(s3mFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
-                                              nil,
-                                              error,
-                                              200,
-                                              @"Unable to open S3M file for writing track numbers",
-                                              201,
-                                              @"TagLib failed to save S3M track numbers",
-                                              [NSString stringWithFormat:@"S3M '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatIT) {
-        TagLib::IT::File itFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(itFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
-                                              nil,
-                                              error,
-                                              202,
-                                              @"Unable to open IT file for writing track numbers",
-                                              203,
-                                              @"TagLib failed to save IT track numbers",
-                                              [NSString stringWithFormat:@"IT '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatXM) {
-        TagLib::XM::File xmFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(xmFile,
-                                              BuildTRCKString(trackNumber, totalTracks, padWidth),
-                                              nil,
-                                              error,
-                                              204,
-                                              @"Unable to open XM file for writing track numbers",
-                                              205,
-                                              @"TagLib failed to save XM track numbers",
-                                              [NSString stringWithFormat:@"XM '%@'", fileURL.lastPathComponent])) {
             return NO;
         }
     } else {

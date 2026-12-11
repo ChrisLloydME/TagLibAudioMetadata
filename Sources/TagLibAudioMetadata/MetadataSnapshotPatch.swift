@@ -5,8 +5,9 @@ import CTagLibBridgeInternalAPI
 public enum MetadataPatchValue: Hashable, Sendable {
     /// Non-empty text. Leading and trailing whitespace is removed before mutation.
     case text(String)
-    /// A schema-constrained integer. Track/disc pair components begin at one;
-    /// use `.remove` to unset them. Other numeric fields retain their schema ranges.
+    /// A schema-constrained integer. Track/disc pair components accept zero as
+    /// explicit removal and otherwise begin at one; use `.remove` to unset them.
+    /// Other numeric fields retain their schema ranges.
     case integer(Int)
     case boolean(Bool)
     /// One or more non-empty values. Each value is trimmed before mutation.
@@ -283,10 +284,26 @@ extension TagLibMetadataManager {
         _ value: Int, field: MetadataFieldKey, schema: MetadataFieldSchema, formatIdentifier: String
     ) throws {
         guard let constraint = schema.integerConstraint else { return }
-        let maximum = if formatIdentifier == "mp4", field == .itunesArtistID || field == .itunesGenreID {
-            Int(UInt32.max)
+        let maximum: Int
+        if formatIdentifier == "mp4" {
+            switch field {
+            case .bpm:
+                // TagLib renders the native tmpo handler through a signed
+                // 16-bit integer, so the schema's wider text range would be
+                // truncated by the MP4 codec.
+                maximum = Int(Int16.max)
+            case .itunesArtistID, .itunesGenreID,
+                 .itunesComposerID, .itunesCountryID,
+                 .tvEpisode, .tvSeason:
+                // These six owners use TagLib's four-byte UInt handler,
+                // rendered as QuickTime signed type 21. Values above
+                // Int32.max are negative to external readers.
+                maximum = Int(Int32.max)
+            default:
+                maximum = constraint.maximum
+            }
         } else {
-            constraint.maximum
+            maximum = constraint.maximum
         }
         guard (constraint.minimum...maximum).contains(value) else {
             throw MetadataPatchValidationError.integerOutOfRange(
@@ -435,6 +452,318 @@ extension TagLibMetadataManager {
         return ResolvedNumberTextPairs(track: track, disc: disc)
     }
 
+    nonisolated static func validateNumberTextDoesNotEmptyPrimaryID3v2(
+        _ numberText: MetadataNumberTextPatch,
+        at url: URL
+    ) throws {
+        guard try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue else { return }
+        try validatePatchDoesNotEmptyPrimaryID3v2(
+            patch: MetadataPatch(numberText: numberText),
+            validatedPatch: ValidatedMetadataPatch(fields: [:], customFields: [:]),
+            fieldStorage: [:],
+            at: url
+        )
+    }
+
+    nonisolated private static func validatePatchDoesNotEmptyPrimaryID3v2(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        at url: URL
+    ) throws {
+        // Any positive value guarantees a non-empty primary ID3v2 tag after save.
+        for (_, value) in validatedPatch.fields {
+            switch value {
+            case .text, .values, .boolean:
+                return
+            case .integer(let number) where number > 0:
+                return
+            case .integer, .remove:
+                continue
+            }
+        }
+        for (_, value) in validatedPatch.customFields where value != .remove {
+            return
+        }
+        if let advisory = patch.explicitAdvisory, advisory != .unspecified {
+            return
+        }
+        if case .replace(let artwork) = patch.artwork, !artwork.isEmpty {
+            return
+        }
+        if let numberText = patch.numberText {
+            if let text = numberText.trackNumberText, !normalizedTrimmed(text).isEmpty { return }
+            if let text = numberText.discNumberText, !normalizedTrimmed(text).isEmpty { return }
+        }
+
+        let before = try readSnapshot(from: url)
+        let removesArtwork: Bool = switch patch.artwork {
+        case .removeAll: true
+        case .replace(let items): items.isEmpty
+        case .unchanged: false
+        }
+        if !removesArtwork, !before.structured.artwork.isEmpty { return }
+        if validatedPatch.fields[.comment] == nil, !before.structured.comments.isEmpty { return }
+        if validatedPatch.fields[.lyrics] == nil, !before.structured.lyrics.isEmpty { return }
+
+        // If a partial number-pair edit leaves a non-zero sibling, TRCK/TPOS/MVIN survives.
+        let removesTrackFrame: Bool
+        if let text = patch.numberText?.trackNumberText, normalizedTrimmed(text).isEmpty {
+            removesTrackFrame = true
+        } else if validatedPatch.fields[.track] != nil || validatedPatch.fields[.trackTotal] != nil {
+            let trackAfter = validatedPatch.fields[.track] != nil ? 0 : before.basic.track
+            let totalAfter = validatedPatch.fields[.trackTotal] != nil ? 0 : before.basic.trackTotal
+            if trackAfter > 0 || totalAfter > 0 { return }
+            removesTrackFrame = true
+        } else {
+            removesTrackFrame = false
+        }
+
+        let removesDiscFrame: Bool
+        if let text = patch.numberText?.discNumberText, normalizedTrimmed(text).isEmpty {
+            removesDiscFrame = true
+        } else if validatedPatch.fields[.disc] != nil || validatedPatch.fields[.discTotal] != nil {
+            let discAfter = validatedPatch.fields[.disc] != nil ? 0 : before.basic.disc
+            let totalAfter = validatedPatch.fields[.discTotal] != nil ? 0 : before.basic.discTotal
+            if discAfter > 0 || totalAfter > 0 { return }
+            removesDiscFrame = true
+        } else {
+            removesDiscFrame = false
+        }
+
+        let removesMovementFrame: Bool
+        if validatedPatch.fields[.movementNumber] != nil || validatedPatch.fields[.movementCount] != nil {
+            let numAfter = validatedPatch.fields[.movementNumber] != nil ? 0 : before.basic.movementNumber
+            let countAfter = validatedPatch.fields[.movementCount] != nil ? 0 : before.basic.movementCount
+            if numAfter > 0 || countAfter > 0 { return }
+            removesMovementFrame = true
+        } else {
+            removesMovementFrame = false
+        }
+
+        var removedFrameIDs: Set<String> = []
+        var removedUserTextDescriptions: Set<String> = []
+        var removedPropertyKeys: Set<String> = []
+        if removesTrackFrame {
+            removedFrameIDs.insert("TRCK")
+            removedUserTextDescriptions.formUnion(["TRACKTOTAL", "TOTALTRACKS"])
+            removedPropertyKeys.formUnion(["TRACKNUMBER", "TRACK", "TRACKTOTAL", "TOTALTRACKS"])
+        }
+        if removesDiscFrame {
+            removedFrameIDs.insert("TPOS")
+            removedUserTextDescriptions.formUnion(["DISCTOTAL", "TOTALDISCS"])
+            removedPropertyKeys.formUnion(["DISCNUMBER", "DISC", "DISCTOTAL", "TOTALDISCS"])
+        }
+        if removesMovementFrame {
+            removedFrameIDs.insert("MVIN")
+            removedUserTextDescriptions.formUnion(["MOVEMENTNUMBER", "MOVEMENTCOUNT"])
+            removedPropertyKeys.formUnion(["MOVEMENTNUMBER", "MOVEMENTCOUNT"])
+        }
+        if patch.explicitAdvisory == .unspecified {
+            removedUserTextDescriptions.formUnion(["ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT"])
+            removedPropertyKeys.formUnion(["ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT"])
+        }
+        for (field, storage) in fieldStorage {
+            removedPropertyKeys.formUnion(storage.keysToRemove)
+            if field == .year {
+                removedPropertyKeys.insert("DATE")
+            }
+            switch storage.mechanism {
+            case .id3Frame(let frame):
+                if frame.type == "versionedText" {
+                    for id in [frame.v23ID, frame.v24ID].compactMap({ $0 }) { removedFrameIDs.insert(id) }
+                    for desc in [frame.v23Description, frame.v24Description].compactMap({ $0 }) {
+                        removedUserTextDescriptions.insert(desc.uppercased())
+                    }
+                } else if frame.type == "userText", let desc = frame.description {
+                    removedUserTextDescriptions.insert(desc.uppercased())
+                } else {
+                    removedFrameIDs.insert(frame.frameID)
+                }
+            case .propertyMap(let key):
+                removedPropertyKeys.insert(key.uppercased())
+                if field == .musicBrainzTrackID { removedFrameIDs.insert("UFID") }
+            case .mp4Atom, .nativeTextKey:
+                break
+            }
+            if !basicDateFields.contains(field) {
+                for key in MetadataFieldRegistry.schema(for: field)?.propertyMapKeys ?? [] {
+                    removedUserTextDescriptions.insert(key.uppercased())
+                }
+            }
+        }
+        for key in validatedPatch.customFields.keys {
+            removedUserTextDescriptions.insert(key.uppercased())
+            removedPropertyKeys.insert(key.uppercased())
+        }
+
+        if before.structured.id3v2MajorVersion == nil {
+            // No ID3v2 tag exists yet; first write promotes legacy raw properties.
+            let anyPromotedSurvives = before.raw.properties.contains { entry in
+                !removedPropertyKeys.contains(entry.key.uppercased())
+            }
+            if anyPromotedSurvives { return }
+        } else {
+            let anyFrameSurvives = before.structured.id3v2Frames.contains { frame in
+                if frame.frameID == "TXXX" {
+                    let desc = (frame.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    return !removedUserTextDescriptions.contains(desc)
+                }
+                return !removedFrameIDs.contains(frame.frameID)
+            }
+            if anyFrameSurvives { return }
+        }
+
+        throw TagLibManagerError.unsupportedWritePolicy(
+            "Removing the last primary ID3v2 field would leave ID3v2 empty while preserving a non-empty secondary tag. Keep at least one ID3v2 field or use eraseAllMetadataWithVerification."
+        )
+    }
+
+    nonisolated static func hasNativeTextPrimary(_ identifier: String?) -> Bool {
+        ["flac", "ape", "wavpack", "musepack"].contains(identifier ?? "")
+    }
+
+    nonisolated static func validatePrimaryTextRemoval(
+        format: String?,
+        nativeKeys: Set<String> = [],
+        propertyKeys: Set<String> = [],
+        replacingProperties: Bool = false,
+        at url: URL
+    ) throws {
+        guard hasNativeTextPrimary(format),
+              replacingProperties || !nativeKeys.isEmpty || !propertyKeys.isEmpty else { return }
+        if try TagLibMetadataExtractor.wouldEmptyPrimaryTextTag(
+            at: url, removingKeys: Array(nativeKeys), removingProperties: Array(propertyKeys),
+            replaceProperties: replacingProperties
+        ).boolValue {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "Removing the last primary Xiph or APEv2 item would expose preserved secondary ID3 metadata."
+            )
+        }
+    }
+
+    nonisolated static func clearedNumberTextProperties(_ numberText: MetadataNumberTextPatch?) -> Set<String>? {
+        var keys: Set<String> = []
+        if let track = numberText?.trackNumberText {
+            guard normalizedTrimmed(track).isEmpty else { return nil }
+            keys.formUnion(["TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS"])
+        }
+        if let disc = numberText?.discNumberText {
+            guard normalizedTrimmed(disc).isEmpty else { return nil }
+            keys.formUnion(["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"])
+        }
+        return keys
+    }
+
+    nonisolated private static func validateNativeTextRemovalsKeepPrimaryTag(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        format: String,
+        at url: URL
+    ) throws {
+        guard patch.explicitAdvisory == nil,
+              validatedPatch.customFields.values.allSatisfy({ $0 == .remove }),
+              var propertyKeys = clearedNumberTextProperties(patch.numberText) else { return }
+        var nativeKeys: Set<String> = []
+        for (field, value) in validatedPatch.fields {
+            guard value == .remove, let storage = fieldStorage[field],
+                  case .nativeTextKey(let target) = storage.mechanism else { return }
+            nativeKeys.insert(target.uppercased())
+            nativeKeys.formUnion(storage.keysToRemove)
+        }
+        if format != "flac" {
+            switch patch.artwork {
+            case .unchanged: break
+            case .replace(let artwork) where !artwork.isEmpty: return
+            case .replace, .removeAll: nativeKeys.formUnion(["COVER ART (FRONT)", "COVER ART (BACK)"])
+            }
+        }
+        propertyKeys.formUnion(validatedPatch.customFields.keys)
+        try validatePrimaryTextRemoval(format: format, nativeKeys: nativeKeys, propertyKeys: propertyKeys, at: url)
+    }
+
+    internal nonisolated static func rejectWAVTrackClear(infoKeys: Set<String>) throws {
+        guard infoKeys.contains("TRACKNUMBER") else { return }
+        throw TagLibManagerError.unsupportedWritePolicy(
+            "WAV track removal would leave a RIFF INFO IPRT value. Remove the INFO owner through the raw TRACKNUMBER property."
+        )
+    }
+
+    nonisolated private static func validateWAVDeletionDoesNotResurfaceInfo(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        at url: URL
+    ) throws {
+        let infoKeys = try TagLibMetadataExtractor.wavInfoPropertyKeys(at: url)
+        guard !infoKeys.isEmpty else { return }
+
+        if case .remove = validatedPatch.fields[.year],
+           infoKeys.contains("DATE") || infoKeys.contains("ICRD") {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "WAV year removal would leave a RIFF INFO ICRD value. Remove the INFO owner through the raw DATE property."
+            )
+        }
+
+        // Check whether a requested removal targets any field currently supplied by RIFF INFO.
+        let nonInfoDateFields: Set<MetadataFieldKey> = [.year, .standaloneDate, .releaseDate, .originalReleaseDate]
+        for (field, value) in validatedPatch.fields where value == .remove && !nonInfoDateFields.contains(field) {
+            if field == .track || field == .trackTotal {
+                continue
+            }
+            var candidateKeys: Set<String> = []
+            if let storage = fieldStorage[field] {
+                candidateKeys.formUnion(storage.keysToRemove.map { $0.uppercased() })
+                if case .propertyMap(let key) = storage.mechanism {
+                    candidateKeys.insert(key.uppercased())
+                }
+            }
+            if let schema = MetadataFieldRegistry.schema(for: field) {
+                candidateKeys.formUnion(schema.propertyMapKeys.map { $0.uppercased() })
+            }
+            if let resurfacedKey = candidateKeys.sorted().first(where: { infoKeys.contains($0) }) {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "WAV \(field.rawValue) removal would leave a RIFF INFO \(resurfacedKey) value. Remove the INFO owner through the raw \(resurfacedKey) property."
+                )
+            }
+        }
+
+        if infoKeys.contains("TRACKNUMBER") {
+            let clearsTrackPair: Bool
+            if let text = patch.numberText?.trackNumberText, normalizedTrimmed(text).isEmpty {
+                clearsTrackPair = true
+            } else if validatedPatch.fields[.track] != nil || validatedPatch.fields[.trackTotal] != nil {
+                let before = try readSnapshot(from: url)
+                let trackAfter: Int = switch validatedPatch.fields[.track] {
+                case .integer(let n): n
+                case .remove: 0
+                default: before.basic.track
+                }
+                let totalAfter: Int = switch validatedPatch.fields[.trackTotal] {
+                case .integer(let n): n
+                case .remove: 0
+                default: before.basic.trackTotal
+                }
+                clearsTrackPair = trackAfter == 0 && totalAfter == 0
+            } else {
+                clearsTrackPair = false
+            }
+            if clearsTrackPair {
+                try rejectWAVTrackClear(infoKeys: infoKeys)
+            }
+        }
+
+        for (key, value) in validatedPatch.customFields where value == .remove {
+            let upper = key.uppercased()
+            if infoKeys.contains(upper) {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "WAV \(upper) removal would leave a RIFF INFO \(upper) value. Remove the INFO owner through the raw \(upper) property."
+                )
+            }
+        }
+    }
+
     nonisolated private static func applyMetadataPatchValidatingAudio(
         _ patch: MetadataPatch,
         to url: URL,
@@ -446,6 +775,9 @@ extension TagLibMetadataManager {
         let formatCapability = capability(forExtension: ext)
         let formatIdentifier = formatCapability?.identifier ?? ext
         let validatedPatch = try validate(patch, formatIdentifier: formatIdentifier)
+        if case .replace(let artwork) = patch.artwork {
+            try validateAPEArtwork(artwork, family: formatIdentifier)
+        }
         for field in [MetadataFieldKey.movementNumber, .movementCount] {
             if case .integer(let value) = validatedPatch.fields[field] {
                 try validateNativeMovement(value, field: field, for: url)
@@ -505,7 +837,60 @@ extension TagLibMetadataManager {
             _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        var trackerCommentProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url,
+            expectedVersion: expectedVersion,
+            promotesLegacyFLACText: !validatedPatch.fields.isEmpty || !validatedPatch.customFields.isEmpty
+                || patch.explicitAdvisory != nil || patch.numberText != nil,
+            validateBeforeStaging: {
+                if formatIdentifier == "asf" {
+                    var properties: [String: [String]] = [:]
+                    var native = validatedPatch.customFields.mapValues(\.propertyMapValues)
+                    for (field, value) in validatedPatch.fields {
+                        switch fieldStorage[field]?.mechanism {
+                        case .propertyMap(let key): properties[key] = value.propertyMapValues
+                        case .nativeTextKey(let key): native[key] = value.propertyMapValues
+                        default: break
+                        }
+                    }
+                    try validateASFTextWrite(properties, at: url)
+                    try validateASFTextWrite(native, native: true, at: url)
+                }
+                if formatIdentifier == "asf", case .replace(let artwork) = patch.artwork {
+                    try validateASFStructuredWrite(bridgePayload(
+                        from: StructuredMetadata(artwork: artwork), includeProperties: false,
+                        replacingCollections: [.artwork], riffPolicy: .preserveInfo
+                    ), at: url)
+                }
+                if TrackerCommentSlots.applies(to: url), let comment = validatedPatch.fields[.comment] {
+                    trackerCommentProjection = try TrackerCommentSlots.projectedComment(comment.propertyMapValues, at: url)
+                }
+                if ext == "wav" {
+                    try validateWAVDeletionDoesNotResurfaceInfo(
+                        patch: patch,
+                        validatedPatch: validatedPatch,
+                        fieldStorage: fieldStorage,
+                        at: url
+                    )
+                }
+                if hasNativeTextPrimary(formatIdentifier) {
+                    try validateNativeTextRemovalsKeepPrimaryTag(
+                        patch: patch, validatedPatch: validatedPatch, fieldStorage: fieldStorage,
+                        format: formatIdentifier, at: url
+                    )
+                }
+                if ["mpeg-id3", "mpeg-aac", "trueaudio"].contains(formatIdentifier),
+                   try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue {
+                    try validatePatchDoesNotEmptyPrimaryID3v2(
+                        patch: patch,
+                        validatedPatch: validatedPatch,
+                        fieldStorage: fieldStorage,
+                        at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             if let expectedAudioContent {
                 try requireAudioContent(at: mutationURL, matching: expectedAudioContent)
             }
@@ -723,22 +1108,66 @@ extension TagLibMetadataManager {
                 )
             }
 
-            if !nativeTextValues.isEmpty || !nativeTextRemovals.isEmpty {
-                try TagLibMetadataExtractor.applyNativeTextKeyValuesInPlace(
-                    nativeTextValues,
-                    removingKeys: Array(nativeTextRemovals),
-                    to: mutationURL
-                )
+            func mutateNativeText() throws {
+                if !nativeTextValues.isEmpty || !nativeTextRemovals.isEmpty {
+                    try TagLibMetadataExtractor.applyNativeTextKeyValuesInPlace(
+                        nativeTextValues,
+                        removingKeys: Array(nativeTextRemovals),
+                        to: mutationURL
+                    )
+                }
+            }
+            func mutateProperties() throws {
+                if !propertyValues.isEmpty || !keysToRemove.isEmpty {
+                    if ext == "wav" {
+                        try TagLibMetadataExtractor.applyPropertyMapValuesPreservingInfoSurfaceInPlace(
+                            propertyValues, removingKeys: Array(keysToRemove), preserveInfoOnlyValues: false, to: mutationURL)
+                    } else {
+                        try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                            propertyValues, removingKeys: Array(keysToRemove), to: mutationURL)
+                    }
+                }
             }
 
-            if !propertyValues.isEmpty || !keysToRemove.isEmpty {
-                if ext == "wav" {
-                    try TagLibMetadataExtractor.applyPropertyMapValuesPreservingInfoSurfaceInPlace(
-                        propertyValues, removingKeys: Array(keysToRemove), preserveInfoOnlyValues: false, to: mutationURL)
-                } else {
-                    try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
-                        propertyValues, removingKeys: Array(keysToRemove), to: mutationURL)
+            // A save checks primary authority after each bridge operation.
+            // When a different surface supplies the surviving item, write
+            // that item before a deletion can temporarily empty the tag.
+            let nativePrimary = hasNativeTextPrimary(formatIdentifier)
+            func mutateArtwork() throws {
+                let images: [StructuredArtwork]
+                switch patch.artwork {
+                case .unchanged: return
+                case .replace(let replacements): images = replacements
+                case .removeAll: images = []
                 }
+                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(
+                    bridgePayload(
+                        from: StructuredMetadata(artwork: images),
+                        includeProperties: false,
+                        replacingCollections: [.artwork],
+                        riffPolicy: .preserveInfo
+                    ), to: mutationURL
+                )
+            }
+            let writesPrimaryArtwork: Bool
+            if nativePrimary, formatIdentifier != "flac", case .replace(let images) = patch.artwork {
+                writesPrimaryArtwork = !images.isEmpty
+            } else {
+                writesPrimaryArtwork = false
+            }
+            let writesNumberItem = nativePrimary && propertyValues.isEmpty && nativeTextValues.isEmpty
+                && !writesPrimaryArtwork && expectedNumberPairs.values.contains(where: { $0 > 0 })
+                && (!nativeTextRemovals.isEmpty || !keysToRemove.isEmpty || patch.artwork != .unchanged)
+            if writesNumberItem {
+                for mutation in numberMutations { try mutation() }
+            }
+            if writesPrimaryArtwork { try mutateArtwork() }
+            if nativePrimary, nativeTextValues.isEmpty, !propertyValues.isEmpty {
+                try mutateProperties()
+                try mutateNativeText()
+            } else {
+                try mutateNativeText()
+                try mutateProperties()
             }
 
             let numberingGroups = numberInventory.map { [
@@ -771,26 +1200,7 @@ extension TagLibMetadataManager {
                 )
             }
 
-            switch patch.artwork {
-            case .unchanged:
-                break
-            case .replace(let artwork):
-                let payload = bridgePayload(
-                    from: StructuredMetadata(artwork: artwork),
-                    includeProperties: false,
-                    replacingCollections: [.artwork],
-                    riffPolicy: .preserveInfo
-                )
-                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
-            case .removeAll:
-                let payload = bridgePayload(
-                    from: StructuredMetadata(),
-                    includeProperties: false,
-                    replacingCollections: [.artwork],
-                    riffPolicy: .preserveInfo
-                )
-                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
-            }
+            if !writesPrimaryArtwork { try mutateArtwork() }
 
             // PropertyMap replay can normalize native number pairs. Emit their
             // exact requested representation after other mutation surfaces.
@@ -860,6 +1270,20 @@ extension TagLibMetadataManager {
             }
             let beforeValues = exactPropertyValues(before.raw)
             let afterValues = exactPropertyValues(afterRaw)
+            let promotedMPEG = ["mpeg-id3", "mpeg-aac"].contains(formatIdentifier)
+                && before.structured.id3v2MajorVersion == nil && afterStructured.id3v2MajorVersion != nil
+            let promotedValues = promotedMPEG ? promotedMPEGNativeValues(afterStructured) : [:]
+            var legacyValues = beforeValues
+            if promotedMPEG {
+                // APE exposes independent native keys, while ID3v1 uses the
+                // engine's DATE key for its year. Verify the actual ID3 owners below.
+                if legacyValues["YEAR"] == nil, !before.basic.year.isEmpty, before.basic.date.isEmpty {
+                    legacyValues["YEAR"] = legacyValues.removeValue(forKey: "DATE")
+                }
+                intentionallyChangedKeys.formUnion(mpegMigrationFields.compactMap {
+                    MetadataFieldRegistry.schema(for: $0)?.semanticKey
+                })
+            }
             for key in Set(beforeValues.keys).union(afterValues.keys) {
                 // MP4 may expose a known field through its freeform alias.
                 let unqualified = key.hasPrefix("----:COM.APPLE.ITUNES:")
@@ -893,7 +1317,12 @@ extension TagLibMetadataManager {
             for field in independentNativeFields {
                 guard validatedPatch.fields[field] == nil,
                       let schema = MetadataFieldRegistry.schema(for: field) else { continue }
-                if identifier == "mp4" {
+                if promotedMPEG, mpegMigrationFields.contains(field) {
+                    let key = schema.semanticKey
+                    if legacyValues[key] != promotedValues[key] {
+                        warnings.append("Migrated MPEG field \(key) differs after save.")
+                    }
+                } else if identifier == "mp4" {
                     let keys = Set(schema.targets(for: .mp4).map { target in
                         target.storage == .mp4Freeform
                             ? "----:com.apple.iTunes:" + target.nativeIdentity : target.nativeIdentity
@@ -913,8 +1342,7 @@ extension TagLibMetadataManager {
                                 : frame.frameID == target.nativeIdentity
                         }
                     }
-                    // Creating the first rich tag promotes an existing ID3v1
-                    // YEAR into ID3v2; it is the same semantic native value.
+                    // Other formats may project a pre-ID3v2 year as DATE.
                     let promotedLegacyYear = field == .year && before.structured.id3v2Frames.isEmpty
                         && before.raw.properties.first(where: { $0.key == "DATE" })?.values == [afterBasic.year]
                     if !promotedLegacyYear, before.structured.id3v2Frames.filter(owned) != afterStructured.id3v2Frames.filter(owned) {
@@ -1014,6 +1442,12 @@ extension TagLibMetadataManager {
                                 projectionKey.caseInsensitiveCompare($0.key) == .orderedSame
                             }?.values ?? []
                     }
+                }
+                if field == .comment, let trackerCommentProjection {
+                    if actual != [trackerCommentProjection] || afterBasic.comment != (value.propertyMapValues.first ?? "") {
+                        warnings.append("Patched tracker comment differs from its native-slot readback.")
+                    }
+                    continue
                 }
                 if MetadataFieldRegistry.schema(for: field)?.acceptedPatchValueKinds.contains(.text) == true,
                    let semantic = basicProjectionValue(for: field, metadata: afterBasic) {

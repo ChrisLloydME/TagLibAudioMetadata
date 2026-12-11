@@ -41,6 +41,15 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func validateASFTextWrite(_ values: [String: [String]], native: Bool = false, at url: URL) throws {
+        guard !values.isEmpty else { return }
+        do {
+            try TagLibMetadataExtractor.validateASFTextValues(values, native: native, at: url)
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+        }
+    }
+
     nonisolated static func exactPropertyValues(_ dump: RawMetadataDump) -> [String: [String]] {
         dump.properties.reduce(into: [:]) { result, entry in
             result[entry.key.uppercased(), default: []].append(contentsOf: entry.values)
@@ -48,17 +57,66 @@ extension TagLibMetadataManager {
     }
 
     nonisolated static func verifyRawMetadataDelta(
-        _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump
+        _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump,
+        promotedMPEG: StructuredMetadata? = nil,
+        legacyMPEGDateIsYear: Bool = false,
+        trackerCommentProjection: String? = nil
     ) throws {
         var expected = exactPropertyValues(before)
+        if promotedMPEG != nil, legacyMPEGDateIsYear {
+            expected["YEAR"] = expected.removeValue(forKey: "DATE")
+            if patch.removingKeys.contains("DATE") { expected.removeValue(forKey: "YEAR") }
+        }
         for key in patch.removingKeys { expected.removeValue(forKey: key) }
         for (key, entries) in patch.valuesToSet { expected[key] = entries }
-        let actual = exactPropertyValues(after)
+        if let trackerCommentProjection { expected["COMMENT"] = [trackerCommentProjection] }
+        var actual = exactPropertyValues(after)
+        if let promotedMPEG {
+            let values = promotedMPEGNativeValues(promotedMPEG)
+            for key in mpegPromotionPropertyKeys {
+                actual[key] = values[key]
+            }
+        }
         let mismatches = Set(expected.keys).union(actual.keys).sorted().filter { expected[$0] != actual[$0] }
         guard mismatches.isEmpty else {
             throw TagLibManagerError.verificationFailed(
                 mismatches.map { "PropertyMap field \($0) differs from the requested delta." }
             )
+        }
+    }
+
+    nonisolated static let mpegMigrationFields: [MetadataFieldKey] = [
+        .year, .standaloneDate, .releaseDate, .originalReleaseDate,
+        .encodedBy, .encoderSettings, .contentGroup, .grouping, .work,
+    ]
+
+    // TagLib's MPEG PropertyMap aliases TDRC to DATE and TIT1 to WORK.
+    nonisolated static let mpegPromotionPropertyKeys: Set<String> = ["YEAR", "DATE", "WORK", "CONTENTGROUP"]
+
+    nonisolated static func verifiesMPEGPropertyPromotion(
+        keys: some Sequence<String>, format: String?, at url: URL
+    ) throws -> Bool {
+        guard ["mpeg-id3", "mpeg-aac"].contains(format ?? ""),
+              !mpegPromotionPropertyKeys.isDisjoint(with: keys.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() })) else {
+            return false
+        }
+        return try readStructuredMetadataResult(from: url).id3v2MajorVersion == nil
+            && TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue
+    }
+
+    nonisolated static func promotedMPEGNativeValues(_ metadata: StructuredMetadata) -> [String: [String]] {
+        mpegMigrationFields.reduce(into: [:]) { values, field in
+            guard let schema = MetadataFieldRegistry.schema(for: field),
+                  let target = schema.writeTarget(for: .id3v24) else { return }
+            let payload = metadata.id3v2Frames.filter { frame in
+                if target.storage == .userTextFrame {
+                    return frame.frameID == "TXXX" && frame.description == target.nativeIdentity
+                }
+                return frame.frameID == target.nativeIdentity
+            }.flatMap(\.values)
+            if !payload.isEmpty {
+                values[schema.semanticKey] = payload
+            }
         }
     }
 
@@ -72,10 +130,29 @@ extension TagLibMetadataManager {
         verify: Bool,
         to url: URL
     ) throws {
+        let trackerComment = replacements["COMMENT"] ?? (removals.contains("COMMENT") ? [] : nil)
+        let trackerProjection = try trackerComment.flatMap {
+            TrackerCommentSlots.applies(to: url) ? try TrackerCommentSlots.projectedComment($0, at: url) : nil
+        }
         let before = try rawMetadataResult(from: url)
         let beforeStructured = try? readStructuredMetadataResult(from: url)
+        let mayPromoteMPEG = try verify
+            && ["mpeg-id3", "mpeg-aac"].contains(capability(forExtension: url.pathExtension)?.identifier ?? "")
+            && beforeStructured?.id3v2MajorVersion == nil
+            && TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue
+        var legacyMPEGDateIsYear = false
+        if mayPromoteMPEG,
+           before.properties.contains(where: { $0.key == "DATE" }),
+           !before.properties.contains(where: { $0.key == "YEAR" }) {
+            let basic = try readMetadataResult(from: url)
+            legacyMPEGDateIsYear = !basic.year.isEmpty && basic.date.isEmpty
+        }
         let touchesV23Dates = Set(replacements.keys).union(removals).contains {
             ID3v23DateSafety.datePropertyKeys.contains($0.uppercased())
+        }
+        if let beforeStructured, beforeStructured.id3v2MajorVersion == 3,
+           let reason = ID3v23DateSafety.unpreservableReason(in: beforeStructured.id3v2Frames) {
+            throw TagLibManagerError.unsupportedWritePolicy(reason)
         }
 
         do {
@@ -96,9 +173,18 @@ extension TagLibMetadataManager {
         }
 
         guard verify else { return }
+        var promotedMPEG: StructuredMetadata?
+        if mayPromoteMPEG {
+            let afterStructured = try readStructuredMetadataResult(from: url)
+            if afterStructured.id3v2MajorVersion != nil {
+                promotedMPEG = afterStructured
+            }
+        }
         try verifyRawMetadataDelta(
             RawMetadataPatch(valuesToSet: replacements, removingKeys: removals),
-            before: before, after: rawMetadataResult(from: url)
+            before: before, after: rawMetadataResult(from: url), promotedMPEG: promotedMPEG,
+            legacyMPEGDateIsYear: legacyMPEGDateIsYear,
+            trackerCommentProjection: trackerProjection
         )
     }
 
@@ -136,7 +222,27 @@ extension TagLibMetadataManager {
             return MetadataWriteResult(warnings: [])
         }
         guard isWritableExtension(url.pathExtension) else { throw TagLibManagerError.unsupportedFormat }
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { temporary in
+        let format = capability(forExtension: url.pathExtension)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
+        }
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(normalized.valuesToSet, at: url)
+                }
+                if TrackerCommentSlots.applies(to: url),
+                   let comment = normalized.valuesToSet["COMMENT"] ?? (normalized.removingKeys.contains("COMMENT") ? [] : nil) {
+                    _ = try TrackerCommentSlots.projectedComment(comment, at: url)
+                }
+                if normalized.valuesToSet.isEmpty {
+                    try validatePrimaryTextRemoval(
+                        format: format, propertyKeys: normalized.removingKeys, at: url
+                    )
+                }
+            }
+        ) { temporary in
             if let expectedAudioContent {
                 try requireAudioContent(at: temporary, matching: expectedAudioContent)
             }

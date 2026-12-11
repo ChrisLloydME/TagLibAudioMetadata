@@ -65,8 +65,8 @@ The registry contains 22 families and 37 extensions. R/W means a declared save p
 | Monkey's Audio (`ape`) | `ape` | R/W | tag, propertyMap, ape | propertyMap / propertyMap | fixtureCovered | R/W | APE item metadata is currently surfaced through PropertyMap values. |
 | WavPack (`wavpack`) | `wv` | R/W | tag, propertyMap, ape | propertyMap / propertyMap | fixtureCovered | R/W | APE item metadata is currently surfaced through PropertyMap values. |
 | Musepack (`musepack`) | `mpc` | R/W | tag, propertyMap, ape | propertyMap / propertyMap | fixtureCovered | R/W | APE item metadata is currently surfaced through PropertyMap values. |
-| WAV / RIFF (`wav`) | `wav` | R/W | tag, propertyMap, id3v2, riffInfo | container / container | fixtureCovered | R/W | Structured writes use ID3v2; preserveInfo keeps RIFF INFO, id3v2Only removes it. |
-| AIFF (`aiff`) | `aiff`, `aif`, `aifc`, `afc` | R/W | tag, propertyMap, id3v2, riffInfo | container / container | upstreamSupported | R/W | Structured writes use ID3v2. |
+| WAV / RIFF (`wav`) | `wav` | R/W | tag, propertyMap, id3v2, riffInfo | container / container | fixtureCovered | R/W | Structured properties update existing owners under preserveInfo. Native frames use ID3v2, and id3v2Only removes RIFF INFO. |
+| AIFF (`aiff`) | `aiff`, `aif`, `aifc`, `afc` | R/W | tag, propertyMap, id3v2 | container / container | upstreamSupported | R/W | Structured writes use ID3v2. |
 | TrueAudio (`trueaudio`) | `tta` | R/W | tag, propertyMap, id3v1, id3v2 | container / container | fixtureCovered | R/W | Structured reads and writes support ID3v2 frames, comments, lyrics, artwork, and PropertyMap deltas. |
 | ASF / WMA (`asf`) | `wma`, `asf` | R/W | tag, propertyMap, asf | container / container | fixtureCovered | R/W | ASF attributes are exposed for structured editing. |
 | DSF (`dsf`) | `dsf` | R/W | tag, propertyMap, id3v2 | container / container | fixtureCovered | R/W | DSF uses ID3v2 tags internally; structured editing supports ID3 frame upserts, PropertyMap deltas and artwork; comment/lyric collection replacement is unsupported. |
@@ -91,9 +91,9 @@ The registry contains 22 families and 37 extensions. R/W means a declared save p
 | APE, WavPack, Musepack | Separate `TRACK` / `TRACKTOTAL` and `DISC` / `DISCTOTAL` keys. |
 | ASF | `WM/TrackNumber` and `WM/PartOfSet` text pairs; normalized writers combine `number/total` in the native attribute. |
 
-- Track and disc components begin at one. `.remove` unsets a component; BPM and movement numbering begin at zero. MP4 track/disc native pairs accept components through the full unsigned 16-bit maximum `65535`, with `0` reserved for a retained-total sentinel; a present component starts at one. MP4 movement values are bounded to `0...32767` and reject before staging when outside the range.
+- Track and disc components accept `0...Int32.max` as write intent, with native MP4 pairs limited through `65535`. A zero clears the selected component; an omitted component preserves its current value. A zero number with a positive total is a total-only pair where supported, and a zero total keeps a positive number. ASF rejects the zero-number/positive-total case. `.remove` also unsets a component; BPM and movement numbering begin at zero. MP4 movement and BPM values are bounded to `0...32767` and reject before staging when outside the range.
 - Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. **ASF rejects a number-zero-plus-total request** because its number codec has no verified total-only representation. Remove both components to clear an ASF pair.
-- Native positive components are authoritative. A sole valid orphan total is exposed as `.recoveredLegacy` by `numberingInventory(at:)`; contradictory or malformed aliases are `.ambiguous`/`.invalid`.
+- Native pair components are authoritative. A sole valid orphan total is exposed as `.recoveredLegacy` by `numberingInventory(at:)`; contradictory or malformed aliases are `.ambiguous`/`.invalid`.
 - A typed pair edit resolves an explicit component first, then a valid canonical native value, then a sole unambiguous legacy candidate. The untouched group is preserved; missing components with opaque or conflicting private evidence reject instead of guessing. The edited group's recognized aliases and private provenance retire in the same transaction. Unrelated Basic edits preserve orphan totals and private provenance.
 - Presence is intent: `n/0` and a slash followed by an empty total store an explicit zero and never recover the old total. Only an omitted total resolves. The rule holds through the facade, direct bridge, MP4 native and PropertyMap paths and for package-written ID3 text.
 - Exact MP4 text padding has no standard portable representation. `numberText` and `writeTrackNumberText` write the native pair and report the normalized display; they never create private atoms.
@@ -109,7 +109,7 @@ The registry contains 22 families and 37 extensions. R/W means a declared save p
 
 YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent. `BasicMetadata.year` is complete stored text, not a four-character projection. MP4 `©day` is the YEAR slot; a release date lives in the `RELEASEDATE` freeform, never `©day`. Changing or clearing one date field never rewrites another. `MetadataValidationError.conflictingMP4Date` remains only for source compatibility and is not thrown by current writers.
 
-The ambiguous typed `.date` YEAR alias has been removed; use `.year` or `.standaloneDate` explicitly. Existing ID3v2.3 tags are read-only for all independent date writes: typed patches reject before staging, and a Basic replacement rejects when a date value changes. Read `StructuredMetadata.id3v2MajorVersion` before presenting date editability for a concrete file; an extension-level ID3v2 capability may reflect the verified v2.4 codec. RIFF INFO has no native DATE key; WAV and AIFF/AIFF-C can still write `.standaloneDate` through their ID3v2 surface, but the value is not stored in INFO.
+INFO-only WAV reports no ID3v2 tag. WAV reads Basic YEAR from RIFF INFO `ICRD` when ID3v2 provides no year. ID3v1-only MPEG and TrueAudio read Basic YEAR from ID3v1, while a non-empty ID3v2 tag remains authoritative and suppresses secondary APEv2/ID3v1 fallback. ASF structured `properties` reject `YEAR` and `DATE` before mutation; use typed date fields or exact `asfAttributes` for `WM/Year` and `DATE`. The ambiguous typed `.date` YEAR alias has been removed; use `.year` or `.standaloneDate` explicitly. Existing ID3v2.3 tags are read-only for all independent date writes: typed patches reject before staging, and a Basic replacement rejects when a date value changes. Read `StructuredMetadata.id3v2MajorVersion` before presenting date editability for a concrete file; an extension-level ID3v2 capability may reflect the verified v2.4 codec. RIFF INFO has no native DATE key; WAV and AIFF/AIFF-C can still write `.standaloneDate` through their ID3v2 surface, but the value is not stored in INFO.
 
 ### Advisory
 
@@ -143,7 +143,8 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 
 - `APIC`, `COMM`, and `USLT` are not exposed as editable entries in `id3v2Frames`. Use the dedicated artwork, comments, and lyrics collections.
 - Typed Patch edits to `.comment` and `.lyrics` own the complete represented scalar collection, including qualified descriptions and languages. Raw patches remain key-specific.
-- Creating the first preferred ID3v2 tag on an ID3v1-only MPEG or TrueAudio file promotes the visible legacy fields before saving. Secondary on-disk tags remain intact.
+- Creating the first preferred ID3v2 tag on an ID3v1-only or APEv2-only MPEG file, or an ID3v1-only TrueAudio file, promotes the visible legacy fields before saving. Secondary on-disk tags remain intact.
+- On MPEG audio and raw AAC (`ID3v2 > APEv2 > ID3v1`) and TrueAudio (`ID3v2 > ID3v1`), a non-empty ID3v2 tag is authoritative over secondary APEv2 and ID3v1 tags. Removing the last remaining ID3v2 field while a non-empty secondary tag exists rejects before staging/commit rather than silently exposing or stripping the secondary tag; keep at least one ID3v2 field or call `eraseAllMetadataWithVerification`.
 - A mixed TrueAudio file with unmodeled APEv2 fields rejects before commit because the pinned handler cannot reconcile both surfaces. Encoder-only APEv2 provenance is preserved. Reconcile the secondary tag with an APE-aware tool before editing.
 - Opaque/unknown ID3 frames are inspection-only. Omit them from structured writes; omitted frames remain on disk.
 
@@ -153,12 +154,12 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 - Untouched `ilst` atoms are replayed byte-for-byte in original relative order, including duplicate same-key occurrences, case-colliding freeforms, binary/non-UTF-8 `data` payloads, non-zero locales and mixed UTF-16BE sequences. A save rejects before commit when an atom cannot be preserved, an explicit write or deletion targets an unparsed atom, an empty `stringList` shell would be emitted, or a PropertyMap edit is ambiguous over multiple physical freeforms.
 - Raw PropertyMap APIs accept prefixless TagLib keys, not native `----:` atom identifiers. Use `StructuredMetadata.mp4Atoms` for exact, case-sensitive freeform keys. This restriction is enforced at every raw entry point, including merge and replace.
 - Raw and structured `properties` writes reject non-canonical native-atom alias keys (such as `ITUNESGAPLESS`, `SHOWMOVEMENT`, `YEAR`, `TRACK` or `DISC`) unless a freeform with that exact description already exists. Non-shadowed freeforms are reconciled by TagLib's projected key so separate visible keys do not cross-delete or cross-overwrite.
-- Native `trkn`/`disk` are authoritative. Recognized number aliases and private provenance are cleaned up when the corresponding pair changes through typed, Basic or `numberText` facade edits; unrelated edits and low-level bridge/raw/structured writes preserve them. Movement Number/Count use independent `©mvi`/`©mvc` atoms and are bounded to `0...32767`; track/disc components accept the unsigned 16-bit maximum `65535`, with `0` reserved for a retained-total sentinel.
+- Native `trkn`/`disk` are authoritative. Recognized number aliases and private provenance are cleaned up when the corresponding pair changes through typed, Basic or `numberText` facade edits; unrelated edits and low-level bridge/raw/structured writes preserve them. Movement Number/Count use independent `©mvi`/`©mvc` atoms and are bounded to `0...32767`; track/disc components accept the unsigned 16-bit maximum `65535`. A zero is a native retained-total component and a submitted zero is removal intent for that component.
 - Content Group (`©grp`), Grouping (`----:com.apple.iTunes:GROUPING`) and Work (`©wrk`) are independent; a missing Content Group does not fall back to Grouping. Encoded By (`©enc`) and Encoder Settings (`©too`) are independent native owners.
 - Typed `.comment` and `.lyrics` patches use the ordinary `©cmt` and `©lyr` atoms; they are not routed through the ID3 qualified-comment path. Structured `comments`/`lyrics` collections remain a separate, unsupported surface on MP4.
 - Unedited native date items are retained exactly through PropertyMap replay. A scalar engine `DATE` projection does not authorize creating, changing, or removing an independent `©day`, `DATE`, `RELEASEDATE`, or `ORIGINALDATE` owner.
 - `.year` writes `©day` (YEAR); `.standaloneDate` and `.releaseDate` use their freeform extensions. The typed `.date` alias is removed; the old serialized `date` key is rejected rather than reinterpreted.
-- Native advisory is `rtng`; recognized freeform aliases (`ITUNESADVISORY`, `ADVISORY`, `EXPLICITCONTENT`, `EXPLICIT`) are removed when the advisory changes. `BasicMetadata` replacement also runs the canonical advisory writer, so MP4 freeform advisory aliases can be retired even when the caller did not edit the advisory projection.
+- Native advisory is `rtng`; recognized freeform aliases (`ITUNESADVISORY`, `ADVISORY`, `EXPLICITCONTENT`, `EXPLICIT`) are removed when the advisory changes. `BasicMetadata` replacement is diff-based, so an unchanged advisory preserves its native code and aliases; an explicit advisory change retires them.
 - `covr` is returned both as an artwork entry and as a `coverArtList` MP4 atom. Use the artwork collection to replace it; `coverArtList` is inspection-only for direct atom writes.
 - Structured atom writing supports `stringList`, `bool`, `int`, `uint`, `byte`, `longLong`, and `intPair`. Other item types are rejected by structured-payload validation; they are inspection-only and must be omitted.
 - The `rate` atom is readable and preserved, but `.rate` has no preferred typed write target because no verified native rating type and scale are registered.
@@ -166,15 +167,26 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 ### WAV, AIFF, and RIFF INFO
 
 - Basic and typed Patch WAV writes target ID3v2 and leave RIFF INFO untouched. Structured WAV writes use the `riffPolicy`: `.preserveInfo` (default) keeps INFO, `.id3v2Only` removes it after writing ID3v2, and `.syncBasicFieldsToInfo` is reserved and rejects before staging.
-- Raw PropertyMap edits on WAV follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2.
-- A verified deletion that would expose a retained INFO fallback is rejected; use a raw deletion to clear both surfaces.
-- AIFF/AIFF-C structured writes use ID3v2. They have no RIFF INFO surface, so `.id3v2Only` has no additional effect there; `.syncBasicFieldsToInfo` still rejects as unsupported. The shared capability container mask still lists `riffInfo`; treat that entry as WAV-specific.
+- Raw PropertyMap edits on WAV follow key ownership: existing INFO keys update INFO, ID3v2 keys update ID3v2, and new keys go to ID3v2. An existing INFO owner is single-valued; a raw multi-value request for that key rejects before mutation and leaves the bytes and owner unchanged.
+- Basic and typed WAV deletions reject before staging whenever RIFF INFO currently supplies that field (including `title`/`INAM`, `artist`/`IART`, `album`/`IPRD`, `genre`/`IGNR`, `comment`/`ICMT`, `copyright`/`ICOP`, `composer`/`IMUS`, `track`/`IPRT`, and `year`/`ICRD`), leaving original file bytes untouched. The track-number text convenience API also rejects an explicit empty track value when INFO supplies IPRT, including with readback verification disabled. Deletions succeed when RIFF INFO does not supply the field; use a raw or structured property edit/removal to modify or clear INFO owners explicitly.
+- AIFF/AIFF-C structured writes use ID3v2. They have no RIFF INFO surface and do not advertise `riffInfo`; `.id3v2Only` has no additional effect there, and `.syncBasicFieldsToInfo` still rejects as unsupported.
 - `RIFFMetadataWritePolicy` is ignored by formats other than WAV and AIFF/AIFF-C. Passing `.syncBasicFieldsToInfo` to MP4, ASF, or Xiph does not throw, but it also does not synchronize anything.
 - AIFF/AIFF-C have a generated PCM fixture and focused tests, but the family label remains `upstreamSupported`.
 
+### ASF text values
+
+ASF Content Description stores one value each for Title, Author, Description, and Copyright. Mapped repeatable attributes and Typed custom fields can store arrays with duplicates in request order when the layout permits it. The object placement rules of the pinned writer can make some mixed-size arrays unrepresentable. Raw PropertyMap arrays require a mapped key. Structured `asfAttributes` address the native attributes with their own type, language, and stream.
+
+### Native FLAC and APE-family tags
+
+- A non-empty FLAC XiphComment is authoritative. With no non-empty XiphComment, FLAC falls back to ID3v2 and then ID3v1. Xiph writes preserve both secondary ID3 tags byte for byte.
+- Non-empty APEv2 is authoritative on Monkey’s Audio, WavPack and Musepack. ID3v1 supplies the legacy projection when APEv2 is absent or empty. Ordinary APEv2 writes preserve the ID3v1 footer byte for byte.
+- When ID3v1 supplies the visible metadata on native FLAC or an APE-family file, its year is exposed as `YEAR` and carried forward into the first preferred text tag during a delta. The independent native `DATE` key retains its own value and identity.
+- Clearing the last primary item while a non-empty secondary tag remains fails with `unsupportedWritePolicy`. Exact removals, including known custom, number-text, and APE cover clears, reject before staging when the complete request leaves no primary item. Other cases retain the bridge’s atomic save guard. A FLAC picture block is independent of the Xiph text tag. Use explicit erase when both tag surfaces should be cleared.
+
 ### APE-family (APE, WavPack, Musepack)
 
-- Structured writes support one front-cover image. Existing back artwork is read and preserved during unrelated edits; `removeAll` clears both roles.
+- Typed and Structured writes accept a single front cover, with an optional UTF-8 description. A missing or empty description is stored as an empty description and reads back as absent in Swift. Unrelated edits preserve both front and back artwork. Explicit collection replacement or clearing owns both roles. The Low-Level Basic writer still replaces the primary image and preserves the back cover.
 - APE items are surfaced through PropertyMap; there is no separate item-level structured mutation API.
 - Unchanged native `Date`/`Year` spelling is preserved through number, Basic, and raw delta replay.
 - Structured writes reject frames, MP4 atoms, ASF attributes, lyrics, and comments; only PropertyMap values and artwork are supported.
@@ -199,7 +211,7 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 
 ### Tracker modules
 
-- MOD is read-only. S3M and IT are experimental: readable fields are `title`, `comment`, and `trackerName`; writable fields are `title` and `comment` only. XM is fixture-covered and additionally allows `trackerName` writes.
+- MOD is read-only. S3M and IT are experimental: readable fields are `title`, `comment`, and `trackerName`; writable fields are `title` and `comment` only. XM is fixture-covered and additionally allows `trackerName` writes. Verified erase blanks tracker titles and comments, including an IT song message, and clears the writable XM tracker name. Empty native slots and the format-derived S3M or IT tracker name are reported as structural residuals.
 - `BasicMetadata` has no `trackerName` property; use `MetadataPatch(fields: [.trackerName: ...])` or structured properties where the capability allows it.
 - Fixed-width storage can normalize text; no artwork path exists.
 - These labels are not runtime proof for arbitrary tracker files.
@@ -210,7 +222,7 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 
 ### Source-only or unverified families
 
-Speex, S3M, IT, Shorten, MOD, uncommon aliases, minimum-OS runtime, device runtime, and x86_64 runtime lack runtime verification in this repository. Do not present their configured labels as tested behavior. Shorten and MOD are additionally read-only.
+Speex, Shorten, MOD, uncommon aliases, minimum-OS runtime, device runtime, and x86_64 runtime lack runtime verification in this repository. Focused S3M and IT comment tests cover the committed silent modules. Do not present their configured labels as tested behavior. Shorten and MOD are additionally read-only.
 
 ## Audio-content identity availability
 

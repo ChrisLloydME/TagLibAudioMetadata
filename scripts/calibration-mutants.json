@@ -7,8 +7,8 @@
       "patches": [
         {
           "file": "Sources/CTagLibBridge/Internal/TLBasicBridgeOperations.inc",
-          "find": "    if (fileURL.isFileURL && !ValidateNativeNumberPair(trackNumber, totalTracks, DetectTagFileFormat(fileURL), error)) return NO;",
-          "replace": "    // calibration mutant: exported pair validation removed"
+          "find": "        if (!ValidateNativeNumberPair(trackNumber, totalTracks, format, error)) return NO;",
+          "replace": "        // calibration mutant: exported pair validation removed"
         }
       ],
       "test_filter": "allPublicNumericWritersRejectNativeOverflow",
@@ -548,6 +548,63 @@
       ],
       "test_filter": "mp4FreeformMappingFamiliesPreserveSeparateKeysAndRejectCollisions",
       "witness": "Expectation failed"
+    },
+    {
+      "id": "cross-format-full-model-drops-unmodeled",
+      "description": "Drop custom/unmodeled fields from full-model writes so FLAC/ID3 owners disappear.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc",
+          "find": "        if (IsGenericModelOwnedPropertyMapKey(fieldKey)) {",
+          "replace": "        if (true) {"
+        },
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapCodec.inc",
+          "find": "    for (NSString *key in customFields) {",
+          "replace": "    for (NSString *key in @[]) {"
+        }
+      ],
+      "test_filter": "contractFullModelRetention",
+      "witness": "flac.unknown.preserved"
+    },
+    {
+      "id": "cross-format-raw-replace-merges",
+      "description": "Treat raw value-map replacement as a merge so omitted FLAC/ID3 owners survive.",
+      "patches": [
+        {
+          "file": "Sources/CTagLibBridge/Internal/TLPropertyMapWrites.inc",
+          "find": "    const auto requested = BuildRawPropertyMapValues(properties, &existing);",
+          "replace": "    const auto requested = MergedRawPropertyMapValues(existing, properties);"
+        }
+      ],
+      "test_filter": "contractRawValueModes",
+      "witness": "flac.raw.album.absent"
+    },
+    {
+      "id": "cross-format-normalization-ignores-replace",
+      "description": "Resolve normalization replace requests from native values instead of the requested pair.",
+      "patches": [
+        {
+          "file": "Sources/TagLibAudioMetadata/MetadataNumberInventory.swift",
+          "find": "            case .replace(let number, let total): return (number, total)",
+          "replace": "            case .replace: return (value.number.nativeValue, value.total.nativeValue)"
+        }
+      ],
+      "test_filter": "contractNormalizationPlan",
+      "witness": "flac.norm.plan.track"
+    },
+    {
+      "id": "cross-format-stale-guard-bypass",
+      "description": "Bypass the expected-version guard so a stale FLAC write proceeds.",
+      "patches": [
+        {
+          "file": "Sources/TagLibAudioMetadata/Storage/MetadataFileTransaction.swift",
+          "find": "        if let expectedVersion, expectedVersion != originalIdentity.version {",
+          "replace": "        if let expectedVersion, expectedVersion != originalIdentity.version && getpid() == 0 {"
+        }
+      ],
+      "test_filter": "contractStaleGuards",
+      "witness": "flac.stale.reject"
     }
   ]
 }

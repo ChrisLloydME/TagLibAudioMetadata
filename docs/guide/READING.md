@@ -75,6 +75,8 @@ print(snapshot.structured.id3v2MajorVersion as Any)
 
 For an MP4 metadata editor, use `snapshot.editableMP4Fields` alongside `snapshot.raw.properties`. It exposes all 15 writable non-PropertyMap native MP4 atoms: Album/Artist/Catalog/Genre/Composer/Storefront IDs (`plID`, `atID`, `cnID`, `geID`, `cmID`, `sfID`), Media Type (`stik`), Purchase Date (`purd`), iTunes Account (`apID`), HD Video (`hdvd`), Store Description (`sdes`), Explicit advisory (`rtng`), Director (`©dir`), Publisher (`©pub`), and Conductor (`©con`). A row with no atom represents an absent field that the editor can add. Present zero, false, and legacy advisory codes remain visible as stored; read-only `rate` stays inspection-only in `structured.mp4Atoms`. An existing same-name freeform stays in the raw properties and has its own edit target. See [Edit native MP4 fields and raw properties together](WRITING.md#edit-native-mp4-fields-and-raw-properties-together).
 
+When an MP4 file stores both a native owner and a registered iTunes freeform alias, the native owner supplies the semantic value: `©pub` over `LABEL`/`PUBLISHER`, `plID` over `ITUNESALBUMID`, `rtng` over `ITUNESADVISORY`/`ADVISORY`/`EXPLICITCONTENT`/`EXPLICIT`, `©grp` over `CONTENTGROUP`, `©wrk` over `WORK`, `©enc` over `ENCODEDBY`, and `©too` over `ENCODERSETTINGS`/`ENCODING`. Aliases are read only when the native owner is absent. Alias name matching is case-insensitive; an exact registered spelling wins over a case variant, registered alias order breaks ties between exact spellings, and the first matching atom in native item order wins otherwise. A present native `rtng` wins even when its code is unknown, in which case `explicitAdvisoryRawValue` preserves the code instead of substituting a known alias. Reads never rewrite, normalize, or remove an atom, and structured reads retain each atom's exact key.
+
 ## Read raw metadata
 
 ```swift
@@ -125,13 +127,17 @@ for warning in structured.warnings {
 
 Structured collections are container-specific. A format may populate `properties` only, or may expose frames/atoms/attributes, artwork, lyrics, comments, or warnings. Do not assume every collection is populated for every file.
 
-`id3v2MajorVersion` is optional evidence of the observed primary ID3 tag version; it is `nil` when the file has no ID3v2 tag. It does not convert or upgrade a tag. Use it before offering independent date edits, because an existing ID3v2.3 tag is read-only for those fields even when the extension-level capability reports ID3v2 support. MP4 Basic reads resolve Content Group and Movement Number/Count from their native owners; movement values are not projections of Track/Disc.
+`id3v2MajorVersion` reports the observed primary ID3 tag version. It is `nil` when ID3v2 is absent from the primary surface, including FLAC with a legacy ID3 tag. For WAV, the ID3v2 year takes precedence when present; otherwise Basic reads the RIFF INFO `ICRD` year. For MPEG (`ID3v2 > APEv2 > ID3v1`) and TrueAudio (`ID3v2 > ID3v1`), reads use the single highest-priority non-empty tag, so a non-empty ID3v2 tag never leaks absent fields or years from secondary APEv2 or ID3v1 tags, while ID3v1-only MPEG/TrueAudio and APEv2-only MPEG fall back consistently. Use the observed version before offering independent date edits because an existing ID3v2.3 tag is read-only for those fields even when extension-level capability reports ID3v2 support. MP4 Basic reads resolve Content Group and Movement Number/Count from their native owners.
+
+For legacy-only MPEG (MP3, MP2 or raw AAC), ID3v1 supplies only the year. The Raw PropertyMap retains TagLib's `DATE` spelling for the ID3v1 year. APEv2 supplies its literal YEAR and DATE independently, including a DATE without a YEAR. When FLAC falls back to ID3v2, TDRC supplies the year. For ID3v2.3, literal TYER and TDAT supply year and date respectively. The Structured ID3 version describes the primary ID3 write surface. FLAC keeps Xiph as its write surface.
 
 Direct `CTagLibBridge` reads follow the same ownership rule for dates: on MP4, ID3, Xiph, and APE they resolve YEAR and standalone DATE from their native owners and leave an owner absent when it is absent. The low-level model is scalar, so it is not a full-fidelity view of multi-value native arrays. Use `readSnapshot`, raw value arrays, or structured collections when cardinality matters. See [Bridge reference](../reference/BRIDGE.md).
 
-For ID3v2 text frames, `values` is the ordered native string list; `value` is a display projection. `TXXX.description` identifies the user-text frame and is not duplicated into `values`. `APIC`, `COMM`, and `USLT` are returned in the dedicated `artwork`, `comments`, and `lyrics` collections rather than `id3v2Frames`.
+For ID3v2 text frames, `values` is the ordered native string list; `value` is a display projection. Canonical native frames (such as `TPUB`, `TPE3`, `TSRC`, `UFID`, and `TRCK`/`TPOS`/`MVIN` with slash totals) take precedence over synonymous `TXXX` aliases regardless of physical frame order; aliases fall back only when the canonical frame or slash total is absent. `TXXX.description` identifies the user-text frame and is not duplicated into `values`. Basic and Low-Level scalar TXXX fields join all payload values with `", "`; an empty payload yields no custom scalar. Raw and structured value arrays remain authoritative. `APIC`, `COMM`, and `USLT` are returned in the dedicated `artwork`, `comments`, and `lyrics` collections rather than `id3v2Frames`.
 
 Opaque ID3 frames are returned with `type == "unknown"` and are inspection-only. Omit them from a write payload; supplying one throws `MetadataValidationError.unsupportedID3v2FrameType`.
+
+ASF Basic and Low-Level scalar custom fields aggregate repeated Unicode attributes in native order with `"; "`. Registered native dates, MusicBrainz, AcoustID and MusicIP fields are available through their modeled properties. `StructuredMetadata.asfAttributes` retains the exact attribute names, individual values, language, and stream context. ReplayGain track and album peaks project from their native ASF attributes on read, while ReplayGain gain attributes have no registered ASF native target in the mapping matrix and remain accessible through custom fields and `asfAttributes`.
 
 ## Capture a file version
 
@@ -181,6 +187,8 @@ A nil identity never establishes continuity. Availability is limited to native F
 | `TagLibManagerError.failedToReadWithUnderlying` | The parser could not open or validate the file; surface the detail. |
 | `TagLibManagerError.fileChanged` | The file changed during a snapshot read; reload. |
 | `MetadataAudioContentError.unavailable` | The layout cannot be guarded; do not infer continuity. |
+
+Diagnostic and Low-Level readers require an existing regular file. FIFOs, sockets, and other nonregular paths are rejected before parser selection and before acquiring the process-wide TagLib guard, so an Ogg-named FIFO cannot block an unrelated read.
 
 ## Related references
 

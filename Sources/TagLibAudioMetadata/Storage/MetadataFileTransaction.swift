@@ -66,19 +66,37 @@ internal enum MetadataFileTransaction {
         at url: URL,
         expectedVersion: MetadataFileVersion? = nil,
         allowLegacyDateRemoval: Bool = false,
+        promotesLegacyFLACText: Bool = true,
         directorySync: @escaping (Int32) -> Int32 = MetadataFileTransaction.fullSync,
+        validateBeforeStaging: @escaping () throws -> Void = {},
         _ operation: @escaping (URL) throws -> TagLibMetadataManager.MetadataWriteResult
     ) throws -> TagLibMetadataManager.MetadataWriteResult {
+        var legacyDates: [StructuredID3v2Frame]?
         let outcome = try withAtomicFileMutationOutcome(
             at: url,
             expectedVersion: expectedVersion,
             directorySync: directorySync,
+            preflight: {
+                if !allowLegacyDateRemoval {
+                    if promotesLegacyFLACText && url.pathExtension.lowercased() == "flac" {
+                        do {
+                            try TagLibMetadataExtractor.validateLegacyFLACDatePromotion(at: url)
+                        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+                            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+                        }
+                    }
+                    legacyDates = try ID3v23DateSafety.baseline(at: url)
+                }
+                try validateBeforeStaging()
+            },
             { temporary in
-                let dates = allowLegacyDateRemoval ? nil : try ID3v23DateSafety.baseline(at: temporary)
                 let result = try operation(temporary)
-                if let dates {
+                if let legacyDates {
                     let after = try TagLibMetadataManager.readStructuredMetadataResult(from: temporary)
-                    let failures = ID3v23DateSafety.unexpectedChanges(before: dates, after: after.id3v2Frames)
+                    if let version = after.id3v2MajorVersion, version != 3 {
+                        throw TagLibManagerError.verificationFailed(["The ID3v2.3 tag version changed during the write."])
+                    }
+                    let failures = ID3v23DateSafety.unexpectedChanges(before: legacyDates, after: after.id3v2Frames)
                     if !failures.isEmpty { throw TagLibManagerError.verificationFailed(failures) }
                 }
                 return result
@@ -112,6 +130,7 @@ internal enum MetadataFileTransaction {
         at url: URL,
         expectedVersion: MetadataFileVersion?,
         directorySync: @escaping (Int32) -> Int32,
+        preflight: @escaping () throws -> Void = {},
         afterFinalValidation: @escaping () throws -> Void = {},
         _ operation: @escaping (URL) throws -> Result
     ) throws -> FileMutationOutcome<Result> {
@@ -124,6 +143,7 @@ internal enum MetadataFileTransaction {
                         at: url,
                         expectedVersion: expectedVersion,
                         directorySync: directorySync,
+                        preflight: preflight,
                         afterFinalValidation: afterFinalValidation,
                         operation
                     )
@@ -159,10 +179,10 @@ internal enum MetadataFileTransaction {
         at url: URL,
         expectedVersion: MetadataFileVersion?,
         directorySync: (Int32) -> Int32,
+        preflight: () throws -> Void,
         afterFinalValidation: () throws -> Void,
         _ operation: (URL) throws -> Result
     ) throws -> FileMutationOutcome<Result> {
-        willStageForTesting?(url)
         guard url.isFileURL else {
             throw mutationError(code: 1001, description: "Metadata mutations require a file URL.")
         }
@@ -211,13 +231,17 @@ internal enum MetadataFileTransaction {
             )
         }
 
+        try preflight()
+        willStageForTesting?(url)
         let fileManager = FileManager.default
         let directory = url.deletingLastPathComponent()
         let ext = url.pathExtension
-        let baseName = url.deletingPathExtension().lastPathComponent
+        // Keep the staging name independent of the source basename so a valid
+        // long source filename cannot push the sibling past NAME_MAX. Preserve
+        // the extension for parser selection.
         let temporaryName = ext.isEmpty
-            ? ".\(baseName).taglib-\(UUID().uuidString)"
-            : ".\(baseName).taglib-\(UUID().uuidString).\(ext)"
+            ? ".taglib-\(UUID().uuidString)"
+            : ".taglib-\(UUID().uuidString).\(ext)"
         let temporaryURL = directory.appendingPathComponent(temporaryName)
         var shouldRemoveTemporaryFile = true
 
@@ -256,7 +280,7 @@ internal enum MetadataFileTransaction {
         let result: Result
         do {
             result = try operation(temporaryURL)
-        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && (error.code == 9285 || error.code == 9286) {
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && [9285, 9286, 9291].contains(error.code) {
             throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
         }
         try MetadataProjectionReader.validateReadableAudioFile(at: temporaryURL)

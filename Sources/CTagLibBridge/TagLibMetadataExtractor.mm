@@ -16,6 +16,7 @@
 #include <initializer_list>
 #include <limits>
 #include <mutex>
+#include <tuple>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdarg.h>
@@ -34,6 +35,7 @@
 
 
 // Convert TagLib::String to NSString
+#include "Internal/TLLegacyID3Dates.inc"
 #include "Internal/TLMetadataCore.inc"
 #include "Internal/TLPropertyMapCodec.inc"
 #include "Internal/TLPropertyMapWrites.inc"
@@ -43,7 +45,6 @@
 #include "Internal/TLRawBridgeOperations.inc"
 #include "Internal/TLWriteBridgeOperations.inc"
 #include "Internal/TLStructuredInspection.inc"
-#include "Internal/TLLegacyID3Dates.inc"
 #include "Internal/TLUnifiedExtraction.inc"
 #include "Internal/TLStructuredMutation.inc"
 #include "Internal/TLInPlaceBridgeOperations.inc"

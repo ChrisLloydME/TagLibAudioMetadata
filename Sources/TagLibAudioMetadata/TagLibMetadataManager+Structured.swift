@@ -14,6 +14,18 @@ private extension String {
     }
 }
 
+/// Bridge payload keys that are represented by a typed `StructuredID3v2Frame`
+/// property. They must never be read into `fields` or override a typed edit.
+/// Auxiliary keys such as ID3v2.3 `statusFlags`, `formatFlags` and
+/// `groupIdentifier` are intentionally not listed here.
+private let structuredID3v2TypedFieldKeys: Set<String> = [
+    "id", "frameID", "type", "value", "values", "description", "language",
+    "url", "owner", "data", "elementID", "startTimeMilliseconds",
+    "endTimeMilliseconds", "startOffset", "endOffset", "isTopLevel",
+    "isOrdered", "children", "embeddedFrameCount", "v23Id", "v24Id",
+    "v23Description", "v24Description",
+]
+
 extension TagLibMetadataManager {
     nonisolated static func stringValue(_ dict: [String: Any], _ key: String) -> String {
         if let value = dict[key] as? String { return value }
@@ -59,12 +71,18 @@ extension TagLibMetadataManager {
 
         if !metadata.id3v2Frames.isEmpty {
             payload["id3v2Frames"] = metadata.id3v2Frames.map { frame in
-                var dict: [String: Any] = [
-                    "id": frame.frameID,
-                    "type": frame.type,
-                    "value": frame.value,
-                    "values": frame.values
-                ]
+                var dict: [String: Any] = [:]
+                // Auxiliary fields are merged first. Typed properties below
+                // always win, and reserved keys are never accepted from the
+                // caller-controlled dictionary.
+                for (key, value) in frame.fields
+                    where !structuredID3v2TypedFieldKeys.contains(key) {
+                    dict[key] = value
+                }
+                dict["id"] = frame.frameID
+                dict["type"] = frame.type
+                dict["value"] = frame.value
+                dict["values"] = frame.values
                 dict["v23Id"] = frame.v23ID
                 dict["v24Id"] = frame.v24ID
                 dict["v23Description"] = frame.v23Description
@@ -74,7 +92,6 @@ extension TagLibMetadataManager {
                 dict["url"] = frame.url
                 dict["owner"] = frame.owner
                 dict["data"] = frame.data
-                for (key, value) in frame.fields { dict[key] = value }
                 dict["elementID"] = frame.elementID
                 dict["startTimeMilliseconds"] = frame.startTimeMilliseconds
                 dict["endTimeMilliseconds"] = frame.endTimeMilliseconds
@@ -222,6 +239,30 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func validateAPEArtwork(_ artwork: [StructuredArtwork], family: String?) throws {
+        guard ["ape", "wavpack", "musepack"].contains(family ?? "") else { return }
+        guard artwork.count <= 1, artwork.allSatisfy({ image in
+            let type = image.pictureType?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (image.pictureTypeCode ?? 3) == 3
+                && (type == nil || type?.caseInsensitiveCompare("Front Cover") == .orderedSame)
+                && !image.data.isEmpty
+                && image.data.count + (image.description?.utf8.count ?? 0) < UInt32.max
+        }) else {
+            throw TagLibManagerError.unsupportedWritePolicy("APE-family artwork accepts one non-empty Front Cover that fits an APE item.")
+        }
+        if artwork.first?.description?.contains("\0") == true {
+            throw MetadataValidationError.embeddedNull(location: "artwork description")
+        }
+    }
+
+    nonisolated static func validateASFStructuredWrite(_ payload: [String: NSObject], at url: URL) throws {
+        do {
+            try TagLibMetadataExtractor.validateASFStructuredWrite(payload, at: url)
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+        }
+    }
+
     nonisolated static func structuredArtworkMatches(
         _ expected: StructuredArtwork,
         _ actual: StructuredArtwork
@@ -236,6 +277,9 @@ extension TagLibMetadataManager {
 
         // MP4 `covr` items do not serialize ID3/ASF picture type or description fields.
         if actual.container == "mp4" { return true }
+        if actual.container == "ape" {
+            return actual.pictureTypeCode == 3 && (expected.description ?? "") == (actual.description ?? "")
+        }
         let pictureTypeMatches: Bool
         if let expectedCode = expected.pictureTypeCode, let actualCode = actual.pictureTypeCode {
             pictureTypeMatches = expectedCode == actualCode
@@ -273,24 +317,33 @@ extension TagLibMetadataManager {
         formatFamily: String? = nil,
         includeProperties: Bool,
         replacingCollections: Set<StructuredMetadataReplaceableCollection>,
-        for url: URL
+        for url: URL,
+        verifyPromotedMPEGProperties: Bool = false,
+        trackerCommentProjection: String? = nil
     ) -> (failures: [String], advisories: [String]) {
         guard let after = try? readStructuredMetadataResult(from: url) else {
             return (["Could not verify structured metadata after save."], [])
         }
 
         var warnings: [String] = []
+        let promotedValues = verifyPromotedMPEGProperties ? promotedMPEGNativeValues(after) : [:]
 
         if includeProperties {
             for property in expected.properties {
-                let actual = after.properties.first {
+                let key = property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let actualValues = verifyPromotedMPEGProperties && mpegPromotionPropertyKeys.contains(key)
+                    ? promotedValues[key] : after.properties.first {
                     $0.key.caseInsensitiveCompare(property.key) == .orderedSame
-                }
-                if property.values.isEmpty {
-                    if actual != nil {
+                }?.values
+                if key == "COMMENT", let trackerCommentProjection {
+                    if actualValues != [trackerCommentProjection] {
+                        warnings.append("Structured tracker comment differs from its native-slot readback.")
+                    }
+                } else if property.values.isEmpty {
+                    if actualValues != nil {
                         warnings.append("Structured property \(property.key) was expected to be removed after save.")
                     }
-                } else if actual?.values != property.values {
+                } else if actualValues != property.values {
                     warnings.append("Structured property \(property.key) differs after save.")
                 }
             }
@@ -411,9 +464,11 @@ extension TagLibMetadataManager {
                 warnings.append("MP4 atom \(atom.key) value differs after save.")
             }
         }
+        var unmatchedAttributes = after.asfAttributes
         for attribute in expected.asfAttributes {
-            let actualForKey = after.asfAttributes.filter { $0.key == attribute.key }
-            if !actualForKey.contains(where: { structuredASFAttributeMatches(attribute, $0) }) {
+            if let index = unmatchedAttributes.firstIndex(where: { structuredASFAttributeMatches(attribute, $0) }) {
+                unmatchedAttributes.remove(at: index)
+            } else {
                 warnings.append("ASF attribute \(attribute.key) could not be confirmed after save.")
             }
         }
@@ -436,7 +491,11 @@ extension TagLibMetadataManager {
                 url: stringValue($0, "url").nilIfEmpty,
                 owner: stringValue($0, "owner").nilIfEmpty,
                 data: $0["data"] as? Data,
-                fields: $0.compactMapValues { $0 as? String },
+                fields: $0.reduce(into: [String: String]()) { fields, entry in
+                    guard !structuredID3v2TypedFieldKeys.contains(entry.key),
+                          let value = entry.value as? String else { return }
+                    fields[entry.key] = value
+                },
                 elementID: stringValue($0, "elementID").nilIfEmpty,
                 startTimeMilliseconds: intValue($0, "startTimeMilliseconds"),
                 endTimeMilliseconds: intValue($0, "endTimeMilliseconds"),
@@ -524,19 +583,24 @@ extension TagLibMetadataManager {
     }
 
     public nonisolated static func readStructuredMetadataResult(from url: URL) throws -> StructuredMetadata {
-        guard MetadataFileIdentity.read(at: url) != nil else {
+        try readStructuredMetadataResult(from: url, afterExtraction: {})
+    }
+
+    nonisolated static func readStructuredMetadataResult(
+        from url: URL,
+        afterExtraction: () throws -> Void
+    ) throws -> StructuredMetadata {
+        guard let identityBeforeRead = MetadataFileIdentity.read(at: url) else {
             throw TagLibManagerError.invalidFile
         }
-        let identityBeforeRead = MetadataFileIdentity.read(at: url)
         let projections = try MetadataProjectionReader.extract(from: url, options: .structured)
+        try afterExtraction()
+        guard identityBeforeRead.hasSameReadableContents(as: MetadataFileIdentity.read(at: url)) == true else {
+            throw TagLibManagerError.fileChanged
+        }
         guard let bridgeStructured = projections["structured"] as? [String: NSObject] else {
             throw TagLibManagerError.failedToReadWithUnderlying(
                 "The bridge returned an incomplete structured metadata projection set."
-            )
-        }
-        guard identityBeforeRead?.hasSameReadableContents(as: MetadataFileIdentity.read(at: url)) == true else {
-            throw TagLibManagerError.failedToReadWithUnderlying(
-                "The audio file changed while structured metadata was being read."
             )
         }
         return structuredMetadata(fromBridgeDictionary: bridgeStructured)
@@ -556,8 +620,13 @@ extension TagLibMetadataManager {
             throw MetadataValidationError.propertiesRequireIncludeProperties
         }
 
+        var seenPropertyKeys: Set<String> = []
         for (index, property) in metadata.properties.enumerated() {
             try check(property.key, "properties[\(index)].key")
+            let normalizedKey = property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !normalizedKey.isEmpty, !seenPropertyKeys.insert(normalizedKey).inserted {
+                throw RawMetadataPatchError.conflictingKey(normalizedKey)
+            }
             for (valueIndex, value) in property.values.enumerated() {
                 try check(value, "properties[\(index)].values[\(valueIndex)]")
             }
@@ -657,6 +726,21 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedWritePolicy("This format requires semantic Comment/Lyrics fields, not ID3 comment/lyric collections.")
         }
         try validateStructuredMetadataForWrite(metadata, includeProperties: includeProperties)
+        try validateAPEArtwork(metadata.artwork, family: family)
+        if family == "mp4", includeProperties {
+            let properties = metadata.properties.reduce(into: [String: [String]]()) {
+                $0[$1.key.trimmingCharacters(in: .whitespacesAndNewlines)] = $1.values
+            }
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
+        }
+        if family == "asf", includeProperties, metadata.properties.contains(where: {
+            let key = $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return key == "YEAR" || key == "DATE"
+        }) {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes"
+            )
+        }
         if metadata.id3v2Frames.isEmpty && metadata.mp4Atoms.isEmpty && metadata.asfAttributes.isEmpty &&
             metadata.artwork.isEmpty && metadata.comments.isEmpty && metadata.lyrics.isEmpty &&
             (!includeProperties || metadata.properties.isEmpty) && replacingCollections.isEmpty && riffPolicy == .preserveInfo {
@@ -693,16 +777,49 @@ extension TagLibMetadataManager {
             }
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion ?? observedVersion) { mutationURL in
+        let payload = bridgePayload(
+            from: effectiveMetadata,
+            includeProperties: includeProperties,
+            replacingCollections: replacingCollections,
+            riffPolicy: riffPolicy
+        )
+
+        var trackerCommentProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion ?? observedVersion,
+            promotesLegacyFLACText: includeProperties && !effectiveMetadata.properties.isEmpty,
+            validateBeforeStaging: {
+                if includeProperties, TrackerCommentSlots.applies(to: url),
+                   let comment = effectiveMetadata.properties.first(where: {
+                       $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "COMMENT"
+                   }) {
+                    trackerCommentProjection = try TrackerCommentSlots.projectedComment(
+                        comment.values.map(normalizedTrimmed), at: url
+                    )
+                }
+                if family == "asf" {
+                    try validateASFStructuredWrite(payload, at: url)
+                }
+                if hasNativeTextPrimary(family), effectiveMetadata.artwork.isEmpty,
+                   effectiveMetadata.properties.allSatisfy({ $0.values.isEmpty }) {
+                    let removesArtwork = family != "flac" && replacingCollections.contains(.artwork)
+                    try validatePrimaryTextRemoval(
+                        format: family,
+                        nativeKeys: removesArtwork ? ["COVER ART (FRONT)", "COVER ART (BACK)"] : [],
+                        propertyKeys: Set(effectiveMetadata.properties.map {
+                            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        }),
+                        at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             var warnings: [String] = []
             var verificationFailures: [String] = []
-
-            let payload = bridgePayload(
-                from: effectiveMetadata,
-                includeProperties: includeProperties,
-                replacingCollections: replacingCollections,
-                riffPolicy: riffPolicy
+            let verifyMPEGPromotion = try verifyAfterWrite && includeProperties && verifiesMPEGPropertyPromotion(
+                keys: effectiveMetadata.properties.map(\.key), format: family, at: mutationURL
             )
+
             try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
 
             if isID3v23 {
@@ -720,7 +837,9 @@ extension TagLibMetadataManager {
                     formatFamily: family,
                     includeProperties: includeProperties,
                     replacingCollections: replacingCollections,
-                    for: mutationURL
+                    for: mutationURL,
+                    verifyPromotedMPEGProperties: verifyMPEGPromotion,
+                    trackerCommentProjection: trackerCommentProjection
                 )
                 verificationFailures.append(contentsOf: verification.failures)
                 warnings.append(contentsOf: verification.failures)

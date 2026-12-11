@@ -191,9 +191,10 @@ static BOOL ValidateMP4NativeEncoding(NSString *key, NSString *type, NSDictionar
     const bool removing = BooleanValueFromObject(entry[@"remove"]);
     const auto kind = NativeMP4Codec::forKey(key);
     if (removing) {
-        NSArray *parts = [key componentsSeparatedByString:@":"];
         if ([key hasPrefix:@"----:"]) {
-            return parts.count == 3 && [parts[1] length] && [parts[2] length] ? YES : reject();
+            TagLib::String mean;
+            TagLib::String description;
+            return ParseMP4FreeformKey(NSStringToTagString(key), mean, description) ? YES : reject();
         }
         return [key lengthOfBytesUsingEncoding:NSISOLatin1StringEncoding] == 4 ? YES : reject();
     }
@@ -221,15 +222,19 @@ static BOOL ValidateMP4NativeEncoding(NSString *key, NSString *type, NSDictionar
         case Kind::Byte:
             return ranged(255) ? YES : reject();
         case Kind::UInt:
-            return ranged(std::numeric_limits<unsigned int>::max()) ? YES : reject();
+            return ranged(IsMP4Signed32BitIdentifierKey(key)
+                ? static_cast<long long>(std::numeric_limits<int32_t>::max())
+                : static_cast<long long>(std::numeric_limits<unsigned int>::max())) ? YES : reject();
         case Kind::LongLong:
             return ranged(std::numeric_limits<long long>::max()) ? YES : reject();
         case Kind::TextOrInt:
             return text || ranged(32767) ? YES : reject();
         case Kind::FreeForm: {
-            NSArray *parts = [key componentsSeparatedByString:@":"];
-            return text && parts.count == 3 && [parts[0] isEqual:@"----"] &&
-                [parts[1] length] && [parts[2] length] ? YES : reject();
+            TagLib::String mean;
+            TagLib::String description;
+            return text && ParseMP4FreeformKey(NSStringToTagString(key), mean, description)
+                ? YES
+                : reject();
         }
         case Kind::Text:
         case Kind::TextImplicit:
@@ -405,6 +410,24 @@ static BOOL ValidateStructuredMetadataPayload(NSDictionary<NSString *, NSObject 
             ([type isEqualToString:@"podcast"] && ![frameID isEqualToString:@"PCST"])) {
             return SetStructuredPayloadValidationError(error, @"Structured ID3v2 frame type does not match its frame ID");
         }
+        auto isTextID = [](NSString *identifier) {
+            return IsValidID3v2FrameID(identifier) &&
+                (([identifier hasPrefix:@"T"] && ![identifier isEqualToString:@"TXXX"]) ||
+                 [@[@"IPLS", @"WFED", @"MVNM", @"MVIN", @"GRP1"] containsObject:identifier]);
+        };
+        if (([type isEqualToString:@"text"] && !isTextID(frameID)) ||
+            ([type isEqualToString:@"userText"] && ![frameID isEqualToString:@"TXXX"]) ||
+            ([type isEqualToString:@"url"] && isTextID(frameID))) {
+            return SetStructuredPayloadValidationError(error, @"Structured ID3v2 text type does not match its frame ID");
+        }
+        if ([type isEqualToString:@"versionedText"]) {
+            for (NSString *key in @[@"v23Id", @"v24Id"]) {
+                NSString *identifier = TrimmedStringOrNil((NSString *)entry[key]);
+                if (identifier && !isTextID(identifier)) {
+                    return SetStructuredPayloadValidationError(error, @"Versioned ID3v2 text requires a text frame ID or a TXXX description");
+                }
+            }
+        }
         if (([type isEqualToString:@"chapter"] || [type isEqualToString:@"tableOfContents"]) &&
             !TrimmedStringOrNil((NSString *)entry[@"elementID"])) {
             return SetStructuredPayloadValidationError(error, @"CHAP and CTOC frames require a non-empty elementID");
@@ -481,6 +504,18 @@ static BOOL ValidateStructuredMetadataPayload(NSDictionary<NSString *, NSObject 
             // Encoding as BytesType would silently change native identity.
             return SetStructuredPayloadValidationError(error,
                 @"ASF GUID attributes are inspection-only with the pinned TagLib encoder");
+        }
+        for (NSString *key in @[@"language", @"stream"]) {
+            if (entry[key] && !StructuredIntegerValueWithinRange(entry, key, 0, UINT16_MAX)) {
+                return SetStructuredPayloadValidationError(error, @"ASF language and stream must be unsigned 16-bit values");
+            }
+        }
+        if ([UppercaseTrimmedString((NSString *)entry[@"key"]) isEqualToString:@"WM/PICTURE"] &&
+            (![TrimmedStringOrNil((NSString *)entry[@"key"]) isEqualToString:@"WM/Picture"] ||
+             ![type isEqualToString:@"binary"] || ![entry[@"data"] isKindOfClass:[NSData class]] ||
+             ((NSData *)entry[@"data"]).length == 0 ||
+             !StructuredOptionalPictureTypeCodeIsValid(entry, @"pictureTypeCode"))) {
+            return SetStructuredPayloadValidationError(error, @"WM/Picture requires its canonical name and non-empty binary artwork");
         }
         if ([type isEqualToString:@"string"] && ![entry[@"value"] isKindOfClass:[NSString class]]) {
             return SetStructuredPayloadValidationError(error, @"ASF string attributes require string text");
@@ -898,33 +933,40 @@ static void ApplyStructuredMP4Atoms(TagLib::MP4::Tag *tag,
     }
 }
 
+static void ValidateStructuredAPEArtwork(NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
+{
+    if (artwork.count > 1) {
+        throw TagLibUnsupportedWritePolicy("APE-family artwork accepts one front cover");
+    }
+    for (NSDictionary<NSString *, NSObject *> *entry in artwork) {
+        NSString *type = TrimmedStringOrNil((NSString *)entry[@"pictureType"]);
+        if ((entry[@"pictureTypeCode"] && IntegerValueFromObject(entry[@"pictureTypeCode"]) != 3) ||
+            (entry[@"pictureType"] && (!type || [type caseInsensitiveCompare:@"Front Cover"] != NSOrderedSame))) {
+            throw TagLibUnsupportedWritePolicy("APE-family artwork accepts only the Front Cover type");
+        }
+        NSData *data = DataValueFromObject(entry[@"data"]);
+        const auto descriptionSize = [(NSString *)entry[@"description"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (data.length == 0 || descriptionSize >= UINT_MAX || data.length > UINT_MAX - descriptionSize - 1) {
+            throw TagLibUnsupportedWritePolicy("APE-family front cover requires non-empty data that fits an APE item");
+        }
+    }
+}
+
 static bool ReplaceStructuredAPEFrontArtwork(TagLib::APE::Tag *tag,
-                                                NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
+                                             NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
 {
     if (!tag) return false;
     if (!artwork) return true;
-    if (artwork.count > 1) return false;
-    TagLibAudioMetadata *temporary = [[TagLibAudioMetadata alloc] init];
-    if (artwork.count == 0) {
-        temporary.removeArtwork = true;
-    } else {
-        NSData *data = DataValueFromObject(artwork.firstObject[@"data"]);
-        if (data.length == 0) return false;
-        temporary.artworkData = data;
-        temporary.artworkMimeType = (NSString *)artwork.firstObject[@"mimeType"] ?: @"image/jpeg";
+    TagLib::List<TagLib::VariantMap> pictures;
+    if (NSDictionary *entry = artwork.firstObject) {
+        NSData *data = DataValueFromObject(entry[@"data"]);
+        TagLib::VariantMap picture;
+        picture.insert("pictureType", TagLib::String("Front Cover"));
+        picture.insert("description", NSStringToTagString((NSString *)entry[@"description"]));
+        picture.insert("data", TagLib::ByteVector((const char *)data.bytes, (unsigned int)data.length));
+        pictures.append(picture);
     }
-    NSError *artworkError = nil;
-    const bool ok = ApplyPictureComplexProperties(
-        tag,
-        temporary,
-        &artworkError,
-        252,
-        @"Unable to clear artwork from the APE tag",
-        253,
-        @"Unable to write artwork into the APE tag",
-        @"APE-family structured artwork"
-    );
-    return ok;
+    return tag->setComplexProperties("PICTURE", pictures);
 }
 
 static void ReplaceStructuredASFArtwork(TagLib::ASF::Tag *tag,
@@ -949,6 +991,9 @@ static BOOL ApplyStructuredASFAttributes(TagLib::ASF::Tag *tag,
                                          NSError **error)
 {
     if (!tag || !attributes) return YES;
+    // Repeated attributes share the same native identity. Consume a distinct
+    // existing occurrence for each input, appending when there are no more.
+    std::map<std::tuple<TagLib::String, int, int, TagLib::ASF::Attribute::AttributeTypes>, size_t> occurrences;
     for (NSDictionary<NSString *, NSObject *> *entry in attributes) {
         NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
         // Validation canonicalizes with the same helper. Unknown tokens never
@@ -1010,11 +1055,16 @@ static BOOL ApplyStructuredASFAttributes(TagLib::ASF::Tag *tag,
 
         TagLib::String tagKey = NSStringToTagString(key);
         TagLib::ASF::AttributeList values = tag->attribute(tagKey);
+        size_t skip = occurrences[{tagKey, attribute.language(), attribute.stream(), attribute.type()}]++;
         bool replaced = false;
         for (auto iterator = values.begin(); iterator != values.end(); ++iterator) {
             if (iterator->language() == attribute.language() &&
                 iterator->stream() == attribute.stream() &&
                 iterator->type() == attribute.type()) {
+                if (skip > 0) {
+                    --skip;
+                    continue;
+                }
                 *iterator = attribute;
                 replaced = true;
                 break;
@@ -1048,6 +1098,13 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     // destination surface this format does not implement.
     auto present = [&](NSString *key) -> bool { return metadata[key] != nil; };
 
+    if ((format == TLTagFileFormatWAV || format == TLTagFileFormatAIFF) && present(@"riffPolicy")) {
+        NSObject *policy = metadata[@"riffPolicy"];
+        if (![policy isEqual:@"preserveInfo"] && ![policy isEqual:@"id3v2Only"]) {
+            return reject(@"RIFF write policy must be preserveInfo or id3v2Only");
+        }
+    }
+
     switch (format) {
         case TLTagFileFormatMPEGID3:
         case TLTagFileFormatMPEGAAC:
@@ -1075,6 +1132,90 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             break;
     }
     return YES;
+}
+
+static BOOL StructuredPropertyValues(NSDictionary<NSString *, NSObject *> *metadata,
+                                     NSDictionary<NSString *, NSArray<NSString *> *> **result,
+                                     NSError **error)
+{
+    NSArray<NSDictionary<NSString *, NSObject *> *> *properties = StructuredArray(metadata, @"properties");
+    NSMutableDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (properties) {
+        propertyValues = [NSMutableDictionary dictionary];
+        NSMutableSet<NSString *> *seenNormalizedKeys = [NSMutableSet set];
+        for (NSDictionary<NSString *, NSObject *> *entry in properties) {
+            NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
+            if (!key) continue;
+            NSString *normalizedKey = key.uppercaseString;
+            if ([seenNormalizedKeys containsObject:normalizedKey]) {
+                return SetStructuredPayloadValidationError(
+                    error,
+                    [NSString stringWithFormat:@"Duplicate structured property key '%@'; pass multiple values in a single entry's values array", normalizedKey]
+                );
+            }
+            [seenNormalizedKeys addObject:normalizedKey];
+            if ([entry[@"values"] isKindOfClass:[NSArray class]]) {
+                propertyValues[key] = (NSArray<NSString *> *)entry[@"values"];
+            } else if ([entry[@"value"] isKindOfClass:[NSString class]]) {
+                propertyValues[key] = @[ (NSString *)entry[@"value"] ];
+            }
+        }
+    }
+    *result = propertyValues;
+    return YES;
+}
+
+static BOOL ApplyStructuredASFChanges(TagLib::ASF::File &file,
+                                      NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues,
+                                      NSArray<NSDictionary<NSString *, NSObject *> *> *asfAttributes,
+                                      NSArray<NSDictionary<NSString *, NSObject *> *> *artwork,
+                                      NSError **error)
+{
+    for (NSString *key in propertyValues) {
+        NSString *normalized = key.uppercaseString;
+        if ([normalized isEqualToString:@"YEAR"] || [normalized isEqualToString:@"DATE"]) {
+            return SetStructuredPayloadValidationError(error,
+                @"ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes");
+        }
+    }
+    if (propertyValues) {
+        ValidateASFTextWrite(file, BuildRawPropertyMapValues(propertyValues), false);
+        SetASFPropertiesPreservingUntouchedAttributes(*file.tag(),
+            MergedRawPropertyMapValues(file.properties(), propertyValues));
+    }
+    if (!ApplyStructuredASFAttributes(file.tag(), asfAttributes, error)) return NO;
+    ReplaceStructuredASFArtwork(file.tag(), artwork);
+    return YES;
+}
+
+static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
+                                       NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues,
+                                       NSDictionary<NSString *, NSObject *> *metadata,
+                                       NSError **error)
+{
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::ASF::File file(stream.get(), false);
+    if (!file.isValid() || !file.tag()) {
+        return SetStructuredPayloadValidationError(error, @"Unable to inspect ASF for structured metadata editing");
+    }
+    if (!ApplyStructuredASFChanges(file, propertyValues, StructuredArray(metadata, @"asfAttributes"),
+                                   StructuredArray(metadata, @"artwork"), error)) return NO;
+    PrepareASFAttributeOrder(file, false);
+    return YES;
+}
+
++ (BOOL)validateASFStructuredWrite:(NSDictionary<NSString *, NSObject *> *)metadata
+                              atURL:(NSURL *)fileURL
+                              error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(metadata, error) || !ValidateStructuredMetadataPayload(metadata, error)) return NO;
+    NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (!StructuredPropertyValues(metadata, &propertyValues, error)) return NO;
+    return ValidateStructuredASFWrite(fileURL, propertyValues, metadata, error);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"ASF structured preflight", NO)
 }
 
 + (BOOL)writeStructuredMetadata:(NSDictionary<NSString *, NSObject *> *)metadata
@@ -1110,13 +1251,6 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         return NO;
     }
 
-    if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"structured metadata", error)) return NO;
-        return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"structured metadata", mutationError)) return NO;
-            return [self writeStructuredMetadata:metadata toURL:temporaryURL error:mutationError];
-        });
-    }
     const char *filePath = fileURL.path.UTF8String;
     if (!filePath) {
         if (error) {
@@ -1127,32 +1261,45 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         return NO;
     }
 
-    NSArray<NSDictionary<NSString *, NSObject *> *> *properties = StructuredArray(metadata, @"properties");
-    NSMutableDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
-    if (properties) {
-        propertyValues = [NSMutableDictionary dictionary];
-        for (NSDictionary<NSString *, NSObject *> *entry in properties) {
-            NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
-            if (!key) continue;
-            if ([entry[@"values"] isKindOfClass:[NSArray class]]) {
-                propertyValues[key] = (NSArray<NSString *> *)entry[@"values"];
-            } else if ([entry[@"value"] isKindOfClass:[NSString class]]) {
-                propertyValues[key] = @[ (NSString *)entry[@"value"] ];
+    NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (!StructuredPropertyValues(metadata, &propertyValues, error)) return NO;
+    if (format == TLTagFileFormatMP4 && propertyValues &&
+        ![self validateMP4PropertyValues:propertyValues error:error]) return NO;
+
+    NSArray<NSDictionary<NSString *, NSObject *> *> *artwork = StructuredArray(metadata, @"artwork");
+    if (format == TLTagFileFormatAPE || format == TLTagFileFormatWavPack || format == TLTagFileFormatMPC) {
+        ValidateStructuredAPEArtwork(artwork);
+    }
+    if (TagLibAtomicMutationDepth == 0) {
+        if (format == TLTagFileFormatASF &&
+            !ValidateStructuredASFWrite(fileURL, propertyValues, metadata, error)) return NO;
+        const bool ape = format == TLTagFileFormatAPE || format == TLTagFileFormatWavPack || format == TLTagFileFormatMPC;
+        if ((ape || format == TLTagFileFormatFLAC) && artwork.count == 0) {
+            NSMutableArray<NSString *> *removed = [NSMutableArray array];
+            for (NSString *key in propertyValues) {
+                if (propertyValues[key].count > 0) { [removed removeAllObjects]; break; }
+                [removed addObject:key.uppercaseString];
             }
+            if (removed.count == propertyValues.count && !ValidateCertainPrimaryTextRemoval(fileURL,
+                    ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false, error)) return NO;
         }
+        NSArray<NSString *> *comment = TrackerCommentRequest(propertyValues);
+        if (comment && !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count, error)) return NO;
+        if (propertyValues.count > 0 && !ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
+        if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
+        return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
+            if (!ValidateDirectID3Write(temporaryURL, @"structured metadata", mutationError)) return NO;
+            return [self writeStructuredMetadata:metadata toURL:temporaryURL error:mutationError];
+        });
     }
 
     NSArray<NSDictionary<NSString *, NSObject *> *> *frames = StructuredArray(metadata, @"id3v2Frames");
-    NSArray<NSDictionary<NSString *, NSObject *> *> *artwork = StructuredArray(metadata, @"artwork");
     NSArray<NSDictionary<NSString *, NSObject *> *> *lyrics = StructuredArray(metadata, @"lyrics");
     NSArray<NSDictionary<NSString *, NSObject *> *> *comments = StructuredArray(metadata, @"comments");
     NSArray<NSDictionary<NSString *, NSObject *> *> *mp4Atoms = StructuredArray(metadata, @"mp4Atoms");
     NSArray<NSDictionary<NSString *, NSObject *> *> *asfAttributes = StructuredArray(metadata, @"asfAttributes");
 
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    if (format == TLTagFileFormatMP4 && propertyValues &&
-        !ValidateMP4RequestedProperties(BuildRawPropertyMapValues(propertyValues), error)) return NO;
-
     if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         TagLib::MPEG::File file(filePath);
         if (!file.isValid()) {
@@ -1160,17 +1307,23 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             return NO;
         }
         if (propertyValues) {
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
+            auto existing = EditableMetadataProperties(&file);
+            if (MPEGHasAuthoritativeID3v1(&file)) {
+                for (NSString *key in propertyValues) {
+                    if ([UppercaseTrimmedString(key) isEqualToString:@"DATE"] && propertyValues[key].count == 0) {
+                        existing.erase("YEAR");
+                        break;
+                    }
+                }
+            }
+            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(existing, propertyValues));
         }
         TagLib::ID3v2::Tag *tag = PrepareMPEGID3v2Tag(file);
         UpsertID3v2StructuredFrames(tag, frames);
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!file.save(TagLib::MPEG::File::ID3v2,
-                       TagLib::File::StripNone,
-                       ID3v2SaveVersion(tag),
-                       TagLib::File::DoNotDuplicate)) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:233 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured MPEG metadata" }];
             return NO;
         }
@@ -1193,7 +1346,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!file.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
             return SetStructuredPayloadValidationError(error, @"TagLib failed to save structured TrueAudio metadata");
         }
         return YES;
@@ -1235,13 +1388,19 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                 return NO;
             }
             if (propertyValues) {
-                SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
+                SetStructuredPropertiesPreservingNativeDates(
+                    &file,
+                    MergedRawPropertyMapValues(file.properties(), propertyValues),
+                    propertyValues
+                );
+            } else if (artwork.count > 0 && !NonEmptyTag(file.APETag(false)) && NonEmptyTag(file.ID3v1Tag(false))) {
+                SetPropertiesPreservingNativeDates(&file, file.properties());
             }
             if (!ReplaceStructuredAPEFrontArtwork(file.APETag(true), artwork)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:250 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to apply structured APE-family artwork" }];
                 return NO;
             }
-            if (!file.save()) {
+            if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:251 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured APE-family metadata" }];
                 return NO;
             }
@@ -1266,23 +1425,35 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             return NO;
         }
         TagLib::ID3v2::Tag *tag = file.ID3v2Tag();
-        if (propertyValues) {
-            // WAV's file-level PropertyMap also exposes RIFF INFO. Merge into
-            // the ID3v2 tag only so preserveInfo does not duplicate INFO into
-            // ID3 and id3v2Only does not carry INFO values into the new tag.
+        NSString *riffPolicy = [metadata[@"riffPolicy"] isKindOfClass:[NSString class]]
+            ? (NSString *)metadata[@"riffPolicy"] : nil;
+        const bool id3Only = [riffPolicy isEqualToString:@"id3v2Only"];
+        WAVPropertyMapChanges changes;
+        if (id3Only && propertyValues.count) {
             SetID3PropertiesPreservingNativeDates(tag, MergedRawPropertyMapValues(tag->properties(), propertyValues));
+            changes.id3 = true;
+        } else if (propertyValues.count) {
+            const auto info = file.InfoTag()->properties();
+            const auto id3 = tag->properties();
+            for (NSString *key in propertyValues) {
+                if ([key.uppercaseString isEqualToString:@"YEAR"] &&
+                    info.contains("DATE") && !id3.contains("YEAR")) {
+                    return SetStructuredPayloadValidationError(error, @"RIFF INFO stores its existing year as DATE; edit that property or address an ID3v2 frame explicitly");
+                }
+            }
+            if (!ApplyWAVPropertyMapDelta(file, propertyValues, nil, changes, error)) return NO;
         }
         UpsertID3v2StructuredFrames(tag, frames);
         ReplaceID3v2Comments(tag, comments);
         ReplaceID3v2Lyrics(tag, lyrics);
         ReplaceID3v2Artwork(tag, artwork);
-        if (!SaveWAVPreservingID3Version(&file, TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone)) {
+        changes.id3 = changes.id3 || frames.count || comments || lyrics || artwork || id3Only;
+        const auto tags = changes.tags();
+        if (tags && !SaveWAVPreservingID3Version(&file, tags, TagLib::File::StripNone)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:235 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured WAV metadata" }];
             return NO;
         }
-        NSString *riffPolicy = [metadata[@"riffPolicy"] isKindOfClass:[NSString class]]
-            ? (NSString *)metadata[@"riffPolicy"] : nil;
-        if ([riffPolicy isEqualToString:@"id3v2Only"] && file.hasInfoTag()) {
+        if (id3Only && file.hasInfoTag()) {
             file.strip(TagLib::RIFF::WAV::File::Info);
             if (!SaveWAVPreservingID3Version(&file, TagLib::RIFF::WAV::File::AllTags, TagLib::File::StripNone)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:235 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save the RIFF INFO removal" }];
@@ -1379,16 +1550,8 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:240 userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for structured metadata editing" }];
             return NO;
         }
-        if (propertyValues) {
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
-        }
-        if (!ApplyStructuredASFAttributes(file.tag(), asfAttributes, error)) return NO;
-        ReplaceStructuredASFArtwork(file.tag(), artwork);
-        if (artwork.count > 0 && file.tag()->attribute("WM/Picture").isEmpty()) {
-            if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:299 userInfo:@{ NSLocalizedDescriptionKey : @"ASF picture attribute was not added" }];
-            return NO;
-        }
-        if (!file.save()) {
+        if (!ApplyStructuredASFChanges(file, propertyValues, asfAttributes, artwork, error)) return NO;
+        if (!SaveASFWithOrderedAttributes(file)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:241 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured ASF/WMA metadata" }];
             return NO;
         }
@@ -1406,8 +1569,23 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         if (!file || !file->isValid()) {
             return SetStructuredPayloadValidationError(error, @"Unable to open audio file for structured artwork editing");
         }
-        if (propertyValues) SetPropertiesPreservingNativeDates(file, MergedRawPropertyMapValues(file->properties(), propertyValues));
-        if (!ReplaceStructuredComplexArtwork(file, artwork) || !file->save()) {
+        if (propertyValues) {
+            SetStructuredPropertiesPreservingNativeDates(
+                file,
+                MergedRawPropertyMapValues(EditableMetadataProperties(file), propertyValues),
+                propertyValues
+            );
+        }
+        if (!ReplaceStructuredComplexArtwork(file, artwork)) {
+            return SetStructuredPayloadValidationError(error, @"TagLib could not apply structured artwork");
+        }
+        auto *flac = dynamic_cast<TagLib::FLAC::File *>(file);
+        // FLAC artwork lives in separate blocks. An artwork-only write leaves
+        // any existing legacy text fallback in place.
+        const bool saved = flac && propertyValues.count == 0
+            ? SaveFLACPreservingSecondaryTags(*flac)
+            : SaveMetadataPreservingOtherTagSurfaces(file);
+        if (!saved) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured artwork");
         }
         return YES;
@@ -1432,7 +1610,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         if (propertyValues) {
             SetPropertiesPreservingNativeDates(file, MergedRawPropertyMapValues(file->properties(), propertyValues));
         }
-        if (!ReplaceStructuredComplexArtwork(file, artwork) || !file->save()) {
+        if (!ReplaceStructuredComplexArtwork(file, artwork) || !SaveMetadataPreservingOtherTagSurfaces(file)) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured metadata");
         }
         return YES;

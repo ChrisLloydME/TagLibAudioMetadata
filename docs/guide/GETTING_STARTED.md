@@ -106,7 +106,7 @@ Rules worth knowing before the first write:
 
 - Fields absent from the patch are unchanged; `.remove` is the explicit deletion request.
 - `.text("")`, `.values([])`, and empty array elements are validation errors, not deletion aliases.
-- Do not mix typed track/disc fields with `numberText` in one patch.
+- Do not mix typed track/disc fields with `numberText` for the same pair in one patch; different pairs may be combined.
 - Verification mismatches throw before commit; a successful result carries only residual container advisories.
 - `.year` is the YEAR field. The ambiguous typed `.date` YEAR alias has been removed.
 - `.standaloneDate`, `.releaseDate`, and `.originalReleaseDate` are independent fields. `BasicMetadata.date` carries the standalone DATE projection.

@@ -183,6 +183,9 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
+        for field in verification.expectedTextFields.keys where !isSupportedTextField(field) {
+            throw MetadataValidationError.unsupportedVerificationTextField(field)
+        }
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
             let before = try readSnapshot(from: mutationURL)
@@ -229,17 +232,28 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.fileChanged
         }
         let preflightSnapshot = try readSnapshot(from: url)
-        _ = try resolveNumberTextPairs(
-            MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText),
-            from: preflightSnapshot, fileURL: url
-        )
+        let numberText = MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText)
+        _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url,
+            expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if ext == "wav", normalizedTrimmed(trackNumberText).isEmpty {
+                    try rejectWAVTrackClear(infoKeys: TagLibMetadataExtractor.wavInfoPropertyKeys(at: url))
+                }
+                try validateNumberTextDoesNotEmptyPrimaryID3v2(numberText, at: url)
+                if let cleared = clearedNumberTextProperties(numberText) {
+                    try validatePrimaryTextRemoval(
+                        format: capability(forExtension: ext)?.identifier, propertyKeys: cleared, at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             let before = try readSnapshot(from: mutationURL)
             let beforeInventory = numberingInventory(from: before)
             let resolved = try resolveNumberTextPairs(
-                MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText),
-                from: before, fileURL: mutationURL
+                numberText, from: before, fileURL: mutationURL
             )
 
             if resolved.track != nil || resolved.disc != nil {
@@ -341,10 +355,28 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
+        let format = capability(forExtension: ext)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
+        }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        var trackerProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(properties.mapValues { [$0] }, at: url)
+                }
+                trackerProjection = try trackerRawCommentProjection(properties.mapValues { [$0] }, mode: mode, at: url)
+                if mode == .replace, properties.isEmpty {
+                    try validatePrimaryTextRemoval(format: format, replacingProperties: true, at: url)
+                }
+            }
+        ) { mutationURL in
             switch mode {
             case .replace:
+                let verifyMPEGPromotion = try verifyAfterWrite
+                    && verifiesMPEGPropertyPromotion(keys: properties.keys, format: format, at: mutationURL)
                 do {
                     try TagLibMetadataExtractor.writeRawPropertyMapInPlace(properties, to: mutationURL)
                 } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9285 {
@@ -353,7 +385,9 @@ extension TagLibMetadataManager {
                 let warnings = verifyAfterWrite
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties.mapValues { [$0] },
-                        for: mutationURL
+                        for: mutationURL,
+                        verifyPromotedMPEGProperties: verifyMPEGPromotion,
+                        trackerCommentProjection: trackerProjection
                     )
                     : []
                 try throwOnVerificationFailures(warnings)
@@ -407,10 +441,28 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
+        let format = capability(forExtension: ext)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
+        }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        var trackerProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(properties, at: url)
+                }
+                trackerProjection = try trackerRawCommentProjection(properties, mode: mode, at: url)
+                if mode == .replace, properties.isEmpty {
+                    try validatePrimaryTextRemoval(format: format, replacingProperties: true, at: url)
+                }
+            }
+        ) { mutationURL in
             switch mode {
             case .replace:
+                let verifyMPEGPromotion = try verifyAfterWrite
+                    && verifiesMPEGPropertyPromotion(keys: properties.keys, format: format, at: mutationURL)
                 do {
                     try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(properties, to: mutationURL)
                 } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9285 {
@@ -419,7 +471,9 @@ extension TagLibMetadataManager {
                 let warnings = verifyAfterWrite
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties,
-                        for: mutationURL
+                        for: mutationURL,
+                        verifyPromotedMPEGProperties: verifyMPEGPromotion,
+                        trackerCommentProjection: trackerProjection
                     )
                     : []
                 try throwOnVerificationFailures(warnings)
@@ -461,15 +515,58 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated private static func trackerRawCommentProjection(
+        _ properties: [String: [String]], mode: RawPropertyMapWriteMode, at url: URL
+    ) throws -> String? {
+        guard TrackerCommentSlots.applies(to: url) else { return nil }
+        let values = properties.first { normalizedTrimmed($0.key).uppercased() == "COMMENT" }?.value
+        guard let requested = values ?? (mode == .replace ? [] : nil) else { return nil }
+        return try TrackerCommentSlots.projectedComment(requested.map(normalizedTrimmed), at: url)
+    }
+
+    nonisolated static func isAcceptedXMStructuralResidual(_ entry: RawPropertyEntry, for url: URL) -> Bool {
+        guard url.pathExtension.lowercased() == "xm" else { return false }
+        let key = entry.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard ["TITLE", "COMMENT", "TRACKERNAME"].contains(key) else { return false }
+        return entry.values.allSatisfy {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    nonisolated private static func isAcceptedTrackerStructuralResidual(_ entry: RawPropertyEntry, for url: URL) -> Bool {
+        if isAcceptedXMStructuralResidual(entry, for: url) { return true }
+        switch url.pathExtension.lowercased() {
+        case "s3m", "it":
+            switch entry.key.uppercased() {
+            case "TITLE": return entry.values == [""]
+            case "COMMENT": return entry.values.allSatisfy { $0.allSatisfy { $0 == "\n" } }
+            case "TRACKERNAME":
+                return entry.values == [url.pathExtension.lowercased() == "it" ? "Impulse Tracker" : "ScreamTracker III"]
+            default: return false
+            }
+        default: return false
+        }
+    }
+
+    nonisolated private static func trackerStructuralResidualsAtErase(for url: URL) -> [String] {
+        guard TrackerCommentSlots.applies(to: url),
+              let rawDump = bestEffortRawMetadata(from: url) else { return [] }
+        return rawDump.properties
+            .filter { isAcceptedTrackerStructuralResidual($0, for: url) }
+            .map(\.key)
+            .sorted()
+    }
+
     nonisolated private static func residualWarningsAfterErase(for url: URL) -> [String] {
         var warnings: [String] = []
+        let isTracker = TrackerCommentSlots.applies(to: url)
 
         if let metadata = bestEffortMetadata(from: url) {
             var residualFields: [String] = []
-            if !metadata.title.isEmpty { residualFields.append("TITLE") }
+            if !metadata.title.isEmpty && !(isTracker && metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("TITLE") }
             if !metadata.artist.isEmpty { residualFields.append("ARTIST") }
             if !metadata.album.isEmpty { residualFields.append("ALBUM") }
-            if !metadata.comment.isEmpty { residualFields.append("COMMENT") }
+            if !metadata.comment.isEmpty && !(isTracker && metadata.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { residualFields.append("COMMENT") }
             if !metadata.genre.isEmpty { residualFields.append("GENRE") }
             if !metadata.isrc.isEmpty { residualFields.append("ISRC") }
             if !metadata.barcode.isEmpty { residualFields.append("BARCODE") }
@@ -496,6 +593,7 @@ extension TagLibMetadataManager {
 
         if let rawDump = bestEffortRawMetadata(from: url) {
             let remainingKeys = rawDump.properties
+                .filter { !isAcceptedTrackerStructuralResidual($0, for: url) }
                 .map(\.key)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !isHiddenInternalRawFieldKey($0) && !$0.isEmpty }
@@ -522,13 +620,22 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedFormat
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion, allowLegacyDateRemoval: true) { mutationURL in
-            try eraseAllMetadataInPlaceWithVerification(from: mutationURL)
+        var trackerProjection: String?
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion, allowLegacyDateRemoval: true,
+            validateBeforeStaging: {
+                if TrackerCommentSlots.applies(to: url) {
+                    trackerProjection = try TrackerCommentSlots.projectedComment([], at: url)
+                }
+            }
+        ) { mutationURL in
+            try eraseAllMetadataInPlaceWithVerification(from: mutationURL, trackerCommentProjection: trackerProjection)
         }
     }
 
     nonisolated private static func eraseAllMetadataInPlaceWithVerification(
-        from url: URL
+        from url: URL,
+        trackerCommentProjection: String?
     ) throws -> MetadataWriteResult {
         let meta = TagLibAudioMetadata()
         meta.title = ""
@@ -583,15 +690,17 @@ extension TagLibMetadataManager {
         meta.customFields = nil
 
         var warnings: [String] = []
-        if capability(forExtension: url.pathExtension)?.identifier == "mp4" {
-            // MP4 wipe strips the entire ilst box, removing both parsed and
-            // unparsed atoms (such as UTF-16BE ©cmt) cleanly in one step.
+        let format = capability(forExtension: url.pathExtension)?.identifier
+        if ["mp4", "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff", "flac"].contains(format ?? "") {
+            // Strip directly when an intermediate edit would normalize or
+            // reject metadata the native wipe can remove in one step.
             try TagLibMetadataExtractor.wipeMetadataInPlace(from: url)
+        } else if trackerCommentProjection != nil {
+            try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(
+                ["TITLE": [""], "COMMENT": [""], "TRACKERNAME": [""]], to: url
+            )
         } else {
-            if try readSnapshot(from: url).structured.id3v2MajorVersion != 3 {
-                try TagLibMetadataExtractor.writeMetadataInPlace(meta, to: url)
-            }
-
+            try TagLibMetadataExtractor.writeMetadataInPlace(meta, to: url)
             try TagLibMetadataExtractor.writeRawPropertyMapInPlace([:], to: url)
 
             if shouldWipeNativeMetadataContainer(for: url) {
@@ -616,19 +725,36 @@ extension TagLibMetadataManager {
             )
         )
 
-        if capability(forExtension: url.pathExtension)?.identifier == "asf",
-           !(try readStructuredMetadataResult(from: url)).asfAttributes.isEmpty {
+        let structured = try readStructuredMetadataResult(from: url)
+        if format == "asf", !structured.asfAttributes.isEmpty {
             warnings.append("Native ASF attributes remain after erase.")
+        }
+        if !structured.id3v2Frames.isEmpty || !structured.artwork.isEmpty ||
+            !structured.comments.isEmpty || !structured.lyrics.isEmpty {
+            warnings.append("Native frames, artwork, comments, or lyrics remain after erase.")
+        }
+        if let trackerCommentProjection,
+           structured.properties.first(where: { $0.key == "COMMENT" })?.values != [trackerCommentProjection] {
+            warnings.append("Tracker comment remains after erase.")
         }
         warnings.append(contentsOf: residualWarningsAfterErase(for: url))
         try throwOnVerificationFailures(warnings)
+        if trackerCommentProjection != nil {
+            let residuals = trackerStructuralResidualsAtErase(for: url)
+            if !residuals.isEmpty {
+                let formatName = url.pathExtension.uppercased()
+                let slots = formatName == "XM" ? "fixed-size metadata slots" : "metadata slots and derived fields"
+                warnings.append(
+                    "\(formatName) \(slots) remain as structural placeholders after erase: \(residuals.joined(separator: ", "))."
+                )
+            }
+        }
         return MetadataWriteResult(warnings: warnings)
     }
 
     nonisolated private static func shouldWipeNativeMetadataContainer(for url: URL) -> Bool {
         switch url.pathExtension.lowercased() {
-        case "mp3", "m4a", "m4r", "m4b", "m4p", "mp4", "m4v", "3g2",
-             "flac", "ape", "wv", "mpc", "wav", "tta", "dff", "dsdiff", "wma", "asf":
+        case "ape", "wv", "mpc", "wma", "asf":
             return true
         default:
             return false

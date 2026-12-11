@@ -1,3 +1,4 @@
+import CTagLibBridgeInternalAPI
 import Foundation
 
 /// Rules for preserving ID3v2.3 date frames across structured/raw writes.
@@ -43,11 +44,23 @@ enum ID3v23DateSafety {
         }
     }
 
+    static func hasUnpreservableFrameFlags(_ frame: StructuredID3v2Frame) -> Bool {
+        func flagIsSet(_ key: String) -> Bool {
+            guard let raw = frame.fields[key] else { return false }
+            return (Int(raw) ?? 1) != 0
+        }
+        return flagIsSet("statusFlags") || flagIsSet("formatFlags") ||
+            frame.fields["groupIdentifier"] != nil
+    }
+
     /// Returns a reason when TagLib's v2.3 save cannot be trusted to retain the
     /// tag's existing date owners exactly.
     static func unpreservableReason(in frames: [StructuredID3v2Frame]) -> String? {
         let dates = dateFrames(in: frames)
         guard dates.isEmpty == false else { return nil }
+        if dates.contains(where: hasUnpreservableFrameFlags) {
+            return "ID3v2.3 date frames with status, format, or grouping flags cannot be preserved on save."
+        }
         let ids = dates.map { $0.frameID.uppercased() }
         if ids.contains(where: { ["TDRL", "TDOR", "TDRC"].contains($0) }) {
             return "ID3v2.3 contains a date owner (TDRL/TDOR/TDRC) that TagLib cannot preserve on save."
@@ -97,15 +110,39 @@ enum ID3v23DateSafety {
         }
     }
 
-    /// A prefix check avoids materializing structured/artwork views for modern
-    /// ID3 files. Container-backed/unknown layouts use the normal native reader.
+    /// Inspect the primary tag without projecting structured artwork. FLAC
+    /// uses Xiph for writes and can skip the parser when no legacy prefix exists.
     static func baseline(at url: URL) throws -> [StructuredID3v2Frame]? {
+        try baseline(at: url, readStructured: {
+            try TagLibMetadataManager.readStructuredMetadataResult(from: $0)
+        })
+    }
+
+    static func baseline(
+        at url: URL,
+        readStructured: (URL) throws -> StructuredMetadata
+    ) throws -> [StructuredID3v2Frame]? {
         guard TagLibMetadataManager.capability(forExtension: url.pathExtension)?.metadataFieldFormats.contains(.id3v2) == true else { return nil }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        let prefix = try file.read(upToCount: 4) ?? Data()
-        if prefix.count == 4, prefix.prefix(3) == Data("ID3".utf8), prefix[3] != 3 { return nil }
-        let structured = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+        let ext = url.pathExtension.lowercased()
+        if ext == "flac" {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            guard try file.read(upToCount: 4) == Data([0x49, 0x44, 0x33, 3]) else { return nil }
+        } else {
+            let version = try TagLibMetadataExtractor.primaryID3v2Version(at: url).intValue
+            if version == 2 {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "Ordinary writes cannot preserve existing ID3v2.2 frames. Use explicit erase to remove the tag."
+                )
+            }
+            guard version == 3 else { return nil }
+        }
+        if ext == "tta" {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "TrueAudio does not support saving existing ID3v2.3 tags without upgrading them."
+            )
+        }
+        let structured = try readStructured(url)
         guard structured.id3v2MajorVersion == 3 else { return nil }
         if let reason = unpreservableReason(in: structured.id3v2Frames) {
             throw TagLibManagerError.unsupportedWritePolicy(reason)

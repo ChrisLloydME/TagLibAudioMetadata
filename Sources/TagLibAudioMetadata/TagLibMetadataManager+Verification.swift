@@ -190,8 +190,12 @@ extension TagLibMetadataManager {
 
         if let afterWrite {
             for (field, expectedValue) in verification.expectedTextFields {
+                guard let actualValue = textFieldValue(field, from: afterWrite) else {
+                    warnings.append("Expected text field \(field) is not supported by the Low-Level verification context.")
+                    continue
+                }
                 let expected = normalizedTrimmed(expectedValue)
-                let actual = normalizedTrimmed(textFieldValue(field, from: afterWrite))
+                let actual = normalizedTrimmed(actualValue)
                 if expected != actual {
                     warnings.append(
                         "\(field) differs after save (expected \"\(expected)\", got \"\(actual)\")."
@@ -322,10 +326,15 @@ extension TagLibMetadataManager {
         return warnings
     }
 
-    nonisolated static func textFieldValue(_ field: String, from metadata: BasicMetadata) -> String {
+    nonisolated static func isSupportedTextField(_ field: String) -> Bool {
+        textFieldValue(field, from: .empty) != nil
+    }
+
+    nonisolated static func textFieldValue(_ field: String, from metadata: BasicMetadata) -> String? {
         switch field {
         case "title": metadata.title
         case "artist": metadata.artist
+        case "artists": metadata.artists
         case "album": metadata.album
         case "composer": metadata.composer
         case "genre": metadata.genre
@@ -361,6 +370,8 @@ extension TagLibMetadataManager {
         case "musicalKey": metadata.musicalKey
         case "replayGainTrack": metadata.replayGainTrack
         case "replayGainAlbum": metadata.replayGainAlbum
+        case "replayGainTrackPeak": metadata.replayGainTrackPeak
+        case "replayGainAlbumPeak": metadata.replayGainAlbumPeak
         case "mediaType": metadata.mediaType
         case "itunesAlbumID": metadata.itunesAlbumID
         case "itunesArtistID": metadata.itunesArtistID
@@ -394,16 +405,23 @@ extension TagLibMetadataManager {
         case "movementCount": String(metadata.movementCount)
         case "bpm": String(metadata.bpm)
         case "isCompilation": String(metadata.isCompilation)
-        default: ""
+        default: nil
         }
     }
 
     nonisolated static func rawPropertyMapReplacementWarnings(
         expectedProperties: [String: [String]],
-        for url: URL
+        for url: URL,
+        verifyPromotedMPEGProperties: Bool = false,
+        trackerCommentProjection: String? = nil
     ) -> [String] {
         guard let rawDump = bestEffortRawMetadata(from: url) else {
             return ["Could not verify raw metadata replacement after save."]
+        }
+
+        if let trackerCommentProjection,
+           rawDump.properties.first(where: { $0.key == "COMMENT" })?.values != [trackerCommentProjection] {
+            return ["Raw tracker comment differs from its native-slot readback."]
         }
 
         let isMP4 = capability(forExtension: url.pathExtension)?.identifier == "mp4"
@@ -414,6 +432,9 @@ extension TagLibMetadataManager {
             let propertyKey = uppercased.hasPrefix(prefix)
                 ? String(uppercased.dropFirst(prefix.count))
                 : uppercased
+            if verifyPromotedMPEGProperties && mpegPromotionPropertyKeys.contains(propertyKey) {
+                return propertyKey
+            }
             if isMP4 {
                 // MP4 PropertyMap keys are exact (e.g. RELEASETYPE and
                 // "MUSICBRAINZ ALBUM TYPE" are separate visible keys); never
@@ -447,13 +468,22 @@ extension TagLibMetadataManager {
             guard !key.isEmpty, !values.isEmpty else { return }
             result[key, default: []].append(contentsOf: values)
         }
-        let actual = rawDump.properties.reduce(into: [String: [String]]()) { result, entry in
+        var actual = rawDump.properties.reduce(into: [String: [String]]()) { result, entry in
             guard !isHiddenInternalRawFieldKey(entry.key) else { return }
             let key = canonicalKey(entry.key)
             let sourceValues = entry.values.isEmpty ? [entry.value] : entry.values
             let values = normalizedValues(sourceValues)
             guard !key.isEmpty, !values.isEmpty else { return }
             result[key, default: []].append(contentsOf: values)
+        }
+        if verifyPromotedMPEGProperties {
+            guard let after = try? readStructuredMetadataResult(from: url), after.id3v2MajorVersion != nil else {
+                return ["Could not verify native fields after legacy MPEG replacement."]
+            }
+            let values = promotedMPEGNativeValues(after)
+            for key in mpegPromotionPropertyKeys {
+                actual[key] = values[key].map(normalizedValues)
+            }
         }
 
         guard expected != actual else { return [] }

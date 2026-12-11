@@ -1,5 +1,5 @@
 // Literal legacy date evidence, before TagLib's TYER+TDAT normalization.
-static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSURL *url, NSError **error)
+static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSURL *url, NSError **error, bool includeRecordingTime = false)
 {
     NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!data) return nil;
@@ -100,7 +100,7 @@ static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSU
         NSString *identifier = [[NSString alloc] initWithBytes:bytes + offset length:4 encoding:NSASCIIStringEncoding];
         const uint64_t length = integer(offset + 4, 4);
         if (length > end - offset - 10) return fail();
-        if ([owners containsObject:identifier]) {
+        if ([owners containsObject:identifier] || (includeRecordingTime && [identifier isEqualToString:@"TIME"])) {
             // ID3v2.3 status flags (0x80 tag-alter, 0x40 file-alter,
             // 0x20 read-only) describe the frame's handling, not its payload.
             // The format byte's compression (0x80) and encryption (0x40) bits
@@ -117,12 +117,20 @@ static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSU
             const unsigned char encodingByte = bytes[offset + 10 + groupingPrefix];
             if (encodingByte == 0) encoding = NSISOLatin1StringEncoding;
             else if (encodingByte == 1) encoding = NSUTF16StringEncoding;
+            else if (encodingByte == 3) encoding = NSUTF8StringEncoding;
             else return fail();
             NSString *text = [[NSString alloc] initWithBytes:bytes + offset + 11 + groupingPrefix
                                                       length:static_cast<size_t>(length) - 1 - groupingPrefix
                                                     encoding:encoding];
             if (!text) return fail();
             const unichar zero = 0;
+            // ID3v2.3 §4.2 permits one trailing NUL terminator on a text
+            // string. It is not an empty value; TagLib drops it on save, so
+            // counting it as a value creates a false date-preservation
+            // mismatch for an unrelated write.
+            if (text.length > 0 && [text characterAtIndex:text.length - 1] == zero) {
+                text = [text substringToIndex:text.length - 1];
+            }
             NSArray *values = [text componentsSeparatedByString:[NSString stringWithCharacters:&zero length:1]];
             NSMutableDictionary *date = [@{@"id":identifier, @"type":@"text",
                 @"value":[values componentsJoinedByString:@"; "], @"values":values,

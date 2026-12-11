@@ -47,6 +47,8 @@ against targeted text writes stripping unrelated INFO chunks.
 
 ## Verification-hardening fixtures
 
+`erase-layer2.mp2` contains 0.15 seconds of locally generated stereo silence. FFmpeg encoded the 44.1 kHz signal as 64 kbit/s MPEG Layer II. SHA-256 `d2a3b8999c7ccf3e0caad571ea89d649b52c16a32d52cc6f8d3e1d79d006b8a4`.
+
 The following genuine audio files are copied unchanged from [TagLib 2.3.1,
 commit 54ae7d8ac45755e286a5c574280f48d5bef93aef](https://github.com/taglib/taglib/tree/54ae7d8ac45755e286a5c574280f48d5bef93aef/tests/data).
 They use the same upstream LGPL 2.1 / MPL 1.1 distribution terms as the existing
@@ -73,3 +75,13 @@ and payload invariants are defined in the hardening tests rather than inferred
 from a same-library round trip.
 
 - `clean-room.aiff`: generated locally for clean-room remediation tests; AIFF COMM specifies 4,410 stereo 16-bit silent PCM frames at 44,100 Hz, with one SSND chunk. No external audio source or license applies.
+
+## Tracker comment fixtures
+
+The locally constructed silent modules contain one 64-row empty pattern and no sample audio. The S3M module has two sample name slots. Both IT modules have one instrument and one sample name slot. The message variant reserves 24 bytes for a song message before the pattern, so replacement and erasure can be checked without allowing the message to grow into the pattern.
+
+| Fixture | Size in bytes | SHA-256 |
+| --- | --- | --- |
+| `tracker-slots.s3m` | 370 | `6f35aa895015036fa95c1fd5ba957260d68cba4fb042670bf2b8c352f4e530c1` |
+| `tracker-slots.it` | 952 | `e9bf314bbae9447cadfe0fa7c593f4033b7ab570e631e0d9c48f1914a24a471a` |
+| `tracker-message.it` | 984 | `37e8dcf96818724ee1be9371396388cb75e4071da407f10c98e54caabcea8b74` |

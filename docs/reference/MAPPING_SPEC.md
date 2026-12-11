@@ -48,7 +48,7 @@ A registered location never proves round-trip behavior. Native codec tests, veri
 
 ## 3. Dates are independent
 
-YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent stored fields and independent edit intents. No field is synthesized from, reconciled with, truncated to, or automatically cleared because another changes.
+YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent stored fields and independent edit intents. No field is synthesized from, reconciled with, truncated to, or automatically cleared because another changes. On Xiph and APE, structured PropertyMap deltas preserve an omitted date owner exactly while applying an explicit set or empty removal only to the named date. On ASF, structured PropertyMap `YEAR`/`DATE` requests reject before mutation: the ASF projection drops `YEAR` and maps `DATE` to `WM/Year`, so the exact owners require typed date fields or `asfAttributes`.
 
 - `.year` is the canonical YEAR identity.
 - The typed `.date` YEAR alias is removed in `0.8.0`. Use `.year` for YEAR; the old serialized `date` field key is rejected rather than reinterpreted.
@@ -56,7 +56,7 @@ YEAR, DATE, RELEASEDATE, and ORIGINALDATE are independent stored fields and inde
 - `.releaseDate` is RELEASEDATE.
 - `.originalReleaseDate` is ORIGINALDATE.
 
-MP4 uses `©day` for YEAR. DATE and RELEASEDATE use explicit `DATE` and `RELEASEDATE` freeform extensions. The registry records version-appropriate ID3 locations (`TYER`/`TDRC`, `TDAT`/`TXXX(DATE)`, `TDRL`, `TORY`/`TDOR`). ID3v2.4 writes use the verified codecs. Independent date writes on existing ID3v2.3 tags are currently read-only: typed and structured date edits reject before mutation, Basic rejects when a date value changes, and the transaction baseline rejects any date-frame change from raw facade writes. Low-level bridge direct writes reject every v2.3 mutation. `StructuredMetadata.id3v2MajorVersion` exposes the observed primary version for concrete-file capability UI; it is not a version-conversion request. Xiph/APE use the declared text keys. ASF uses its registered attributes. RIFF INFO has no independent DATE target.
+MP4 uses `©day` for YEAR. DATE and RELEASEDATE use explicit `DATE` and `RELEASEDATE` freeform extensions. The registry records version-appropriate ID3 locations (`TYER`/`TDRC`, `TDAT`/`TXXX(DATE)`, `TDRL`, `TORY`/`TDOR`). ID3v2.4 writes use the verified codecs. Independent date writes on existing ID3v2.3 tags are currently read-only: typed and structured date edits reject before mutation, Basic rejects when a date value changes, and the transaction baseline rejects any date-frame change from raw facade writes. Low-level bridge direct writes reject every v2.3 mutation. Date frames with status, format, or grouping headers are read-only for facade writes and reject before staging; nonstandard v2.3 UTF-8 date text is accepted on read. `StructuredMetadata.id3v2MajorVersion` exposes the observed primary version for concrete-file capability UI; it is not a version-conversion request. WAV uses the RIFF INFO `ICRD` year when ID3v2 supplies no year. ID3v1-only MPEG reads the ID3v1 year. Xiph/APE use the declared text keys. ASF uses its registered attributes. RIFF INFO has no independent DATE target.
 
 YEAR may contain complete stored date text. Read it as-is; never take the first four characters. `replaceBasicMetadata` and `updateBasicMetadata` validate YEAR text with the frozen Basic-specific `isRepresentableYearText` prefix filter (unsigned year, or four digits followed by `-`, `/` or `.`); it is not a calendar grammar, and the typed patch path does not run it. `MetadataValidationError.invalidYearText` is the Basic rejection.
 
@@ -73,9 +73,9 @@ Native pairs are authoritative:
 | Xiph | Separate `TRACKNUMBER`/`TRACKTOTAL` and `DISCNUMBER`/`DISCTOTAL`. |
 | APE-family | Separate `TRACK`/`TRACKTOTAL` and `DISC`/`DISCTOTAL`. |
 | ASF | `WM/TrackNumber` and `WM/PartOfSet` text pairs. |
-| RIFF INFO | `ITRK`; no typed total target in this profile. RIFF INFO targets are read/preserve registrations, not typed write destinations. |
+| RIFF INFO | `IPRT`; no typed total target in this profile. RIFF INFO targets are read/preserve registrations, not typed write destinations. |
 
-Track and disc components begin at one; BPM and movement numbering begin at zero. MP4 track/disc components accept unsigned 16-bit values through `65535`; MP4 movement atoms accept `0...32767` and reject larger values before staging. Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. ASF rejects a number-zero-plus-total pair; remove both components instead.
+Track and disc components accept zero as explicit removal and otherwise begin at one; an omitted component retains its current value. BPM and movement numbering begin at zero. MP4 track/disc components accept unsigned 16-bit values through `65535`; MP4 movement atoms and the MP4 `tmpo` BPM codec accept `0...32767` and reject larger values before staging. Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. ASF rejects a number-zero-plus-total pair; remove both components instead.
 
 `numberingInventory(at:)` reports native components, legacy standalone aliases, and both private MP4 formatting namespaces with exact values and identities. States:
 
@@ -108,7 +108,7 @@ The Boolean `explicitContent` / `isExplicit` projection is lossy. `isExplicit = 
 
 The registry includes the MP4-exclusive identities for director, account, composer/country IDs, gapless, HD video, owner, rating, show movement, store description, TV episode/network/season/show/sort, and media kind. Store IDs, TV numbers, and Boolean atoms use exact native values. Unknown media-kind codes round-trip.
 
-Album, Artist, Catalog and Genre Store IDs are nonnegative Swift `Int` values in a typed patch. ID3, Xiph and APE destinations store their decimal text and accept values through `Int.max`. MP4 uses 64-bit signed integer codecs for `plID` and `cnID`, with IDs restricted to nonnegative values, and unsigned 32-bit codecs for `atID` and `geID`. The narrower bounds apply to the concrete MP4 destinations. The direct bridge full-model write follows the same MP4 atom widths.
+Album, Artist, Catalog and Genre Store IDs are nonnegative Swift `Int` values in a typed patch. ID3, Xiph and APE destinations store their decimal text and accept values through `Int.max`. MP4 `plID` and `cnID` use eight-byte signed type-21 atoms and retain nonnegative values through `Int.max`. MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` use four-byte signed type-21 atoms, so the concrete MP4 limit is `Int32.max`; values above it would be negative to external readers and are rejected before staging. The direct bridge full-model writer applies the same limits for its `atID` and `geID` fields. The one-byte `stik` API range remains `0...255`; `128...255` is not verified as external numeric interoperability and is recorded as a deferred adjacent limitation.
 
 Movement Number and Count use independent `©mvi` and `©mvc` integer atoms; they are not components of a shared track/disc pair. The native range is `0...32767`, while MP4 track/disc components retain the unsigned 16-bit range through 65535. Content Group, Grouping and Work are independent native owners, and Encoded By and Encoder Settings are independent native owners; verification checks the exact untouched sibling rather than a fallback projection.
 
@@ -195,11 +195,15 @@ Version `0.8.2` keeps contract 2.2 and every native target registration. It chan
 
 ### 0.8.3 release
 
-Version `0.8.3` keeps contract 2.2 and every native target registration. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 `plID` and `cnID` use 64-bit signed atoms, and MP4 `atID` and `geID` retain the unsigned 32-bit bound. The typed schema exposes the format-independent range and the patch writer applies the concrete MP4 limit. There is no new public API, mapping identity or binary dependency. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and the [changelog](../../CHANGELOG.md).
+Version `0.8.3` keeps contract 2.2 and every native target registration. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 `plID` and `cnID` use 64-bit signed atoms, and MP4 `atID` and `geID` retain the then-advertised unsigned 32-bit bound. The post-0.8.4 repair below supersedes that MP4 `atID`/`geID` limit. The typed schema exposes the format-independent range and the patch writer applies the concrete MP4 limit. There is no new public API, mapping identity or binary dependency. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and the [changelog](../../CHANGELOG.md).
 
 ### 0.8.4 release
 
 Version `0.8.4` keeps contract 2.2 and every native target registration. It adds the public `MP4MetadataEditorField` projection and `applyMP4MetadataEditorPatch` transaction for the 15 writable non-PropertyMap atoms, replays untouched `ilst` atoms byte-for-byte in original order or rejects before mutation, reconciles non-shadowed freeforms by TagLib's projected `PropertyMap` key, and rejects non-canonical native-alias synthesis on raw and structured MP4 writes. It removes no public signature and changes no mapping identity or binary dependency. No full acceptance campaign is recorded for this source; see [Migration](../operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation) and the [remediation record](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
+
+### Post-0.8.4 MP4 integer repair
+
+The F-10 repair on `fix-and-rework` narrows the MP4 destinations for `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` from the prior `UInt32.max` advertisement to `0...Int32.max`. The pinned TagLib codec renders these owners as four-byte QuickTime signed type-21 integers; the package's own unsigned readback was masking the external negative interpretation. `plID` and `cnID` remain eight-byte type-21 owners through `Int.max`. The repair applies to typed patches, Basic through the typed planner, the MP4 editor for its exposed IDs, direct structured atoms and the low-level full-model writer for `atID`/`geID`. The one-byte `stik` signed-wire finding is explicitly deferred; see [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md) and [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md).
 
 ## Related references
 

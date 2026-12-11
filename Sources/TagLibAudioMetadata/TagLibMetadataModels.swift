@@ -227,6 +227,10 @@ public struct BasicMetadata: Sendable {
     public var channels: Int
     public var bitDepth: Int
     public var format: String
+    /// Primary-image projection. A changed value supplied through Basic
+    /// replacement owns the whole embedded collection: the supplied image
+    /// replaces all existing pictures, while nil clears them. Unchanged data
+    /// and MIME preserve the existing collection, including additional images.
     public var artworkData: Data?
     /// The declared media type for `artworkData`, normalized to lowercase when known.
     /// When a container omits it, reads infer common image types from reliable magic bytes.
@@ -431,6 +435,7 @@ public enum MetadataValidationError: Error, Equatable, Sendable, LocalizedError 
     case invalidCustomFieldKey(String)
     case conflictingMP4Date(year: String, releaseDate: String)
     case invalidYearText(String)
+    case unsupportedVerificationTextField(String)
 
     public var errorDescription: String? {
         switch self {
@@ -451,6 +456,8 @@ public enum MetadataValidationError: Error, Equatable, Sendable, LocalizedError 
             return "MP4 year (\(year)) and releaseDate (\(releaseDate)) share ©day and must agree. Use updateBasicMetadata for a single-field edit, or set both projections consistently."
         case .invalidYearText(let value):
             return "YEAR text \(value.debugDescription) is not a valid year or complete date; preserve existing text on read but supply a representable value for an explicit write."
+        case .unsupportedVerificationTextField(let field):
+            return "Expected text field '\(field)' is not supported by the Low-Level verification context; use a supported camel-case Basic field or verify through the facade."
         }
     }
 }
@@ -478,15 +485,50 @@ public struct StructuredID3v2Frame: Identifiable, Hashable, Sendable {
     @SemanticIdentityExcluded public var id = UUID()
     public var frameID: String
     public var type: String
-    public var value: String
-    public var values: [String]
+    private var displayValue: String
+    private var usesTextValues: Bool {
+        type == "text" || type == "userText" || type == "versionedText"
+    }
+
+    /// Display summary for this frame. For `text`, `userText`, and `versionedText`
+    /// frames, assigning an empty string (`""`) explicitly clears `values` even when
+    /// the frame was constructed with `values` only, and assigning a different
+    /// non-empty string replaces `values` with `[newValue]`. Assigning a non-empty
+    /// string identical to the current display summary leaves `values` unchanged so
+    /// ordinary read-modify-write bindings do not collapse multi-value arrays or
+    /// overwrite a `TXXX` payload with its display summary; edit `values` directly
+    /// for exact array payloads.
+    public var value: String {
+        get { displayValue }
+        set {
+            if usesTextValues {
+                if newValue.isEmpty {
+                    values = []
+                } else if !newValue.utf8.elementsEqual(displayValue.utf8) {
+                    values = [newValue]
+                }
+            }
+            displayValue = newValue
+        }
+    }
+    /// Exact payload strings for `text`, `userText`, and `versionedText` frames.
+    /// Mutating `values` always updates the display summary; setting `[]` removes
+    /// the frame on write.
+    public var values: [String] {
+        didSet {
+            // Discard the original display projection when the payload is edited.
+            if usesTextValues { displayValue = values.joined(separator: ", ") }
+        }
+    }
     public var description: String?
     public var language: String?
     public var url: String?
     public var owner: String?
     public var data: Data?
-    /// Reserved for future structured frame fields. The bridge currently
-    /// leaves this empty; use `values`, `data`, and the typed properties.
+    /// Auxiliary bridge fields that have no typed property. Reads exclude
+    /// reserved/typed keys; writes merge only non-reserved keys before the
+    /// typed properties, which always win. Prefer `values`, `data`, and the
+    /// typed properties for normal edits.
     public var fields: [String: String]
     public var elementID: String?
     public var startTimeMilliseconds: Int?
@@ -532,7 +574,7 @@ public struct StructuredID3v2Frame: Identifiable, Hashable, Sendable {
     ) {
         self.frameID = frameID
         self.type = type
-        self.value = value
+        self.displayValue = value
         self.values = values
         self.description = description
         self.language = language

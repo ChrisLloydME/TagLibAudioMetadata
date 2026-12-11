@@ -11,7 +11,7 @@ included license texts are authoritative.
 | Version/tag | 2.3.1 / `v2.3.1` |
 | Commit | `54ae7d8ac45755e286a5c574280f48d5bef93aef` |
 | Upstream | <https://github.com/taglib/taglib> |
-| Distributed form | Dynamic `TagLibAudioMetadataTagLib.framework` slices in release `taglib-binary-2.3.1-r2` |
+| Distributed form | Dynamic `TagLibAudioMetadataTagLib.framework` slices in release `taglib-binary-2.3.1-r3` |
 | Source modifications | None |
 | Build recipe | `scripts/build-taglib-xcframework.sh` |
 

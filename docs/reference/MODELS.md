@@ -216,6 +216,11 @@ var sampleRate: Double
 var channels: Int
 var bitDepth: Int
 var format: String
+
+/// Primary-image projection. A changed value supplied through Basic
+/// replacement owns the whole embedded collection: the supplied image
+/// replaces all existing pictures, while nil clears them. Unchanged data
+/// and MIME preserve the existing collection, including additional images.
 var artworkData: Data?
 
 /// The declared media type for `artworkData`, normalized to lowercase when known.
@@ -452,7 +457,7 @@ init(
 
 ## `MetadataArtworkPatch`
 
-Source: [MetadataSnapshotPatch.swift:135](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L135)
+Source: [MetadataSnapshotPatch.swift:136](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L136)
 
 ```swift
 enum MetadataArtworkPatch: Hashable, Sendable
@@ -703,7 +708,7 @@ init(
 
 ## `MetadataFieldRegistry`
 
-Source: [MetadataFieldSchema.swift:406](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L406)
+Source: [MetadataFieldSchema.swift:409](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L409)
 
 ```swift
 enum MetadataFieldRegistry
@@ -739,7 +744,7 @@ func schema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:549](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L549)
+Source: [MetadataFieldSchema.swift:552](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L552)
 
 #### `canonicalSchema(forSemanticKey:)`
 
@@ -749,7 +754,7 @@ func canonicalSchema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:553](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L553)
+Source: [MetadataFieldSchema.swift:556](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L556)
 
 #### `schema(forPropertyMapKey:)`
 
@@ -759,7 +764,7 @@ func schema(
 ) -> MetadataFieldSchema?
 ```
 
-Source: [MetadataFieldSchema.swift:557](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L557)
+Source: [MetadataFieldSchema.swift:560](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L560)
 
 #### `schemas(withMappingsFor:)`
 
@@ -769,7 +774,7 @@ func schemas(
 ) -> [MetadataFieldSchema]
 ```
 
-Source: [MetadataFieldSchema.swift:581](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L581)
+Source: [MetadataFieldSchema.swift:584](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L584)
 
 #### `schemas(storableIn:)`
 
@@ -784,7 +789,7 @@ func schemas(
 > typed writes, including property-map-only tracker allowlists; it is not
 > a union of every registered native target.
 
-Source: [MetadataFieldSchema.swift:591](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L591)
+Source: [MetadataFieldSchema.swift:594](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L594)
 
 #### `schema(_:hasMappingFor:)`
 
@@ -795,7 +800,7 @@ func schema(
 ) -> Bool
 ```
 
-Source: [MetadataFieldSchema.swift:599](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L599)
+Source: [MetadataFieldSchema.swift:602](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L602)
 
 #### `shouldDisplayRawPropertyAsMultiValue(_:)`
 
@@ -805,7 +810,7 @@ func shouldDisplayRawPropertyAsMultiValue(
 ) -> Bool
 ```
 
-Source: [MetadataFieldSchema.swift:604](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L604)
+Source: [MetadataFieldSchema.swift:607](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L607)
 
 #### `normalizePropertyMapKey(_:)`
 
@@ -815,7 +820,7 @@ func normalizePropertyMapKey(
 ) -> String
 ```
 
-Source: [MetadataFieldSchema.swift:613](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L613)
+Source: [MetadataFieldSchema.swift:616](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L616)
 
 ## `MetadataFieldSchema`
 
@@ -899,7 +904,7 @@ func targets(
 ) -> [MetadataNativeTarget]
 ```
 
-Source: [MetadataFieldSchema.swift:298](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L298)
+Source: [MetadataFieldSchema.swift:301](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L301)
 
 #### `writeTarget(for:)`
 
@@ -913,7 +918,7 @@ func writeTarget(
 > numeric pair intentionally share a native slot; their semantic keys
 > differ and the patch planner resolves both together.
 
-Source: [MetadataFieldSchema.swift:305](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L305)
+Source: [MetadataFieldSchema.swift:308](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L308)
 
 #### `capability(for:)`
 
@@ -923,7 +928,7 @@ func capability(
 ) -> MetadataMappingCapability
 ```
 
-Source: [MetadataFieldSchema.swift:309](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L309)
+Source: [MetadataFieldSchema.swift:312](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L312)
 
 #### `capability(for:)`
 
@@ -933,7 +938,7 @@ func capability(
 ) -> MetadataMappingCapability
 ```
 
-Source: [MetadataFieldSchema.swift:318](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L318)
+Source: [MetadataFieldSchema.swift:321](../../Sources/TagLibAudioMetadata/MetadataFieldSchema.swift#L321)
 
 ## `MetadataFieldStorageKind`
 
@@ -1425,7 +1430,7 @@ case replace(number: Int?, total: Int?)
 
 ## `MetadataNumberTextPatch`
 
-Source: [MetadataSnapshotPatch.swift:144](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L144)
+Source: [MetadataSnapshotPatch.swift:145](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L145)
 
 ```swift
 struct MetadataNumberTextPatch: Hashable, Sendable
@@ -1483,7 +1488,7 @@ init(
 
 ## `MetadataPatch`
 
-Source: [MetadataSnapshotPatch.swift:160](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L160)
+Source: [MetadataSnapshotPatch.swift:161](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L161)
 
 ```swift
 struct MetadataPatch: Hashable, Sendable
@@ -1518,7 +1523,7 @@ init(
 
 ## `MetadataPatchValidationError`
 
-Source: [MetadataSnapshotPatch.swift:74](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L74)
+Source: [MetadataSnapshotPatch.swift:75](../../Sources/TagLibAudioMetadata/MetadataSnapshotPatch.swift#L75)
 
 ```swift
 enum MetadataPatchValidationError: Error, Equatable, Sendable, LocalizedError
@@ -1564,8 +1569,9 @@ enum MetadataPatchValue: Hashable, Sendable
 ```swift
 /// Non-empty text. Leading and trailing whitespace is removed before mutation.
 case text(String)
-/// A schema-constrained integer. Track/disc pair components begin at one;
-/// use `.remove` to unset them. Other numeric fields retain their schema ranges.
+/// A schema-constrained integer. Track/disc pair components accept zero as
+/// explicit removal and otherwise begin at one; use `.remove` to unset them.
+/// Other numeric fields retain their schema ranges.
 case integer(Int)
 case boolean(Bool)
 /// One or more non-empty values. Each value is trimmed before mutation.
@@ -1748,7 +1754,7 @@ Source: [MetadataMapping.swift:140](../../Sources/TagLibAudioMetadata/MetadataMa
 
 ## `MetadataValidationError`
 
-Source: [TagLibMetadataModels.swift:426](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L426)
+Source: [TagLibMetadataModels.swift:430](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L430)
 
 ```swift
 enum MetadataValidationError: Error, Equatable, Sendable, LocalizedError
@@ -1766,6 +1772,7 @@ case knownFieldRequiresRawAPI(String)
 case invalidCustomFieldKey(String)
 case conflictingMP4Date(year: String, releaseDate: String)
 case invalidYearText(String)
+case unsupportedVerificationTextField(String)
 ```
 
 ### Properties
@@ -1820,7 +1827,7 @@ case none
 
 ## `RIFFMetadataWritePolicy`
 
-Source: [TagLibMetadataModels.swift:419](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L419)
+Source: [TagLibMetadataModels.swift:423](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L423)
 
 ```swift
 enum RIFFMetadataWritePolicy: String, Hashable, Sendable
@@ -1836,7 +1843,7 @@ case syncBasicFieldsToInfo
 
 ## `RawID3v2FrameEntry`
 
-Source: [TagLibMetadataModels.swift:402](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L402)
+Source: [TagLibMetadataModels.swift:406](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L406)
 
 ```swift
 struct RawID3v2FrameEntry: Identifiable, Hashable, Sendable
@@ -1866,7 +1873,7 @@ init(
 
 ## `RawMetadataDump`
 
-Source: [TagLibMetadataModels.swift:366](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L366)
+Source: [TagLibMetadataModels.swift:370](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L370)
 
 ```swift
 struct RawMetadataDump: Hashable, Sendable
@@ -1945,7 +1952,7 @@ var errorDescription: String?
 
 ## `RawPropertyEntry`
 
-Source: [TagLibMetadataModels.swift:378](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L378)
+Source: [TagLibMetadataModels.swift:382](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L382)
 
 ```swift
 struct RawPropertyEntry: Identifiable, Hashable, Sendable
@@ -2026,7 +2033,7 @@ Source: [TagLibMetadataModels.swift:18](../../Sources/TagLibAudioMetadata/TagLib
 
 ## `StructuredASFAttribute`
 
-Source: [TagLibMetadataModels.swift:593](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L593)
+Source: [TagLibMetadataModels.swift:635](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L635)
 
 ```swift
 struct StructuredASFAttribute: Identifiable, Hashable, Sendable
@@ -2066,7 +2073,7 @@ init(
 
 ## `StructuredArtwork`
 
-Source: [TagLibMetadataModels.swift:618](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L618)
+Source: [TagLibMetadataModels.swift:660](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L660)
 
 ```swift
 struct StructuredArtwork: Identifiable, Hashable, Sendable
@@ -2100,7 +2107,7 @@ init(
 
 ## `StructuredComment`
 
-Source: [TagLibMetadataModels.swift:650](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L650)
+Source: [TagLibMetadataModels.swift:692](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L692)
 
 ```swift
 struct StructuredComment: Identifiable, Hashable, Sendable
@@ -2128,7 +2135,7 @@ init(
 
 ## `StructuredID3v2Frame`
 
-Source: [TagLibMetadataModels.swift:477](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L477)
+Source: [TagLibMetadataModels.swift:484](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L484)
 
 ```swift
 struct StructuredID3v2Frame: Identifiable, Hashable, Sendable
@@ -2141,16 +2148,32 @@ struct StructuredID3v2Frame: Identifiable, Hashable, Sendable
 var id
 var frameID: String
 var type: String
+
+/// Display summary for this frame. For `text`, `userText`, and `versionedText`
+/// frames, assigning an empty string (`""`) explicitly clears `values` even when
+/// the frame was constructed with `values` only, and assigning a different
+/// non-empty string replaces `values` with `[newValue]`. Assigning a non-empty
+/// string identical to the current display summary leaves `values` unchanged so
+/// ordinary read-modify-write bindings do not collapse multi-value arrays or
+/// overwrite a `TXXX` payload with its display summary; edit `values` directly
+/// for exact array payloads.
 var value: String
+
+/// Exact payload strings for `text`, `userText`, and `versionedText` frames.
+/// Mutating `values` always updates the display summary; setting `[]` removes
+/// the frame on write.
 var values: [String]
+
 var description: String?
 var language: String?
 var url: String?
 var owner: String?
 var data: Data?
 
-/// Reserved for future structured frame fields. The bridge currently
-/// leaves this empty; use `values`, `data`, and the typed properties.
+/// Auxiliary bridge fields that have no typed property. Reads exclude
+/// reserved/typed keys; writes merge only non-reserved keys before the
+/// typed properties, which always win. Prefer `values`, `data`, and the
+/// typed properties for normal edits.
 var fields: [String: String]
 var elementID: String?
 var startTimeMilliseconds: Int?
@@ -2203,7 +2226,7 @@ init(
 
 ## `StructuredLyrics`
 
-Source: [TagLibMetadataModels.swift:637](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L637)
+Source: [TagLibMetadataModels.swift:679](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L679)
 
 ```swift
 struct StructuredLyrics: Identifiable, Hashable, Sendable
@@ -2231,7 +2254,7 @@ init(
 
 ## `StructuredMP4Atom`
 
-Source: [TagLibMetadataModels.swift:559](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L559)
+Source: [TagLibMetadataModels.swift:601](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L601)
 
 ```swift
 struct StructuredMP4Atom: Identifiable, Hashable, Sendable
@@ -2272,7 +2295,7 @@ init(
 
 ## `StructuredMetadata`
 
-Source: [TagLibMetadataModels.swift:663](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L663)
+Source: [TagLibMetadataModels.swift:705](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L705)
 
 ```swift
 struct StructuredMetadata: Hashable, Sendable
@@ -2311,7 +2334,7 @@ init(
 
 ## `StructuredMetadataReplaceableCollection`
 
-Source: [TagLibMetadataModels.swift:460](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L460)
+Source: [TagLibMetadataModels.swift:467](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L467)
 
 ```swift
 enum StructuredMetadataReplaceableCollection: String, Hashable, Sendable
@@ -2346,7 +2369,7 @@ case container
 
 ## `StructuredPropertyEntry`
 
-Source: [TagLibMetadataModels.swift:466](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L466)
+Source: [TagLibMetadataModels.swift:473](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L473)
 
 ```swift
 struct StructuredPropertyEntry: Identifiable, Hashable, Sendable
@@ -2372,7 +2395,7 @@ init(
 
 ## `TagLibManagerError`
 
-Source: [TagLibMetadataModels.swift:698](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L698)
+Source: [TagLibMetadataModels.swift:740](../../Sources/TagLibAudioMetadata/TagLibMetadataModels.swift#L740)
 
 ```swift
 enum TagLibManagerError: Error, Sendable, LocalizedError

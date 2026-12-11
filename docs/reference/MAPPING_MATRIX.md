@@ -43,14 +43,14 @@ extension frame, `F(...)` is an exact MP4 freeform description, and
 | `ALBUMARTIST` | `textArray` | **TPE2** | **TPE2** | **aART** | **ALBUMARTIST** | **ALBUM ARTIST** | **WM/AlbumArtist** | — | — |
 | `ALBUMARTISTSORT` | `text` | **EXT(TSO2)** | **EXT(TSO2)** | **soaa** | **ALBUMARTISTSORT** | **ALBUMARTISTSORT** | **WM/AlbumArtistSortOrder** | — | — |
 | `ALBUMSORT` | `text` | **EXT(TSOA)** | **TSOA** | **soal** | **ALBUMSORT** | **ALBUMSORT** | **WM/AlbumSortOrder** | — | — |
-| `ARTIST` | `textArray` | **TPE1** | **TPE1** | **©ART** | **ARTIST** | **ARTIST** | **Author** | **IART** | — |
+| `ARTIST` | `textArray` | **TPE1** | **TPE1** | **©ART** | **ARTIST** | **ARTIST** | **Author** (single value) | **IART** | — |
 | `ARTISTS` | `textArray` | **TXXX(ARTISTS)** | **TXXX(ARTISTS)** | **F(ARTISTS)** | **ARTISTS** | **ARTISTS** | **WM/ARTISTS** | — | — |
 | `ARTISTSORT` | `text` | **EXT(TSOP)** | **TSOP** | **soar** | **ARTISTSORT** | **ARTISTSORT** | **WM/ArtistSortOrder** | — | — |
 | `ASIN` | `text` | **TXXX(ASIN)** | **TXXX(ASIN)** | **F(ASIN)** | **ASIN** | **ASIN** | — | — | — |
 | `BARCODE` | `text` | **TXXX(BARCODE)** | **TXXX(BARCODE)** | **F(BARCODE)** | **BARCODE** | **BARCODE** | **WM/Barcode** | — | — |
 | `BPM` | `integer` | **TBPM** | **TBPM** | **tmpo** | **BPM** | **BPM** | **WM/BeatsPerMinute** | — | — |
 | `CATALOGNUMBER` | `text` | **TXXX(CATALOGNUMBER)** | **TXXX(CATALOGNUMBER)** | **F(CATALOGNUMBER)** | **CATALOGNUMBER** | **CATALOGNUMBER** | **WM/CatalogNo** | — | — |
-| `COMMENT` | `textArray` | **COMM (qualified)** | **COMM (qualified)** | **©cmt** | **COMMENT** | **COMMENT** | **Description** | **ICMT** | — |
+| `COMMENT` | `textArray` | **COMM (qualified)** | **COMM (qualified)** | **©cmt** | **COMMENT** | **COMMENT** | **Description** (single value) | **ICMT** | — |
 | `COMPILATION` | `boolean` | **EXT(TCMP)** | **EXT(TCMP)** | **cpil** | **COMPILATION** | **COMPILATION** | — | — | — |
 | `COMPOSER` | `textArray` | **TCOM** | **TCOM** | **©wrt** | **COMPOSER** | **COMPOSER** | **WM/Composer** | **IMUS** | — |
 | `COMPOSERSORT` | `text` | **EXT(TSOC)** | **EXT(TSOC)** | **soco** | **COMPOSERSORT** | **COMPOSERSORT** | — | — | — |
@@ -127,7 +127,7 @@ extension frame, `F(...)` is an exact MP4 freeform description, and
 | `TITLE` | `text` | **TIT2** | **TIT2** | **©nam** | **TITLE** | **TITLE** | **Title** | **INAM** | — |
 | `TITLESORT` | `text` | **EXT(TSOT)** | **TSOT** | **sonm** | **TITLESORT** | **TITLESORT** | **WM/TitleSortOrder** | — | — |
 | `TRACKERNAME` | `text` | — | — | — | — | — | — | — | — |
-| `TRACKNUMBER` | `integer` | **TRCK#number** | **TRCK#number** | **trkn#number** | **TRACKNUMBER** | **TRACK** | **WM/TrackNumber#number** | **ITRK** | — |
+| `TRACKNUMBER` | `integer` | **TRCK#number** | **TRCK#number** | **trkn#number** | **TRACKNUMBER** | **TRACK** | **WM/TrackNumber#number** | **IPRT** | — |
 | `TRACKTOTAL` | `intPair` | **TRCK#total** | **TRCK#total** | **trkn#total** | **TRACKTOTAL** | **TRACKTOTAL** | **WM/TrackNumber#total** | — | — |
 | `TVEPISODE` | `integer` | — | — | **tves** | — | — | — | — | PART_NUMBER@50 (read) |
 | `TVEPISODEID` | `text` | — | — | **tven** | — | — | — | — | — |

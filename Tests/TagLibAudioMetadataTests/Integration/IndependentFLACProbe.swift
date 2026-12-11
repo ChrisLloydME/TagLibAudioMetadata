@@ -9,7 +9,10 @@ struct IndependentFLACProbe {
     let audio: Data
 
     static func read(_ url: URL) throws -> Self {
-        let data = try Data(contentsOf: url)
+        try read(Data(contentsOf: url))
+    }
+
+    static func read(_ data: Data) throws -> Self {
         guard data.starts(with: Data("fLaC".utf8)) else { throw Invalid.container }
         var offset = 4
         var comments: [String: [String]] = [:]

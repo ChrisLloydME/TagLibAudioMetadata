@@ -83,6 +83,40 @@ NS_SWIFT_NAME(coordinateMutation(at:_:));
 
 + (NSDictionary<NSString *, NSString *> *)mp4NativeAtomPropertyKeys;
 + (nullable NSString *)mp4PropertyKeyForAtomKey:(NSString *)atomKey;
++ (BOOL)validateMP4PropertyValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)properties
+                           error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(validateMP4PropertyValues(_:));
+
++ (BOOL)validateASFTextValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)values
+                       native:(BOOL)native
+                        atURL:(NSURL *)fileURL
+                        error:(NSError **)error
+NS_SWIFT_NAME(validateASFTextValues(_:native:at:));
++ (BOOL)validateASFStructuredWrite:(NSDictionary<NSString *, NSObject *> *)metadata
+                            atURL:(NSURL *)fileURL
+                            error:(NSError **)error
+NS_SWIFT_NAME(validateASFStructuredWrite(_:at:));
++ (nullable NSString *)projectedTrackerComment:(NSString *)text
+                                         atURL:(NSURL *)fileURL
+                                         error:(NSError **)error
+NS_SWIFT_NAME(projectedTrackerComment(_:at:));
++ (BOOL)validateLegacyFLACDatePromotionAtURL:(NSURL *)fileURL error:(NSError **)error
+NS_SWIFT_NAME(validateLegacyFLACDatePromotion(at:));
++ (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL
+                                         error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(primaryID3v2Version(at:));
++ (nullable NSSet<NSString *> *)wavInfoPropertyKeysAtURL:(NSURL *)fileURL
+                                                   error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(wavInfoPropertyKeys(at:));
++ (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
+                                       removingKeys:(NSArray<NSString *> *)keys
+                                 removingProperties:(NSArray<NSString *> *)properties
+                                  replaceProperties:(BOOL)replaceProperties
+                                              error:(NSError **)error
+NS_SWIFT_NAME(wouldEmptyPrimaryTextTag(at:removingKeys:removingProperties:replaceProperties:));
++ (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL
+                                            error:(NSError *_Nullable *_Nullable)error
+NS_SWIFT_NAME(hasSecondaryLegacyTag(at:));
 
 @end
 

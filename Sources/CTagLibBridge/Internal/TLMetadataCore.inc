@@ -1,3 +1,54 @@
+static BOOL IsRegularFileAtURL(NSURL *fileURL)
+{
+    const auto path = TagLibFileSystemPath(fileURL);
+    if (path.empty()) return NO;
+    struct stat information = {};
+    return lstat(path.c_str(), &information) == 0 &&
+        S_ISREG(information.st_mode);
+}
+
+// Use the checked descriptor for parsing. Reopening the path under the
+// TagLib mutex would allow a replacement FIFO or symlink to evade the check.
+class TagLibPreflightStream final : public TagLib::FileStream {
+    std::string path;
+
+public:
+    TagLibPreflightStream(int descriptor, std::string filePath)
+        : TagLib::FileStream(descriptor, true), path(std::move(filePath)) {}
+
+    TagLib::FileName name() const override { return path.c_str(); }
+};
+
+static std::unique_ptr<TagLibPreflightStream> OpenTagLibPreflightStream(NSURL *url, NSError **error)
+{
+    auto path = TagLibFileSystemPath(url);
+    if (path.empty()) {
+        if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9100
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a file URL with a path"}];
+        return nullptr;
+    }
+    const int descriptor = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    struct stat information = {};
+    if (descriptor < 0 || fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode)) {
+        if (descriptor >= 0) close(descriptor);
+        if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9101
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a readable regular file and do not follow symbolic links"}];
+        return nullptr;
+    }
+    std::unique_ptr<TagLibPreflightStream> stream;
+    try {
+        stream = std::make_unique<TagLibPreflightStream>(descriptor, std::move(path));
+    } catch (...) {
+        close(descriptor);
+        throw;
+    }
+    if (stream->isOpen()) return stream;
+    close(descriptor);
+    if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9281
+        userInfo:@{NSLocalizedDescriptionKey: @"Unable to open the metadata destination for preflight"}];
+    return nullptr;
+}
+
 static TagLib::Ogg::XiphComment *NativeXiphComment(TagLib::File *file)
 {
     if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) return flac->xiphComment(false);
@@ -8,12 +59,62 @@ static TagLib::Ogg::XiphComment *NativeXiphComment(TagLib::File *file)
     return nullptr;
 }
 
-static TagLib::APE::Tag *NativeAPETag(TagLib::File *file)
+static TagLib::APE::Tag *NativeAPETag(TagLib::File *file, bool create = false)
 {
-    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->APETag(false);
-    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->APETag(false);
-    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->APETag(false);
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->APETag(create);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->APETag(create);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->APETag(create);
     return nullptr;
+}
+
+static bool NonEmptyTag(const TagLib::Tag *tag)
+{
+    return tag && !tag->isEmpty();
+}
+
+static TagLib::ID3v1::Tag *APEFamilyID3v1Tag(TagLib::File *file)
+{
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->ID3v1Tag(false);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->ID3v1Tag(false);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->ID3v1Tag(false);
+    return nullptr;
+}
+
+static TagLib::Tag *AuthoritativeReadTag(TagLib::File *file)
+{
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        if (NonEmptyTag(mpeg->ID3v2Tag(false))) return mpeg->ID3v2Tag(false);
+        if (NonEmptyTag(mpeg->APETag(false))) return mpeg->APETag(false);
+        return mpeg->ID3v1Tag(false);
+    }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        if (NonEmptyTag(tta->ID3v2Tag(false))) return tta->ID3v2Tag(false);
+        return tta->ID3v1Tag(false);
+    }
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        if (NonEmptyTag(flac->xiphComment(false))) return flac->xiphComment(false);
+        if (NonEmptyTag(flac->ID3v2Tag(false))) return flac->ID3v2Tag(false);
+        return flac->ID3v1Tag(false);
+    }
+    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) return ape;
+    if (auto *id3v1 = APEFamilyID3v1Tag(file)) return id3v1;
+    return file->tag();
+}
+
+// TagLib spells the ID3v1 year DATE in its engine PropertyMap. Only
+// reinterpret it when the tag that supplied the value is actually ID3v1.
+static TagLib::StringList AuthoritativeID3v1Year(TagLib::File *file)
+{
+    auto *tag = dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(file));
+    return tag ? tag->properties().value("DATE") : TagLib::StringList();
+}
+
+static bool HasNonEmptySecondaryXiphOrAPETag(TagLib::File *file)
+{
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        return NonEmptyTag(flac->ID3v2Tag(false)) || NonEmptyTag(flac->ID3v1Tag(false));
+    }
+    return NonEmptyTag(APEFamilyID3v1Tag(file));
 }
 
 // Add exact native Xiph/APE keys that the engine PropertyMap dialect does not
@@ -27,12 +128,26 @@ static void AppendNativeTextKey(TagLib::PropertyMap &properties,
     properties.replace(key, values);
 }
 
+static constexpr const char *kUnsupportedID3v22Write =
+    "Ordinary writes cannot preserve existing ID3v2.2 frames. Use explicit erase to remove the tag.";
+
+static BOOL RejectID3v22Write(NSInteger version, NSError **error)
+{
+    if (version != 2) return YES;
+    if (error) {
+        *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                     code:9291
+                                 userInfo:@{ NSLocalizedDescriptionKey : @(kUnsupportedID3v22Write) }];
+    }
+    return NO;
+}
+
 // Direct bridge writes bypass the facade's v2.3 date preservation layer.
 // Reject direct (non-in-place) mutations of concrete v2.3 tags so a raw or
 // structured low-level caller cannot silently lose date owners. The facade's
 // in-place entry points are called under a TagLibAtomicMutationScope and
 // perform their own preservation checks.
-static BOOL RejectDirectID3v23Write(NSURL * _Nullable fileURL,
+static BOOL ValidateDirectID3Write(NSURL * _Nullable fileURL,
                                    NSString *operation,
                                    NSError **error)
 {
@@ -42,7 +157,9 @@ static BOOL RejectDirectID3v23Write(NSURL * _Nullable fileURL,
                                                                              error:error];
     if (!projections) return NO;
     NSDictionary *structured = (NSDictionary *)projections[@"structured"];
-    if ([(NSNumber *)structured[@"id3v2MajorVersion"] intValue] != 3) return YES;
+    const NSInteger version = [(NSNumber *)structured[@"id3v2MajorVersion"] integerValue];
+    if (!RejectID3v22Write(version, error)) return NO;
+    if (version != 3) return YES;
     if (error) {
         *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                      code:9290
@@ -50,6 +167,92 @@ static BOOL RejectDirectID3v23Write(NSURL * _Nullable fileURL,
             [NSString stringWithFormat:@"Direct %@ writes to ID3v2.3 are rejected; use the facade or a typed/raw merge path to preserve dates.", operation] }];
     }
     return NO;
+}
+
+static void OverlayExactAPEDates(TagLib::PropertyMap &properties, const TagLib::APE::Tag &tag)
+{
+    for (const char *key : { "YEAR", "DATE" }) {
+        properties.erase(key);
+        const auto item = tag.itemListMap().value(key);
+        if (item.type() == TagLib::APE::Item::Text && !item.values().isEmpty()) {
+            properties.replace(key, item.values());
+        }
+    }
+}
+
+static TagLib::ID3v2::Tag *LegacyFLACID3Tag(TagLib::File *file)
+{
+    return dynamic_cast<TagLib::FLAC::File *>(file)
+        ? dynamic_cast<TagLib::ID3v2::Tag *>(AuthoritativeReadTag(file)) : nullptr;
+}
+
+static TagLib::PropertyMap LegacyFLACID3Dates(TagLib::File *file, bool forPromotion = false)
+{
+    TagLib::PropertyMap dates;
+    auto *tag = LegacyFLACID3Tag(file);
+    if (!tag) return dates;
+
+    bool faithful = true;
+    auto add = [&](const char *key, const TagLib::StringList &values) {
+        if (dates.contains(key) || values.isEmpty()) faithful = false;
+        for (const auto &value : values) {
+            if (value.isEmpty() || value.data(TagLib::String::UTF8).find('\0') >= 0) faithful = false;
+        }
+        if (!dates.contains(key) && !values.isEmpty()) dates.replace(key, values);
+    };
+    const bool legacy = tag->header()->majorVersion() == 3;
+    if (legacy) {
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:file->name() isDirectory:NO relativeToURL:nil];
+        NSArray *frames = LiteralV23DateFrames(url, nullptr, true);
+        if (!frames) faithful = false;
+        for (NSDictionary *frame in frames) {
+            NSString *id = frame[@"id"];
+            const char *key = nullptr;
+            if ([id isEqualToString:@"TYER"] || [id isEqualToString:@"TDRC"]) key = "YEAR";
+            else if ([id isEqualToString:@"TDAT"]) key = "DATE";
+            else if ([id isEqualToString:@"TORY"] || [id isEqualToString:@"TDOR"]) key = "ORIGINALDATE";
+            else if ([id isEqualToString:@"TDRL"]) key = "RELEASEDATE";
+            else { faithful = false; continue; }
+            TagLib::StringList values;
+            for (NSString *value in (NSArray *)frame[@"values"]) {
+                if ([value containsString:@"\0"]) faithful = false;
+                values.append(NSStringToTagString(value));
+            }
+            add(key, values);
+        }
+    } else {
+        for (const auto &[id, key] : { std::pair("TDRC", "YEAR"), std::pair("TDOR", "ORIGINALDATE"),
+                                      std::pair("TDRL", "RELEASEDATE") }) {
+            for (auto *frame : tag->frameList(id)) {
+                if (auto *text = dynamic_cast<TagLib::ID3v2::TextIdentificationFrame *>(frame)) add(key, text->fieldList());
+                else faithful = false;
+            }
+        }
+    }
+    for (auto *frame : tag->frameList("TXXX")) {
+        auto *text = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame *>(frame);
+        if (!text) continue;
+        const auto key = text->description().upper();
+        if (key != "DATE" && key != "YEAR" && key != "ORIGINALDATE" && key != "RELEASEDATE") continue;
+        auto values = text->fieldList();
+        if (!values.isEmpty() && values.front() == text->description()) values.erase(values.begin());
+        add(key.toCString(), values);
+    }
+    if (forPromotion && (!faithful || tag->header()->majorVersion() < 3)) {
+        throw TagLibUnsupportedWritePolicy("Cannot faithfully migrate the FLAC ID3 date owners to Xiph");
+    }
+    return dates;
+}
+
+static BOOL ValidateLegacyFLACDatePromotion(NSURL *url, NSError **error)
+{
+    if (![url.pathExtension.lowercaseString isEqualToString:@"flac"]) return YES;
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FLAC::File file(stream.get(), false);
+    LegacyFLACID3Dates(&file, true);
+    return YES;
 }
 
 // WAV has independent RIFF INFO and ID3v2 surfaces. TagLib's File::properties()
@@ -68,7 +271,9 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
         }
         return properties;
     }
-    TagLib::PropertyMap properties = file->properties();
+    auto *authority = AuthoritativeReadTag(file);
+    const bool mpeg = dynamic_cast<TagLib::MPEG::File *>(file) != nullptr;
+    TagLib::PropertyMap properties = mpeg && authority ? authority->properties() : file->properties();
     // The engine projection omits a small set of independent target keys.
     // Expose only those exact native keys; mapping TRACK/DISC or other aliases
     // twice would make a raw delta look changed on every unrelated save.
@@ -84,13 +289,13 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
             }
         }
     };
-    if (auto *xiph = NativeXiphComment(file)) {
+    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) {
         properties.erase("YEAR");
         properties.erase("DATE");
         for (const auto &[key, values] : xiph->fieldListMap()) {
             appendIfWanted(key, values);
         }
-    } else if (auto *ape = NativeAPETag(file)) {
+    } else if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) {
         // TagLib projects native Year as DATE. Replace that collision with
         // exact native owners, including absence, rather than synthesize DATE.
         properties.erase("YEAR");
@@ -100,28 +305,124 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
                 appendIfWanted(item.key(), item.values());
             }
         }
+    } else if (mpeg && dynamic_cast<TagLib::APE::Tag *>(authority)) {
+        OverlayExactAPEDates(properties, *static_cast<TagLib::APE::Tag *>(authority));
+    } else if (LegacyFLACID3Tag(file)) {
+        for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) properties.erase(key);
+        const auto dates = LegacyFLACID3Dates(file);
+        for (const auto &[key, values] : dates) properties.replace(key, values);
+    } else if (dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
+        const auto year = AuthoritativeID3v1Year(file);
+        if (!year.isEmpty()) {
+            properties.erase("DATE");
+            properties.replace("YEAR", year);
+        }
     }
     return properties;
 }
 
-// Creating a preferred tag must not shadow metadata that only exists in a
-// secondary tag. Promote the visible map once; keep the secondary bytes intact.
-static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
+static bool MPEGHasAuthoritativeID3v1(TagLib::File *file)
 {
-    if (file.hasID3v2Tag()) return file.ID3v2Tag();
-    const TagLib::PropertyMap legacy = file.properties();
-    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
-    if (!tag->setProperties(legacy).isEmpty()) {
-        throw std::runtime_error("Cannot faithfully promote legacy MPEG metadata to ID3v2");
-    }
-    return tag;
+    return dynamic_cast<TagLib::MPEG::File *>(file) &&
+        dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(file));
 }
 
-// The primary ID3 surface for every supported ID3-backed container. FLAC's
-// optional legacy ID3 tag is deliberately excluded: Xiph owns its writes.
-static void ValidateWritablePrimaryTagSurface(TagLib::File *file)
+// A delta on a legacy-only file merges against the real date owners. The
+// public ID3v1 Raw projection keeps DATE, but that inherited value is a year.
+static TagLib::PropertyMap EditableMetadataProperties(TagLib::File *file)
 {
+    if (LegacyFLACID3Tag(file)) return VisibleMetadataProperties(file);
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file);
+        mpeg && !NonEmptyTag(mpeg->ID3v2Tag(false))) {
+        auto properties = VisibleMetadataProperties(file);
+        if (MPEGHasAuthoritativeID3v1(file) && properties.contains("DATE")) {
+            properties.replace("YEAR", properties.value("DATE"));
+            properties.erase("DATE");
+        }
+        return properties;
+    }
+    return file->properties();
+}
+
+static bool MPEGUsesLegacyDates(TagLib::MPEG::File &file)
+{
+    const auto *authority = AuthoritativeReadTag(&file);
+    return NonEmptyTag(authority) && !dynamic_cast<const TagLib::ID3v2::Tag *>(authority);
+}
+
+static void SetMPEGLegacyProperties(TagLib::MPEG::File &file, TagLib::PropertyMap properties)
+{
+    const auto year = properties.value("YEAR");
+    const auto date = properties.value("DATE");
+    const auto work = properties.value("WORK");
+    const auto contentGroup = properties.value("CONTENTGROUP");
+    for (const char *key : {"YEAR", "DATE", "WORK", "CONTENTGROUP"}) properties.erase(key);
+
+    auto *tag = file.ID3v2Tag(true);
+    if (!tag->setProperties(properties).isEmpty()) {
+        throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy MPEG metadata to ID3v2");
+    }
+    auto addText = [&](const char *id, const TagLib::StringList &values) {
+        if (values.isEmpty()) return;
+        auto *frame = new TagLib::ID3v2::TextIdentificationFrame(id, TagLib::String::UTF8);
+        frame->setText(values);
+        tag->addFrame(frame);
+    };
+    addText("TDRC", year);
+    addText("TIT1", contentGroup);
+    if (!date.isEmpty()) tag->addFrame(new TagLib::ID3v2::UserTextIdentificationFrame("DATE", date, TagLib::String::UTF8));
+    // The engine maps WORK to TIT1, whose semantic owner is Content Group.
+    if (!work.isEmpty()) tag->addFrame(new TagLib::ID3v2::UserTextIdentificationFrame("WORK", work, TagLib::String::UTF8));
+}
+
+// Promote the authoritative tag only once. The secondary bytes stay intact.
+static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
+{
+    auto *existing = file.ID3v2Tag(false);
+    if (NonEmptyTag(existing) || !MPEGUsesLegacyDates(file)) return file.ID3v2Tag(true);
+    SetMPEGLegacyProperties(file, EditableMetadataProperties(&file));
+    return file.ID3v2Tag(false);
+}
+
+// FLAC's optional ID3 tag is secondary: Xiph owns its writes.
+static TagLib::ID3v2::Tag *PrimaryID3v2Tag(TagLib::File *file)
+{
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        return mpeg->hasID3v2Tag() ? mpeg->ID3v2Tag(false) : nullptr;
+    }
+    if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
+        return wav->hasID3v2Tag() ? wav->ID3v2Tag() : nullptr;
+    }
+    if (auto *aiff = dynamic_cast<TagLib::RIFF::AIFF::File *>(file)) {
+        return aiff->hasID3v2Tag() ? aiff->tag() : nullptr;
+    }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        return tta->hasID3v2Tag() ? tta->ID3v2Tag(false) : nullptr;
+    }
+    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
+        // DSF allocates an empty ID3 tag even without a native metadata block.
+        // The DSD header's little-endian metadata offset records its presence.
+        const auto position = dsf->tell();
+        dsf->seek(20);
+        const auto offset = dsf->readBlock(8).toULongLong(false);
+        dsf->seek(position);
+        return offset != 0 ? dsf->tag() : nullptr;
+    }
+    if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(file)) {
+        return dff->hasID3v2Tag() ? dff->ID3v2Tag(false) : nullptr;
+    }
+    return nullptr;
+}
+
+static void ValidateWritablePrimaryTagSurface(TagLib::File *file, bool erasing = false)
+{
+    if (auto *tag = PrimaryID3v2Tag(file); !erasing && tag && tag->header()->majorVersion() == 2) {
+        throw TagLibUnsupportedWritePolicy(kUnsupportedID3v22Write);
+    }
     if (!dynamic_cast<TagLib::TrueAudio::File *>(file)) return;
+    if (auto *tag = PrimaryID3v2Tag(file); !erasing && tag && tag->header()->majorVersion() == 3) {
+        throw std::runtime_error("TrueAudio does not support saving existing ID3v2.3 tags without upgrading them");
+    }
     const auto position = file->tell();
     auto end = file->length();
     if (end >= 128) {
@@ -237,6 +538,59 @@ public:
     }
 };
 
+// TagLib renders these six MP4 integer owners as four-byte QuickTime signed
+// type 21 data. The package's readback masks the upper half by casting back to
+// unsigned, but external readers observe negative values above Int32.max.
+static bool IsMP4Signed32BitIdentifierKey(NSString * _Nullable key)
+{
+    if (!key) return false;
+    return [key isEqualToString:@"atID"] || [key isEqualToString:@"geID"] ||
+        [key isEqualToString:@"cmID"] || [key isEqualToString:@"sfID"] ||
+        [key isEqualToString:@"tves"] || [key isEqualToString:@"tvsn"];
+}
+
+static unsigned long long MP4Signed32BitIdentifierMaximum()
+{
+    return static_cast<unsigned long long>(std::numeric_limits<int32_t>::max());
+}
+
+static unsigned long long MP4UnsignedDecimalItemMaximumForKey(NSString *key)
+{
+    if (IsMP4Signed32BitIdentifierKey(key)) return MP4Signed32BitIdentifierMaximum();
+    return NativeMP4Codec::forKey(key) == NativeMP4Codec::Kind::LongLong
+        ? std::numeric_limits<long long>::max()
+        : std::numeric_limits<unsigned int>::max();
+}
+
+// TagLib's ItemFactory splits a freeform name on every colon and only accepts
+// exactly three components. Parse only the structural `----:<mean>:` prefix so
+// a valid name may itself contain colons while the mean and name stay exact.
+static bool ParseMP4FreeformKey(const TagLib::String &key,
+                                TagLib::String &mean,
+                                TagLib::String &description)
+{
+    static const std::string prefix = "----:";
+    const std::string raw = key.to8Bit(true);
+    if (raw.rfind(prefix, 0) != 0) return false;
+    const std::string::size_type separator = raw.find(':', prefix.size());
+    if (separator == std::string::npos || separator == prefix.size()) return false;
+    if (separator + 1 >= raw.size()) return false;
+
+    const std::string meanText = raw.substr(prefix.size(), separator - prefix.size());
+    const std::string descriptionText = raw.substr(separator + 1);
+    if (meanText.empty() || descriptionText.empty()) return false;
+
+    mean = TagLib::String(meanText.c_str(), TagLib::String::UTF8);
+    description = TagLib::String(descriptionText.c_str(), TagLib::String::UTF8);
+    return !mean.isEmpty() && !description.isEmpty();
+}
+
+static TagLib::ByteVector RenderMP4Atom(const TagLib::ByteVector &name,
+                                        const TagLib::ByteVector &data)
+{
+    return TagLib::ByteVector::fromUInt(data.size() + 8) + name + data;
+}
+
 // TagLib's MP4::Item does not model per-`data` atom locale bytes (such as
 // 0x43411A41 for Canadian French), duplicate same-key `ilst` occurrences, or
 // non-UTF-8 text encodings (such as UTF-16BE `data` type 2 on `©cmt`/`©pub`).
@@ -299,6 +653,54 @@ public:
         return lhs == rhs;
     }
 
+    TagLib::ByteVector renderItemPreservingFreeformName(
+        const TagLib::String &itemName,
+        const TagLib::MP4::Item &item) const
+    {
+        TagLib::String mean;
+        TagLib::String description;
+        if (!ParseMP4FreeformKey(itemName, mean, description)) {
+            return TagLib::MP4::ItemFactory::renderItem(itemName, item);
+        }
+
+        TagLib::ByteVector data;
+        data.append(RenderMP4Atom(
+            "mean",
+            TagLib::ByteVector::fromUInt(0) + mean.data(TagLib::String::UTF8)
+        ));
+        data.append(RenderMP4Atom(
+            "name",
+            TagLib::ByteVector::fromUInt(0) + description.data(TagLib::String::UTF8)
+        ));
+
+        TagLib::MP4::AtomDataType type = item.atomDataType();
+        if (type == TagLib::MP4::TypeUndefined) {
+            type = item.toStringList().isEmpty()
+                ? TagLib::MP4::TypeImplicit
+                : TagLib::MP4::TypeUTF8;
+        }
+        if (type == TagLib::MP4::TypeUTF8) {
+            for (const auto &value : item.toStringList()) {
+                data.append(RenderMP4Atom(
+                    "data",
+                    TagLib::ByteVector::fromUInt(type) +
+                        TagLib::ByteVector(4, '\0') +
+                        value.data(TagLib::String::UTF8)
+                ));
+            }
+        } else {
+            for (const auto &value : item.toByteVectorList()) {
+                data.append(RenderMP4Atom(
+                    "data",
+                    TagLib::ByteVector::fromUInt(type) +
+                        TagLib::ByteVector(4, '\0') +
+                        value
+                ));
+            }
+        }
+        return RenderMP4Atom("----", data);
+    }
+
     std::pair<TagLib::String, TagLib::MP4::Item> parseItem(
         const TagLib::MP4::Atom *atom,
         const TagLib::ByteVector &data) const override
@@ -343,7 +745,7 @@ public:
             }
             return TagLib::ByteVector();
         }
-        return TagLib::MP4::ItemFactory::renderItem(itemName, item);
+        return renderItemPreservingFreeformName(itemName, item);
     }
 
     bool hasUnparsedKey(const TagLib::String &key) const {
@@ -460,12 +862,12 @@ public:
                     plannedILSTPayload_.append(entry.renderedAtom);
                     handledKeys.insert(entry.key);
                 } else if (handledKeys.insert(entry.key).second) {
-                    plannedILSTPayload_.append(TagLib::MP4::ItemFactory::renderItem(entry.key, currentItem));
+                    plannedILSTPayload_.append(renderItemPreservingFreeformName(entry.key, currentItem));
                 }
             }
             for (const auto &[name, item] : tag->itemMap()) {
                 if (handledKeys.count(name) == 0) {
-                    plannedILSTPayload_.append(TagLib::MP4::ItemFactory::renderItem(name, item));
+                    plannedILSTPayload_.append(renderItemPreservingFreeformName(name, item));
                 }
             }
             hasPlan_ = true;
@@ -508,9 +910,93 @@ static bool SaveAIFFPreservingID3Version(TagLib::RIFF::AIFF::File *file)
     return file->save(ID3v2SaveVersion(file->tag()));
 }
 
+static bool HasNonEmptySecondaryMPEGTag(TagLib::MPEG::File *mpeg)
+{
+    if (!mpeg) return false;
+    const bool hasAPE = mpeg->hasAPETag() && mpeg->APETag(false) && !mpeg->APETag(false)->isEmpty();
+    const bool hasID3v1 = mpeg->hasID3v1Tag() && mpeg->ID3v1Tag(false) && !mpeg->ID3v1Tag(false)->isEmpty();
+    return hasAPE || hasID3v1;
+}
+
+static bool HasNonEmptySecondaryTrueAudioTag(TagLib::TrueAudio::File *tta)
+{
+    if (!tta) return false;
+    return tta->hasID3v1Tag() && tta->ID3v1Tag(false) && !tta->ID3v1Tag(false)->isEmpty();
+}
+
+static TagLib::ByteVector ReadID3v1Footer(TagLib::File &file)
+{
+    file.seek(-128, TagLib::File::End);
+    auto bytes = file.readBlock(128);
+    if (bytes.size() != 128 || !bytes.startsWith("TAG")) {
+        throw std::runtime_error("Could not capture the secondary ID3v1 footer");
+    }
+    return bytes;
+}
+
+static bool AppendID3v1Footer(TagLib::File &file, const TagLib::ByteVector &original)
+{
+    const auto end = file.length();
+    file.seek(end);
+    file.writeBlock(original);
+    file.seek(end);
+    return file.readBlock(128) == original;
+}
+
+static bool SaveFLACPreservingSecondaryTags(TagLib::FLAC::File &file)
+{
+    if (!file.hasID3v2Tag() && !file.hasID3v1Tag()) return file.save();
+
+    TagLib::ByteVector prefix;
+    TagLib::ByteVector footer;
+    if (file.hasID3v2Tag()) {
+        // TagLib re-renders a leading FLAC ID3v2 tag on save. Let it remove
+        // the prefix and restore the exact bytes after saving Xiph.
+        const auto size = file.ID3v2Tag(false)->header()->completeTagSize();
+        file.seek(0);
+        prefix = file.readBlock(size);
+        if (prefix.size() != size || !prefix.startsWith("ID3")) return false;
+    }
+    if (file.hasID3v1Tag()) footer = ReadID3v1Footer(file);
+    file.strip(TagLib::FLAC::File::ID3v2 | TagLib::FLAC::File::ID3v1);
+    if (!file.save()) return false;
+
+    if (!prefix.isEmpty()) {
+        const auto length = file.length();
+        file.insert(prefix, 0, 0);
+        file.seek(0);
+        if (file.length() != length + prefix.size() || file.readBlock(prefix.size()) != prefix) return false;
+    }
+    return footer.isEmpty() || AppendID3v1Footer(file, footer);
+}
+
+template <typename FileType>
+static bool SaveAPEPreservingSecondaryID3v1(FileType &file)
+{
+    if (!file.hasID3v1Tag()) return file.save();
+    const auto footer = ReadID3v1Footer(file);
+    file.strip(FileType::ID3v1);
+    return file.save() && AppendID3v1Footer(file, footer);
+}
+
+#include "TLASFTextWrites.inc"
+#include "TLTrackerCommentWrites.inc"
+
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
+    if (HasNonEmptySecondaryXiphOrAPETag(file) &&
+        !NonEmptyTag(NativeXiphComment(file)) && !NonEmptyTag(NativeAPETag(file))) {
+        throw TagLibUnsupportedWritePolicy(
+            "Cannot leave the primary Xiph or APEv2 tag empty while preserving non-empty secondary ID3 metadata"
+        );
+    }
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        return SaveFLACPreservingSecondaryTags(*flac);
+    }
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*ape);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*wavPack);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*mpc);
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
         // WAV's default save may strip INFO while writing ID3v2, and its
         // default ID3 version is v2.4.
@@ -521,10 +1007,34 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
         return SaveAIFFPreservingID3Version(aiff);
     }
     if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        auto *id3v2 = mpeg->ID3v2Tag(false);
+        if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryMPEGTag(mpeg)) {
+            throw TagLibUnsupportedWritePolicy(
+                "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary APEv2 or ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
+            );
+        }
         // A delta must not duplicate the ID3v2 projection into ID3v1.
         return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
-                          ID3v2SaveVersion(mpeg->ID3v2Tag(false)), TagLib::File::DoNotDuplicate);
+                          ID3v2SaveVersion(id3v2), TagLib::File::DoNotDuplicate);
     }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        auto *id3v2 = tta->ID3v2Tag(false);
+        if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryTrueAudioTag(tta)) {
+            throw TagLibUnsupportedWritePolicy(
+                "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
+            );
+        }
+        return tta->save();
+    }
+    if (auto *dsf = dynamic_cast<TagLib::DSF::File *>(file)) {
+        return dsf->save(ID3v2SaveVersion(dsf->tag()));
+    }
+    if (auto *dff = dynamic_cast<TagLib::DSDIFF::File *>(file)) {
+        return dff->save(TagLib::DSDIFF::File::ID3v2, TagLib::File::StripNone,
+                         ID3v2SaveVersion(dff->ID3v2Tag(false)));
+    }
+    if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) return SaveASFWithOrderedAttributes(*asf);
+    if (auto *it = dynamic_cast<TagLib::IT::File *>(file)) return SaveITPreservingMessageLayout(*it);
     return file->save();
 }
 
@@ -775,6 +1285,12 @@ static BOOL ValidateNativeNumberPair(NSInteger number, NSInteger total,
     return YES;
 }
 
+static bool IsTrackerModuleFormat(TLTagFileFormat format)
+{
+    return format == TLTagFileFormatMOD || format == TLTagFileFormatS3M ||
+        format == TLTagFileFormatIT || format == TLTagFileFormatXM;
+}
+
 // Raw numeric fields are encoded by native binary handlers too. Validate only
 // submitted values, never an untouched projection being retained for a delta.
 static BOOL ValidateMP4RequestedProperties(const TagLib::PropertyMap &properties, NSError **error)
@@ -792,7 +1308,7 @@ static BOOL ValidateMP4RequestedProperties(const TagLib::PropertyMap &properties
             case Kind::IntPair: case Kind::IntPairNoTrailing: maximum = 65535; break;
             case Kind::Int: maximum = 32767; break;
             case Kind::Gnre: case Kind::Byte: maximum = 255; break;
-            case Kind::UInt: maximum = std::numeric_limits<unsigned int>::max(); break;
+            case Kind::UInt: maximum = MP4UnsignedDecimalItemMaximumForKey(nativeKey); break;
             case Kind::LongLong: maximum = std::numeric_limits<long long>::max(); break;
             case Kind::Bool: maximum = 1; break;
             default: continue;
@@ -1148,12 +1664,18 @@ static bool OggPacketStartsWith(const unsigned char *packet,
 static TLTagFileFormat DetectOggCodecAtURL(NSURL * _Nullable fileURL, bool &isOgg)
 {
     isOgg = false;
-    if (!fileURL || !fileURL.isFileURL) {
+    const auto path = TagLibFileSystemPath(fileURL);
+    if (path.empty()) {
         return TLTagFileFormatUnknown;
     }
 
-    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY);
+    int descriptor = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (descriptor < 0) {
+        return TLTagFileFormatUnknown;
+    }
+    struct stat information = {};
+    if (fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode)) {
+        close(descriptor);
         return TLTagFileFormatUnknown;
     }
 
@@ -1265,11 +1787,14 @@ static TLMetadataContainerMask ContainerMaskForFormat(TLTagFileFormat format)
                  | TLMetadataContainerPropertyMap
                  | TLMetadataContainerAPE;
         case TLTagFileFormatWAV:
-        case TLTagFileFormatAIFF:
             return TLMetadataContainerTag
                  | TLMetadataContainerPropertyMap
                  | TLMetadataContainerID3v2
                  | TLMetadataContainerRIFFInfo;
+        case TLTagFileFormatAIFF:
+            return TLMetadataContainerTag
+                 | TLMetadataContainerPropertyMap
+                 | TLMetadataContainerID3v2;
         case TLTagFileFormatTTA:
             return TLMetadataContainerTag
                  | TLMetadataContainerPropertyMap

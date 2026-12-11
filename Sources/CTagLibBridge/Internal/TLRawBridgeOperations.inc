@@ -1,3 +1,78 @@
+static BOOL ValidateTrackerCommentRequest(NSURL *url, NSString *text, NSUInteger valueCount, NSError **error)
+{
+    const auto format = DetectTagFileFormat(url.pathExtension.lowercaseString);
+    if (format != TLTagFileFormatXM && format != TLTagFileFormatIT && format != TLTagFileFormatS3M) return YES;
+    if (valueCount > 1) throw TagLibUnsupportedWritePolicy("A tracker comment accepts one text value");
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FileRef ref(stream.get(), false);
+    if (ref.isNull() || !ref.file()->isValid() || !HasTrackerCommentSlots(ref.file())) {
+        throw TagLibUnsupportedWritePolicy("Cannot open the tracker to inspect its comment slots");
+    }
+    ProjectedTrackerComment(*ref.file(), text ?: @"");
+    return YES;
+}
+
+static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArray<NSString *> *> *properties)
+{
+    for (NSString *key in properties) {
+        if ([UppercaseTrimmedString(key) isEqualToString:@"COMMENT"]) return properties[key];
+    }
+    return nil;
+}
+
++ (nullable NSString *)projectedTrackerComment:(NSString *)text atURL:(NSURL *)url error:(NSError **)error
+{
+    try {
+        auto stream = OpenTagLibPreflightStream(url, error);
+        if (!stream) return nil;
+        TAGLIB_BRIDGE_SERIAL_GUARD();
+        TagLib::FileRef ref(stream.get(), false);
+        if (ref.isNull() || !ref.file()->isValid() || !HasTrackerCommentSlots(ref.file())) {
+            throw TagLibUnsupportedWritePolicy("Cannot open the tracker to inspect its comment slots");
+        }
+        return ProjectedTrackerComment(*ref.file(), text);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Tracker comment preflight", nil)
+}
+
++ (BOOL)validateLegacyFLACDatePromotionAtURL:(NSURL *)url error:(NSError **)error
+{
+    try {
+        return ValidateLegacyFLACDatePromotion(url, error);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"FLAC date migration preflight", NO)
+}
+
++ (BOOL)validateMP4PropertyValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)properties
+                           error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(properties, error)) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    return ValidateMP4RequestedProperties(BuildRawPropertyMapValues(properties), error);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"MP4 property validation", NO)
+}
+
++ (BOOL)validateASFTextValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)values
+                       native:(BOOL)native
+                        atURL:(NSURL *)fileURL
+                        error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(values, error)) return NO;
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::ASF::File file(stream.get(), false);
+    if (!file.isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
+        return NO;
+    }
+    ValidateASFTextWrite(file, BuildRawPropertyMapValues(values), native);
+    return YES;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"ASF text validation", NO)
+}
+
 + (BOOL)writeRawPropertyMap:(NSDictionary<NSString *, NSString *> *)properties
                      toURL:(NSURL *)fileURL
                      error:(NSError **)error
@@ -11,9 +86,34 @@
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"raw PropertyMap", error)) return NO;
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatMP4) {
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            if (!ValidateMP4RequestedProperties(BuildRawPropertyMap(properties), error)) return NO;
+        }
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF) {
+            auto stream = OpenTagLibPreflightStream(fileURL, error);
+            if (!stream) return NO;
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            TagLib::ASF::File file(stream.get(), false);
+            if (!file.isValid()) {
+                if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
+                return NO;
+            }
+            ValidateASFTextWrite(file, BuildRawPropertyMap(NormalizedRawPropertiesForWrite(
+                properties, fileURL.pathExtension.lowercaseString)), false);
+        }
+        if (fileURL.isFileURL && properties.count == 0) {
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], @[], true, error)) return NO;
+        }
+        for (NSString *key in properties) {
+            if ([UppercaseTrimmedString(key) isEqualToString:@"COMMENT"]) {
+                if (!ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(properties[key]), 1, error)) return NO;
+            }
+        }
+        if (!ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
+        if (!ValidateDirectID3Write(fileURL, @"raw PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
+            if (!ValidateDirectID3Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
             return [self writeRawPropertyMap:properties toURL:temporaryURL error:mutationError];
         });
     }
@@ -322,9 +422,19 @@
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatMP4 &&
+            ![self validateMP4PropertyValues:properties error:error]) return NO;
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF &&
+            ![self validateASFTextValues:properties native:NO atURL:fileURL error:error]) return NO;
+        if (fileURL.isFileURL && properties.count == 0) {
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], @[], true, error)) return NO;
+        }
+        NSArray<NSString *> *comment = TrackerCommentRequest(properties);
+        if (comment && !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count, error)) return NO;
+        if (!ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
+        if (!ValidateDirectID3Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;
+            if (!ValidateDirectID3Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;
             return [self writeRawPropertyMapValues:properties toURL:temporaryURL error:mutationError];
         });
     }
@@ -544,15 +654,25 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     }
     if (fileURL && fileURL.isFileURL) {
         const TLTagFileFormat requestedFormat = DetectTagFileFormat(fileURL);
+        if (IsTrackerModuleFormat(requestedFormat)) {
+            if (trackNumberText || discNumberText) {
+                return SetNumericValidationError(error, @"Tracker modules do not store track or disc numbers");
+            }
+            return [self metadataProjectionsForURL:fileURL options:0 error:error] != nil;
+        }
         if (!ValidateNumberPairTextForDestination(trackNumberText, requestedFormat, @"Track number text", error) ||
             !ValidateNumberPairTextForDestination(discNumberText, requestedFormat, @"Disc number text", error)) {
             return NO;
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"track/disc-number", error)) return NO;
+        if (fileURL.isFileURL && (!trackNumberText || !TrimmedStringOrNil(trackNumberText)) &&
+            (!discNumberText || !TrimmedStringOrNil(discNumberText))) {
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], ClearNumberTextPropertyKeys(trackNumberText, discNumberText), false, error)) return NO;
+        }
+        if (!ValidateDirectID3Write(fileURL, @"track/disc-number", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Track/disc-number write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"track/disc-number", mutationError)) return NO;
+            if (!ValidateDirectID3Write(temporaryURL, @"track/disc-number", mutationError)) return NO;
             return [self writeTrackNumberText:trackNumberText
                                discNumberText:discNumberText
                                         toURL:temporaryURL
@@ -695,7 +815,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatFLAC) {
         TagLib::FLAC::File flacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(flacFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               58,
@@ -708,7 +828,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggVorbis) {
         TagLib::Ogg::Vorbis::File vorbisFile(filePath);
         if (!WritePropertyMapNumberTextToFile(vorbisFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               96,
@@ -721,7 +841,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggOpus) {
         TagLib::Ogg::Opus::File opusFile(filePath);
         if (!WritePropertyMapNumberTextToFile(opusFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               98,
@@ -734,7 +854,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggFlac) {
         TagLib::Ogg::FLAC::File oggFlacFile(filePath);
         if (!WritePropertyMapNumberTextToFile(oggFlacFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               100,
@@ -747,7 +867,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatOggSpeex) {
         TagLib::Ogg::Speex::File speexFile(filePath);
         if (!WritePropertyMapNumberTextToFile(speexFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               102,
@@ -760,7 +880,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatAPE) {
         TagLib::APE::File apeFile(filePath);
         if (!WritePropertyMapNumberTextToFile(apeFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               104,
@@ -773,7 +893,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatWavPack) {
         TagLib::WavPack::File wavPackFile(filePath);
         if (!WritePropertyMapNumberTextToFile(wavPackFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               106,
@@ -786,7 +906,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatMPC) {
         TagLib::MPC::File mpcFile(filePath);
         if (!WritePropertyMapNumberTextToFile(mpcFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               108,
@@ -826,7 +946,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatAIFF) {
         TagLib::RIFF::AIFF::File aiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(aiffFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               66,
@@ -839,7 +959,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatTTA) {
         TagLib::TrueAudio::File ttaFile(filePath);
         if (!WritePropertyMapNumberTextToFile(ttaFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               110,
@@ -852,7 +972,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatASF) {
         TagLib::ASF::File asfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(asfFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               112,
@@ -865,7 +985,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatDSF) {
         TagLib::DSF::File dsfFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsfFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               114,
@@ -878,7 +998,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     } else if (format == TLTagFileFormatDSDIFF) {
         TagLib::DSDIFF::File dsdiffFile(filePath);
         if (!WritePropertyMapNumberTextToFile(dsdiffFile,
-                                              TrimmedStringOrNil(trackNumberText),
+                                              trackNumberText,
                                               discNumberText,
                                               error,
                                               116,
@@ -886,58 +1006,6 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
                                               117,
                                               @"TagLib failed to save DSDIFF track/disc numbers",
                                               [NSString stringWithFormat:@"DSDIFF '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatMOD) {
-        TagLib::Mod::File modFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(modFile,
-                                              TrimmedStringOrNil(trackNumberText),
-                                              discNumberText,
-                                              error,
-                                              206,
-                                              @"Unable to open MOD file for writing track/disc numbers",
-                                              207,
-                                              @"TagLib failed to save MOD track/disc numbers",
-                                              [NSString stringWithFormat:@"MOD '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatS3M) {
-        TagLib::S3M::File s3mFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(s3mFile,
-                                              TrimmedStringOrNil(trackNumberText),
-                                              discNumberText,
-                                              error,
-                                              208,
-                                              @"Unable to open S3M file for writing track/disc numbers",
-                                              209,
-                                              @"TagLib failed to save S3M track/disc numbers",
-                                              [NSString stringWithFormat:@"S3M '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatIT) {
-        TagLib::IT::File itFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(itFile,
-                                              TrimmedStringOrNil(trackNumberText),
-                                              discNumberText,
-                                              error,
-                                              210,
-                                              @"Unable to open IT file for writing track/disc numbers",
-                                              211,
-                                              @"TagLib failed to save IT track/disc numbers",
-                                              [NSString stringWithFormat:@"IT '%@'", fileURL.lastPathComponent])) {
-            return NO;
-        }
-    } else if (format == TLTagFileFormatXM) {
-        TagLib::XM::File xmFile(filePath);
-        if (!WritePropertyMapNumberTextToFile(xmFile,
-                                              TrimmedStringOrNil(trackNumberText),
-                                              discNumberText,
-                                              error,
-                                              212,
-                                              @"Unable to open XM file for writing track/disc numbers",
-                                              213,
-                                              @"TagLib failed to save XM track/disc numbers",
-                                              [NSString stringWithFormat:@"XM '%@'", fileURL.lastPathComponent])) {
             return NO;
         }
     } else {

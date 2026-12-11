@@ -74,12 +74,16 @@ case "${ARCHIVE_OUTPUT_PATH}" in
         ;;
 esac
 
-for required_tool in cmake ditto git install_name_tool lipo ninja otool plutil swift unzip vtool xcodebuild zip; do
+for required_tool in cmake ditto git install_name_tool lipo ninja otool plutil swift unzip vtool xcodebuild xcrun zip; do
     if ! command -v "${required_tool}" >/dev/null 2>&1; then
         echo "Required tool not found: ${required_tool}" >&2
         exit 1
     fi
 done
+
+MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+IOS_SIMULATOR_SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 
 WORK_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/taglib-xcframework.XXXXXX")"
 
@@ -186,6 +190,10 @@ configure_and_build() {
 stage_framework() {
     local build_name="$1"
     local platform="$2"
+    local deployment_target="$3"
+    local sdk_name="$4"
+    local supported_platform="$5"
+    local sdk_version="$6"
     local staged_framework="${WORK_DIRECTORY}/framework-${build_name}/${FRAMEWORK_NAME}.framework"
     local built_framework="${WORK_DIRECTORY}/build-${build_name}/taglib/tag.framework"
     local content_root="${staged_framework}"
@@ -224,6 +232,14 @@ stage_framework() {
     plutil -insert CFBundlePackageType -string FMWK "${info_plist}"
     plutil -insert CFBundleShortVersionString -string "${TAGLIB_VERSION}" "${info_plist}"
     plutil -insert CFBundleVersion -string "${TAGLIB_VERSION}" "${info_plist}"
+    if [[ "${platform}" == "macos" ]]; then
+        plutil -insert LSMinimumSystemVersion -string "${deployment_target}" "${info_plist}"
+    else
+        plutil -insert MinimumOSVersion -string "${deployment_target}" "${info_plist}"
+    fi
+    plutil -insert CFBundleSupportedPlatforms -json "[\"${supported_platform}\"]" "${info_plist}"
+    plutil -insert DTPlatformName -string "${sdk_name}" "${info_plist}"
+    plutil -insert DTSDKName -string "${sdk_name}${sdk_version}" "${info_plist}"
 
     if [[ "${platform}" == "macos" ]]; then
         ln -s A "${staged_framework}/Versions/Current"
@@ -240,9 +256,9 @@ configure_and_build macos "" "" "${MACOS_DEPLOYMENT_TARGET}" "arm64;x86_64"
 configure_and_build ios-device iOS iphoneos "${IOS_DEPLOYMENT_TARGET}" "arm64"
 configure_and_build ios-simulator iOS iphonesimulator "${IOS_DEPLOYMENT_TARGET}" "arm64;x86_64"
 
-MACOS_FRAMEWORK="$(stage_framework macos macos)"
-IOS_DEVICE_FRAMEWORK="$(stage_framework ios-device ios)"
-IOS_SIMULATOR_FRAMEWORK="$(stage_framework ios-simulator ios)"
+MACOS_FRAMEWORK="$(stage_framework macos macos "${MACOS_DEPLOYMENT_TARGET}" macosx MacOSX "${MACOS_SDK_VERSION}")"
+IOS_DEVICE_FRAMEWORK="$(stage_framework ios-device ios "${IOS_DEPLOYMENT_TARGET}" iphoneos iPhoneOS "${IOS_SDK_VERSION}")"
+IOS_SIMULATOR_FRAMEWORK="$(stage_framework ios-simulator ios "${IOS_DEPLOYMENT_TARGET}" iphonesimulator iPhoneSimulator "${IOS_SIMULATOR_SDK_VERSION}")"
 STAGED_XCFRAMEWORK="${WORK_DIRECTORY}/${FRAMEWORK_NAME}.xcframework"
 
 xcodebuild -create-xcframework \
@@ -257,6 +273,22 @@ ditto "${STAGED_XCFRAMEWORK}" "${OUTPUT_PATH}"
 echo "Created ${OUTPUT_PATH}"
 plutil -lint "${OUTPUT_PATH}/Info.plist"
 
+verify_plist_metadata() {
+    local plist_path="$1"
+    local minimum_key="$2"
+    local minimum_value="$3"
+    local supported_platform="$4"
+    local sdk_name="$5"
+    local sdk_version="$6"
+
+    test "$(plutil -extract "${minimum_key}" raw "${plist_path}")" = "${minimum_value}"
+    test "$(plutil -extract CFBundleSupportedPlatforms json -o - "${plist_path}")" = "[\"${supported_platform}\"]"
+    test "$(plutil -extract DTPlatformName raw "${plist_path}")" = "${sdk_name}"
+    test "$(plutil -extract DTSDKName raw "${plist_path}")" = "${sdk_name}${sdk_version}"
+    test "$(plutil -extract CFBundleShortVersionString raw "${plist_path}")" = "${TAGLIB_VERSION}"
+    test "$(plutil -extract CFBundleVersion raw "${plist_path}")" = "${TAGLIB_VERSION}"
+}
+
 verify_slice() {
     local binary_path="$1"
     local expected_platform="$2"
@@ -267,7 +299,9 @@ verify_slice() {
     local build_versions
 
     test -f "${binary_path}"
-    lipo "${binary_path}" -verify_arch "${expected_architectures[@]}"
+    for expected_architecture in "${expected_architectures[@]}"; do
+        lipo "${binary_path}" -verify_arch "${expected_architecture}"
+    done
     build_versions="$(vtool -show-build "${binary_path}")"
     test "$(grep -c "platform ${expected_platform}" <<<"${build_versions}" || true)" -eq "${expected_architecture_count}"
     test "$(grep -c "minos ${expected_minos}" <<<"${build_versions}" || true)" -eq "${expected_architecture_count}"
@@ -287,6 +321,9 @@ test -L "${MACOS_FRAMEWORK_PATH}/${FRAMEWORK_NAME}"
 test "$(plutil -extract CFBundleIdentifier raw "${MACOS_FRAMEWORK_PATH}/Versions/A/Resources/Info.plist")" = "${FRAMEWORK_BUNDLE_IDENTIFIER}"
 test "$(plutil -extract CFBundleIdentifier raw "${IOS_DEVICE_FRAMEWORK_PATH}/Info.plist")" = "${FRAMEWORK_BUNDLE_IDENTIFIER}"
 test "$(plutil -extract CFBundleIdentifier raw "${IOS_SIMULATOR_FRAMEWORK_PATH}/Info.plist")" = "${FRAMEWORK_BUNDLE_IDENTIFIER}"
+verify_plist_metadata "${MACOS_FRAMEWORK_PATH}/Versions/A/Resources/Info.plist" LSMinimumSystemVersion "${MACOS_DEPLOYMENT_TARGET}" MacOSX macosx "${MACOS_SDK_VERSION}"
+verify_plist_metadata "${IOS_DEVICE_FRAMEWORK_PATH}/Info.plist" MinimumOSVersion "${IOS_DEPLOYMENT_TARGET}" iPhoneOS iphoneos "${IOS_SDK_VERSION}"
+verify_plist_metadata "${IOS_SIMULATOR_FRAMEWORK_PATH}/Info.plist" MinimumOSVersion "${IOS_DEPLOYMENT_TARGET}" iPhoneSimulator iphonesimulator "${IOS_SIMULATOR_SDK_VERSION}"
 grep -F "framework module ${FRAMEWORK_NAME}" "${MACOS_FRAMEWORK_PATH}/Versions/A/Modules/module.modulemap"
 grep -F '#define TAGLIB_MAJOR_VERSION 2' "${MACOS_FRAMEWORK_PATH}/Versions/A/Headers/taglib.h"
 grep -F '#define TAGLIB_MINOR_VERSION 3' "${MACOS_FRAMEWORK_PATH}/Versions/A/Headers/taglib.h"

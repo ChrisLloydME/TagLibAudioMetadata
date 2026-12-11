@@ -31,7 +31,7 @@ Every public bridge mutator follows the same staging transaction as the facade:
 8. recheck the destination identity, open the parent directory, and atomically rename;
 9. sync the already-open parent directory.
 
-A failure before rename leaves the destination untouched and removes the temporary file. A parent-directory sync failure after rename is reported as `TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain` (`9110`) in the `TagLibMetadataExtractor` domain. Other transaction failures use implementation error codes in `TLBridgeTransactions.mm` (`9111` hard link, `9112` privilege bit or invalid coordination input, `9113` Objective-C exception); only `9110` is a public enum constant. The mutation is already visible for `9110`; do not blindly retry it.
+A failure before rename leaves the destination untouched and removes the temporary file. A parent-directory sync failure after rename is reported as `TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain` (`9110`) in the `TagLibMetadataExtractor` domain. Other transaction failures use implementation error codes in `TLBridgeTransactions.mm` (`9111` hard link, `9112` privilege bit or invalid coordination input, `9113` Objective-C exception); only `9110` is a public enum constant. Ordinary writes that would empty primary MPEG or TrueAudio ID3v2, FLAC XiphComment, or APE-family APEv2 while preserving a non-empty secondary tag fail with code `9291`. The same policy code applies to ordinary writes to a primary ID3v2.2 tag. FLAC writes target Xiph and preserve both secondary ID3 tags byte for byte. APE-family writes leave the legacy ID3v1 footer intact. The mutation is already visible for `9110`; do not blindly retry it.
 
 The bridge does not perform the facade's semantic readback comparison. It validates staged readability only. A public bridge write with no facade verification cannot prove that a requested value persisted, that an omitted field was preserved, or that a native tag round-tripped byte for byte. See [Transactions](../explanation/TRANSACTIONS.md).
 
@@ -62,13 +62,15 @@ Properties are nullable `NSString *` unless marked numeric or Boolean.
 
 `artworkMimeType` is the declared media type for `artworkData`; readers normalize common values and may infer a type from magic bytes when the container omits it. `removeArtwork` is a write instruction, not a readable property: set it to clear the picture collection.
 
+The full-model bridge writer updates the primary picture and preserves secondary pictures. An explicit Swift Basic replacement uses the [single-image Basic contract](../guide/WRITING.md#artwork).
+
 `explicitContent` is a read-only Boolean projection. Reading `YES` means `.explicit`; it cannot represent absence or not-explicit. Set `explicitAdvisory` explicitly for the four-state model. The lossy Boolean setter has been removed.
 
 The bridge model exposes Album, Artist, Catalog and Genre Store IDs as strings. `writeMetadata(_:to:)` parses decimal IDs using the [native MP4 atom ranges](MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities). For additional MP4 fields such as director, composer and country IDs, TV fields and related Booleans, use the facade or structured APIs.
 
 `year` is complete stored text and may contain a date. `standaloneDate` is the independent DATE slot; `releaseDate` and `originalReleaseDate` are separate. On read, the bridge resolves YEAR and standalone DATE from their native owners on MP4, ID3, Xiph, and APE and does not populate one from another's engine projection. On write, it selects the version-appropriate ID3 date frame and writes MP4 `©day`; it never truncates Year to four characters. Existing ID3v2.3 tags are read-only for independent date edits through the typed and Basic facade paths; public direct raw, structured and number bridge writes to concrete v2.3 tags reject with error code `9290`, including non-date mutations, because those entry points cannot enforce facade preservation. Full-model Basic bridge replacement rejects with `9261`; explicit wipe remains an intentional removal operation. The check runs again on the staged copy before mutation. Use verified facade deltas for supported unrelated edits. `explicitAdvisoryRawValue` carries an unknown native advisory code while `explicitAdvisory` remains `.unspecified`.
 
-The bridge model is scalar. It does not expose native value arrays or native ownership provenance for every key, and an unchanged scalar `customFields` value does not authorize collapsing an existing MP4 freeform array. Use the facade's patch/structured APIs when exact native cardinality matters. The bridge's full-model ASF writer also routes `customFields` to native Unicode attributes, but it writes the exact supplied key: unlike the facade patch, it does not reconcile existing case aliases or provide semantic readback verification.
+`writeTagMetadata(_:to:verification:expectedVersion:)` accepts `expectedTextFields` only for the exact camel-case fields represented by this Low-Level model and `textFieldValue`, including `title`, `artist`, `artists`, `encodedBy`, `encoderSettings`, `replayGainTrack`, and `replayGainTrackPeak`. Unknown keys, raw PropertyMap keys such as `TITLE`, and Basic-only MP4 fields are rejected with `MetadataValidationError.unsupportedVerificationTextField` before staging. The model is scalar. It does not expose native value arrays or native ownership provenance for every key, and an unchanged scalar `customFields` value does not authorize collapsing an existing MP4 freeform array. Use the facade's patch/structured APIs when exact native cardinality matters. The bridge's full-model ASF writer also routes `customFields` to native Unicode attributes, but it writes the exact supplied key: unlike the facade patch, it does not reconcile existing case aliases or provide semantic readback verification.
 
 The package-internal `CTagLibBridgeInternalAPI` additionally exposes `applyNativeTextKeyValuesInPlace(_:removingKeys:to:)` for exact Xiph/APE text keys and versioned structured ID3 frame writes. These are not part of the public low-level product.
 
@@ -93,13 +95,13 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `metadataProjections(for:)` | `metadataProjectionsForURL:error:` | Basic, raw, and structured projections from one extraction call (equivalent to `All`). |
 | `metadataProjections(for:options:)` | `metadataProjectionsForURL:options:error:` | Requested subset of `basic`, `raw`, and `structured`. |
 | `writeMetadata(_:to:)` | `writeMetadata:toURL:error:` | Transactional full-model write. |
-| `writeTrackNumberText(_:discNumberText:to:)` | `writeTrackNumberText:discNumberText:toURL:error:` | Formatted track/disc text write. |
-| `writeTrackNumber(_:totalTracks:padWidth:to:)` | `writeTrackNumber:totalTracks:padWidth:toURL:error:` | Numeric track write with optional zero padding. |
+| `writeTrackNumberText(_:discNumberText:to:)` | `writeTrackNumberText:discNumberText:toURL:error:` | Formatted track/disc text write; `nil` leaves a pair unchanged and an empty string removes it. |
+| `writeTrackNumber(_:totalTracks:padWidth:to:)` | `writeTrackNumber:totalTracks:padWidth:toURL:error:` | Numeric track write with optional zero padding; zero clears the number or total, and both zero clear the pair. |
 | `writeRawPropertyMap(_:to:)` | `writeRawPropertyMap:toURL:error:` | Whole-map visible `PropertyMap` replacement with single values. |
 | `writeRawPropertyMapValues(_:to:)` | `writeRawPropertyMapValues:toURL:error:` | Whole-map replacement with value arrays. |
 | `structuredMetadata(for:)` | `structuredMetadataForURL:error:` | Container-aware structured projection. |
 | `writeStructuredMetadata(_:to:)` | `writeStructuredMetadata:toURL:error:` | Structured mutation; omitted collections are preserved. |
-| `wipeMetadata(from:)` | `wipeMetadataFromURL:error:` | Native metadata-container wipe where TagLib supports stripping. |
+| `wipeMetadata(from:)` | `wipeMetadataFromURL:error:` | Native metadata-container wipe where TagLib supports stripping; FLAC also removes native PICTURE blocks. |
 | `rawMetadata(for:)` | `rawMetadataForURL:error:` | Property-map/frame dictionary. |
 | `dumpMetadataText(from:)` | `dumpMetadataTextFromURL:error:` | Human-readable diagnostic text. See [raw metadata output](../guide/READING.md#read-raw-metadata). |
 | `isSupportedFormat(_:)` | `isSupportedFormat:` | Declared readable-extension lookup. |
@@ -110,6 +112,8 @@ The table uses the Swift-imported names; the Objective-C selector column is the 
 | `formatCapabilities()` | `formatCapabilities` | Capability dictionaries for every family. |
 | `knownMetadataPropertyKeys()` | `knownMetadataPropertyKeys` | Prefixless property keys known to the bridge schema. |
 | `metadataFieldMappings()` | `metadataFieldMappings` | Ordered canonical/alias/container mapping dictionaries. |
+
+Read methods require an existing regular file. Nonregular paths are rejected before parser selection and before the process-wide TagLib guard. Tracker modules reject explicit track and disc number writes.
 
 ### Projection keys
 

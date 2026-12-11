@@ -48,6 +48,22 @@ final class FormatCapabilityTests: XCTestCase {
         XCTAssertEqual(TagLibMetadataManager.formatCapabilities, original)
     }
 
+    func testAIFFDoesNotAdvertiseRIFFInfoWhileWAVDoes() throws {
+        for ext in ["aiff", "aif", "aifc", "afc"] {
+            let capability = try XCTUnwrap(TagLibMetadataManager.capability(forExtension: ext))
+            let bridge = try XCTUnwrap(TagLibMetadataExtractor.formatCapability(for: ext))
+            let bridgeContainers = try XCTUnwrap(bridge["containers"] as? [String])
+            XCTAssertFalse(capability.containers.contains("riffInfo"), ext)
+            XCTAssertFalse(bridgeContainers.contains("riffInfo"), ext)
+            XCTAssertTrue(capability.containers.contains("id3v2"), ext)
+            XCTAssertTrue(bridgeContainers.contains("id3v2"), ext)
+            XCTAssertEqual(capability.writeSupport(for: .title), capability.supportLevel, ext)
+        }
+        let wav = try XCTUnwrap(TagLibMetadataManager.capability(forExtension: "wav"))
+        XCTAssertTrue(wav.containers.contains("riffInfo"))
+        XCTAssertTrue(wav.containers.contains("id3v2"))
+    }
+
     func testReadOnlyMP4RateRemainsReadableButIsNotAdvertisedWritable() throws {
         for ext in ["m4a", "mp4"] {
             let capability = try XCTUnwrap(TagLibMetadataManager.capability(forExtension: ext))

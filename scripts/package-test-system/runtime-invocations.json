@@ -90,17 +90,23 @@
       "facade.writeStructured|returned"
     ],
     "contractEraseAndReopen": [
+      "facade.eraseAll|returned",
+      "facade.eraseAll|returned",
+      "facade.eraseAll|returned",
       "facade.eraseAll|returned"
     ],
     "contractFLACArrayPreservation": [
       "facade.applyPatch|returned"
     ],
     "contractFLACExplicitRemoval": [
-      "facade.applyPatch|returned"
+      "facade.applyPatch|returned",
+      "facade.writeStructured|returned"
     ],
     "contractFullModelRetention": [
       "bridge.writeMetadata|returned",
-      "facade.writeTagMetadata|returned"
+      "facade.writeTagMetadata|returned",
+      "facade.writeTagMetadata|returned",
+      "bridge.writeMetadata|returned"
     ],
     "contractFullModelRetiresEditedReleaseAlias": [
       "bridge.writeMetadata|returned"
@@ -131,6 +137,8 @@
       "facade.applyPatch|returned",
       "facade.applyPatch|returned",
       "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
       "facade.applyPatch|returned"
     ],
     "contractNormalizationPlan": [
@@ -143,7 +151,9 @@
       "facade.planNormalization|returned",
       "facade.planNormalization|returned",
       "facade.planNormalization|returned",
-      "facade.planNormalization|returned"
+      "facade.planNormalization|returned",
+      "facade.planNormalization|returned",
+      "facade.applyNormalization|returned"
     ],
     "contractNumberTextSurfaces": [
       "bridge.writeTrackNumberText|returned",
@@ -167,10 +177,13 @@
     ],
     "contractRawValueModes": [
       "facade.writeRawMapValues|returned",
+      "facade.writeRawMapValues|returned",
+      "facade.writeRawMapValues|returned",
       "facade.writeRawMapValues|returned"
     ],
     "contractStaleGuards": [
       "bridge.writeMetadata|returned",
+      "facade.applyPatchGuarded|threw",
       "facade.applyPatchGuarded|threw"
     ],
     "contractTrackerRoute": [
@@ -185,7 +198,8 @@
     "contractV23DateRejections": [
       "bridge.writeStructuredMetadata|threw",
       "facade.applyPatch|threw",
-      "facade.writeStructured|threw"
+      "facade.writeStructured|threw",
+      "facade.applyPatch|threw"
     ],
     "contractV23FlaggedPreservation": [
       "facade.applyPatch|threw"
@@ -207,7 +221,12 @@
       "facade.applyPatch|returned",
       "facade.applyPatch|returned",
       "facade.applyPatch|returned",
-      "facade.applyPatch|returned"
+      "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
+      "facade.applyPatch|returned",
+      "facade.applyPatch|threw"
     ],
     "editsProviderWrittenAtomsAndSeparateTextInOneTransaction": [
       "facade.applyMP4EditorPatch|returned"

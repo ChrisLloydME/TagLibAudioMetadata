@@ -64,10 +64,12 @@ def parse_catalog() -> tuple[str, str, list[dict[str, object]]]:
             re.S,
         ):
             family, storage, identity, tail = target_match.groups()
+            native_shape = re.search(r"shape: \.(\w+)", tail)
             component_match = re.search(r"numberComponent: \.(\w+)", tail)
             targets.setdefault(family, []).append(
                 {
                     "storage": storage,
+                    "shape": native_shape.group(1) if native_shape else "",
                     "identity": unescape(identity),
                     "component": component_match.group(1) if component_match else "",
                     "preferred": "preferredWrite: true" in tail,
@@ -145,7 +147,11 @@ def render_matrix(profiles: list[dict[str, object]]) -> str:
         for family, _ in FAMILIES:
             family_targets = targets.get(family, [])  # type: ignore[union-attr]
             cells.append(
-                "<br>".join(render_target(target) for target in family_targets)
+                "<br>".join(
+                    render_target(target)
+                    + (" (single value)" if target["shape"] == "text" and profile["shape"] == "textArray" else "")
+                    for target in family_targets
+                )
                 if family_targets
                 else "—"
             )
@@ -160,8 +166,10 @@ def render_matrix(profiles: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
-def render() -> str:
-    version, decision, profiles = parse_catalog()
+def target_registration_counts(
+    profiles: list[dict[str, object]],
+) -> tuple[Counter[str], Counter[str]]:
+    """Count registered targets, not one bucket per family per profile."""
     family_counts: Counter[str] = Counter()
     preferred_counts: Counter[str] = Counter()
     for profile in profiles:
@@ -170,6 +178,13 @@ def render() -> str:
             preferred_counts[family] += sum(
                 1 for target in targets if target["preferred"]
             )
+    return family_counts, preferred_counts
+
+
+def render() -> str:
+    version, decision, profiles = parse_catalog()
+    family_counts, preferred_counts = target_registration_counts(profiles)
+    total_registrations = sum(family_counts.values())
     read_only = [
         str(profile["semantic"])
         for profile in profiles
@@ -185,7 +200,7 @@ def render() -> str:
         "is the package-side source of truth for semantic-to-native targets.",
         "",
         f"`{len(profiles)}` semantic profiles; "
-        f"`{sum(len(profile['targets']) for profile in profiles)}` native target registrations "
+        f"`{total_registrations}` native target registrations "
         f"(`{sum(preferred_counts.values())}` preferred write targets).",
         "",
         "| Family | Targets | Preferred write targets |",

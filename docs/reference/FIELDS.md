@@ -85,7 +85,7 @@ Column meanings:
 
 | Key | Display name | Semantic key | PropertyMap keys | ID3v2.3 | ID3v2.4 | MP4 | Vorbis | APE | ASF | RIFF | Flags |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `track` | Track Number | `TRACKNUMBER` | `TRACKNUMBER`, `TRACK` | `TRCK (number)` | `TRCK (number)` | `trkn (number)` | `TRACKNUMBER` | `TRACK` | `WM/TrackNumber (number)` | `ITRK` | — |
+| `track` | Track Number | `TRACKNUMBER` | `TRACKNUMBER`, `TRACK` | `TRCK (number)` | `TRCK (number)` | `trkn (number)` | `TRACKNUMBER` | `TRACK` | `WM/TrackNumber (number)` | `IPRT` | — |
 | `trackTotal` | Track Total | `TRACKTOTAL` | `TRACKTOTAL`, `TOTALTRACKS` | `TRCK (total)` | `TRCK (total)` | `trkn (total)` | `TRACKTOTAL` | `TRACKTOTAL` | `WM/TrackNumber (total)` | — | — |
 | `disc` | Disc Number | `DISCNUMBER` | `DISCNUMBER`, `DISC` | `TPOS (number)` | `TPOS (number)` | `disk (number)` | `DISCNUMBER` | `DISC` | `WM/PartOfSet (number)` | — | — |
 | `discTotal` | Disc Total | `DISCTOTAL` | `DISCTOTAL`, `TOTALDISCS` | `TPOS (total)` | `TPOS (total)` | `disk (total)` | `DISCTOTAL` | `DISCTOTAL` | `WM/PartOfSet (total)` | — | — |
@@ -237,7 +237,7 @@ Column meanings:
 <!-- END GENERATED FIELD TABLES -->
 ## Container-specific numeric limits
 
-Global typed integer constraints are not a guarantee of native precision for every format. MP4 Track/Disc pairs accept components through 65535; this codec's independent Movement Number/Count atoms accept 0...32767. Semantic and Basic writes reject values outside those native limits before staging, rather than clamping or creating freeform duplicates. See [writing semantics](../guide/WRITING.md#native-ownership-and-integer-bounds).
+Global typed integer constraints are not a guarantee of native precision for every format. MP4 Track/Disc pairs accept components through 65535; this codec's independent Movement Number/Count atoms accept 0...32767. MP4 `plID` and `cnID` use eight-byte signed type-21 atoms through `Int.max`; MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` use four-byte signed type-21 atoms and are limited to `0...Int32.max`. The one-byte `stik` value remains `0...255`; external readers may interpret `128...255` as negative, which is a recorded deferred limitation rather than a claimed interoperability guarantee. Semantic and Basic writes reject values outside those native limits before staging, rather than clamping or creating freeform duplicates. See [writing semantics](../guide/WRITING.md#native-ownership-and-integer-bounds).
 
 ## Typed-patch value contract
 
@@ -254,10 +254,10 @@ Global typed integer constraints are not a guarantee of native precision for eve
 | `.standaloneDate` | `.text` | — | — |
 | `.releaseDate` | `.text` | — | — |
 | `.originalReleaseDate` | `.text` | — | — |
-| `.track` | `.integer` | `1...Int32.max` | — |
-| `.trackTotal` | `.integer` | `1...Int32.max` | — |
-| `.disc` | `.integer` | `1...Int32.max` | — |
-| `.discTotal` | `.integer` | `1...Int32.max` | — |
+| `.track` | `.integer` | `0...Int32.max` | — |
+| `.trackTotal` | `.integer` | `0...Int32.max` | — |
+| `.disc` | `.integer` | `0...Int32.max` | — |
+| `.discTotal` | `.integer` | `0...Int32.max` | — |
 | `.artwork` | none | — | use `MetadataPatch.artwork` |
 | `.lyrics` | `.text` | — | — |
 | `.comment` | `.text` | — | — |
@@ -331,18 +331,18 @@ Global typed integer constraints are not a guarantee of native precision for eve
 | `.trackerName` | `.text` | — | — |
 | `.director` | `.text`, `.values` | — | — |
 | `.itunesAccount` | `.text` | — | — |
-| `.itunesComposerID` | `.integer` | `0...UInt32.max` | — |
-| `.itunesCountryID` | `.integer` | `0...UInt32.max` | — |
+| `.itunesComposerID` | `.integer` | `0...Int32.max` | — |
+| `.itunesCountryID` | `.integer` | `0...Int32.max` | — |
 | `.itunesGapless` | `.boolean` | — | — |
 | `.itunesHDVideo` | `.boolean` | — | — |
 | `.itunesOwner` | `.text` | — | — |
 | `.rate` | `.integer` | `0...Int32.max` | typed write withheld: no verified native rating type or scale in this profile |
 | `.showMovement` | `.boolean` | — | — |
 | `.storeDescription` | `.text` | — | — |
-| `.tvEpisode` | `.integer` | `0...UInt32.max` | — |
+| `.tvEpisode` | `.integer` | `0...Int32.max` | — |
 | `.tvEpisodeID` | `.text` | — | — |
 | `.tvNetwork` | `.text` | — | — |
-| `.tvSeason` | `.integer` | `0...UInt32.max` | — |
+| `.tvSeason` | `.integer` | `0...Int32.max` | — |
 | `.tvShow` | `.text` | — | — |
 | `.tvShowSort` | `.text` | — | — |
 | `.custom` | none | — | use `MetadataPatch.customFields` |

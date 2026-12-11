@@ -12,6 +12,7 @@
 #define TL_TAGLIB_HEADER(name) <TagLibAudioMetadataTagLib/name>
 
 #include TL_TAGLIB_HEADER(fileref.h)
+#include TL_TAGLIB_HEADER(tfilestream.h)
 #include TL_TAGLIB_HEADER(tag.h)
 #include TL_TAGLIB_HEADER(audioproperties.h)
 #include TL_TAGLIB_HEADER(tpropertymap.h)

@@ -176,6 +176,28 @@ static BOOL WriteRawPropertyMapToFile(FileType &file,
     return YES;
 }
 
+static BOOL ValidateWAVInfoMultiValueRequest(
+    TagLib::RIFF::WAV::File *wav,
+    NSDictionary<NSString *, NSArray<NSString *> *> *properties,
+    NSError **error)
+{
+    if (!wav || !wav->InfoTag()) return YES;
+    const TagLib::PropertyMap info = wav->InfoTag()->properties();
+    for (NSString *key in properties ?: @{}) {
+        NSString *trimmed = TrimmedStringOrNil(key);
+        if (!trimmed || properties[key].count <= 1) continue;
+        if (!info.contains(NSStringToTagString(trimmed))) continue;
+        if (error) {
+            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                         code:9255
+                                     userInfo:@{ NSLocalizedDescriptionKey :
+                [NSString stringWithFormat:@"RIFF INFO property %@ cannot store multiple values; use a single value or an ID3v2-only key", trimmed] }];
+        }
+        return NO;
+    }
+    return YES;
+}
+
 template <typename FileType>
 static BOOL WriteRawPropertyMapValuesToFile(FileType &file,
                                             NSDictionary<NSString *, NSArray<NSString *> *> *properties,
@@ -195,6 +217,9 @@ static BOOL WriteRawPropertyMapValuesToFile(FileType &file,
         }
         TLog(@"Failed to open %@ for raw multi-value property-map writing", logContext);
         return NO;
+    }
+    if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(&file)) {
+        if (!ValidateWAVInfoMultiValueRequest(wav, properties, error)) return NO;
     }
 
     const auto existing = VisibleMetadataProperties(&file);
@@ -244,26 +269,6 @@ static BOOL WriteRawPropertyMapValuesToFile(FileType &file,
     }
 
     return YES;
-}
-
-// Version-preserving save overloads for container formats whose generic
-// save() default is ID3v2.4. The generic template below keeps the historical
-// behavior for every other TagLib file type.
-static bool SaveNumberTextFile(TagLib::RIFF::WAV::File &file)
-{
-    return SaveWAVPreservingID3Version(
-        &file, TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone);
-}
-
-static bool SaveNumberTextFile(TagLib::RIFF::AIFF::File &file)
-{
-    return SaveAIFFPreservingID3Version(&file);
-}
-
-template <typename FileType>
-static bool SaveNumberTextFile(FileType &file)
-{
-    return file.save();
 }
 
 template <typename FileType>
@@ -364,7 +369,7 @@ static bool WritePropertyMapNumberTextToFile(FileType &file,
     if (dynamic_cast<TagLib::ASF::File *>(&file)) CombineASFNumberTotals(properties);
     SetPropertiesPreservingNativeDates(&file, properties);
 
-    if (!SaveNumberTextFile(file)) {
+    if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                          code:saveErrorCode
@@ -416,6 +421,13 @@ static void SetID3v2TextFrame(TagLib::ID3v2::Tag *tag,
 }
 
 // Ensure an ID3v2 user text frame (TXXX) with given description exists and set its text
+static TagLib::StringList ID3v2UserTextValues(const TagLib::ID3v2::UserTextIdentificationFrame &frame)
+{
+    auto fields = frame.fieldList();
+    if (!fields.isEmpty() && fields.front() == frame.description()) fields.erase(fields.begin());
+    return fields;
+}
+
 static void SetID3v2UserTextFrame(TagLib::ID3v2::Tag *tag,
                                   const char *description,
                                   NSString * _Nullable value)
@@ -448,6 +460,10 @@ static void SetID3v2UserTextFrame(TagLib::ID3v2::Tag *tag,
     }
 
     TagLib::String tValue(value.UTF8String, TagLib::String::UTF8);
+    if (userFrame) {
+        const auto existing = ID3v2UserTextValues(*userFrame);
+        if (existing.size() > 1 && existing.toString(", ") == tValue) return;
+    }
     TagLib::StringList textList;
     textList.append(tValue);
 
@@ -673,13 +689,6 @@ static BOOL ValidateWritableMetadataStrings(TagLibAudioMetadata *metadata, NSErr
     return YES;
 }
 
-static unsigned long long MP4UnsignedDecimalItemMaximum(NativeMP4Codec::Kind kind)
-{
-    return kind == NativeMP4Codec::Kind::LongLong
-        ? std::numeric_limits<long long>::max()
-        : std::numeric_limits<unsigned int>::max();
-}
-
 static void SetMP4UnsignedDecimalItem(TagLib::MP4::Tag *tag,
                                       NSString *key,
                                       NSString * _Nullable value)
@@ -693,7 +702,7 @@ static void SetMP4UnsignedDecimalItem(TagLib::MP4::Tag *tag,
     }
     const auto kind = NativeMP4Codec::forKey(key);
     unsigned long long parsed = 0;
-    if (!ParseUnsignedDecimalString(trimmed, MP4UnsignedDecimalItemMaximum(kind), parsed)) {
+    if (!ParseUnsignedDecimalString(trimmed, MP4UnsignedDecimalItemMaximumForKey(key), parsed)) {
         return;
     }
     tag->setItem(nativeKey, kind == NativeMP4Codec::Kind::LongLong

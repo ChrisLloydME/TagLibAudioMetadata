@@ -17,9 +17,45 @@ This page is a snapshot of the latest known validation state for the current sou
 
 The `0.8.4` source is `5ec8ab9`, the merge of the MP4 editor and preservation work. It adds `MetadataSnapshot.editableMP4Fields` and `applyMP4MetadataEditorPatch`, replays untouched MP4 `ilst` atoms byte-for-byte or rejects before mutation, reconciles freeforms by projected key, and fixes an out-of-bounds read in the unpreservable-atom diagnostic. No new acceptance campaign was recorded for this source, and the release commit changes documentation only relative to it. The latest recorded package-only Debug acceptance remains the `0.8.1` source at `558df00`, described below; it does not cover the `0.8.2` diagnostic, `0.8.3` Store ID or `0.8.4` MP4 editor and preservation changes. Tag creation and publication are maintainer-owned.
 
+A post-`0.8.4` repair on `fix-and-rework` applies the F-10 evidence: MP4 `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` are now limited to `0...Int32.max`, while the eight-byte `plID`/`cnID` owners retain the wider nonnegative range. This is unreleased branch work, not a new release or acceptance claim. See [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md) and [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md).
+
 Version `0.8.4` includes mapping contract 2.2, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, and the `0.8.4` MP4 editor and preservation work. The TagLib binary and mapping contract ID are unchanged from `0.7.3`. Release notes are in the [changelog](../../CHANGELOG.md).
 
 `0.8.4` is a feature update: it adds public editor API and changes MP4 preservation, and removes no public signature. Consumers should review [Migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4). Version `0.8.3` corrected Store ID validation and preservation, `0.8.2` changed the MP4 diagnostic text, `0.8.1` changed numbering behavior, and `0.8.0` remains the breaking release that removed compatibility-only API; consumers upgrading from `0.7.x` must also review [that section](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). No user-file migration is automatic.
+
+## Post-0.8.4 repair candidate acceptance (2026-12-09/10)
+
+The repaired source candidate is `cd0fc70c4be54326a85fd74ea58727a2f6d2d881`
+on `fix-and-rework`; the V05-V09 direct lanes ran at its documentation-only
+descendant `e953ee6cc904b45df0b58696b31b95addf8577fa`. This candidate is **not
+accepted**. The source-bound V03 Debug and V04 Release gates are rejected on
+the same MP4 encoder-settings projection defect (F-02), so the candidate is not
+a release candidate and no tag or binary publication is justified.
+
+| Lane | Result |
+| --- | --- |
+| V01 host privilege preflight | Passed with full host access; the restricted workspace sandbox strips setuid/setgid bits, while the repository workspace preserved `4644`, `2644` and `6644`. The unchanged privilege regression passed with full access. |
+| V02 complete calibration | **45/45 mutants killed**; controls passed and source was restored. Artifact is bound to `cd0fc70` and its source hash. |
+| V03 canonical Debug | **Rejected**: 400 Swift Testing declarations in 80 suites, one issue, `NativeOwnershipFollowupTests.encoderOwnersDoNotConsumeEachOthersLegacyStorage` (F-02). |
+| V04 canonical Release | **Rejected**: same failure; `accepted: false`. |
+| V05 AddressSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no AddressSanitizer diagnostic. The pinned TagLib XCFramework is not ASan-instrumented. |
+| V06 ThreadSanitizer | **Rejected**: same F-02 issue in 400 tests/80 suites; no ThreadSanitizer diagnostic. The pinned TagLib XCFramework is not TSan-instrumented. |
+| V07 public consumers | **Passed**: facade and low-level consumers both passed through declared public products. |
+| V08 macOS 13 builds | **Passed compile/link** under full host access: arm64 and x86_64 objects report `MACOS`, `minos 13.0`. The initial restricted-sandbox attempts failed at SwiftPM `sandbox-exec`, not compilation. |
+| V09 iOS 16 builds | **Passed compile/link**: device arm64 and simulator arm64/x86_64 report `IOS`/`IOSSIMULATOR`, `minos 16.0`, using the pinned TagLib 2.3.1-r2 XCFramework. |
+| V10 acceptance | **Not accepted**: F-02 remains the blocker; V07-V09 are bounded positive evidence and do not override V03/V04. |
+
+Evidence and per-lane limits are in the
+[V02-V04 record with V01/V05-V10 addenda](../records/verification/VER-2026-12-09-v02-v04-acceptance-lanes.md).
+The acceptance F-02 projection was then repaired in source commit `68700a5`;
+the focused alias regression now reads `encoderSettings == "Settings; second"`.
+F-03 was corrected from 41 to 45 in [Testing](TESTING.md). These are focused
+repair results, not a new acceptance: the source hash changed, so V02-V10 must
+be rerun for the final documentation candidate before it can replace
+`cd0fc70` in the rejected table above. The per-finding repair status is in
+[REM-2026-12-10](../records/remediation/REM-2026-12-10-gemini-f01-f19-repair-summary.md).
+Raw `.build` logs are local evidence; the committed records contain the
+commands, results, candidate identities and limitations.
 
 ## Recorded 0.8.1 acceptance (2026-11-17)
 
@@ -47,7 +83,7 @@ The acceptance closes F-01, F-02, F-03, F-04 and F-07 from the [pre-release audi
 
 ## What changed in 0.8.3
 
-- **Store IDs use destination-native widths.** Album, Artist, Catalog and Genre Store IDs stay nonnegative `Int` values in typed patches. Text-backed tags preserve the full decimal value; MP4 `plID` and `cnID` use 64-bit signed atoms, while `atID` and `geID` keep the unsigned 32-bit bound. The patch writer validates the concrete destination before staging, and the direct bridge writer uses the same widths.
+- **Store IDs use destination-native widths.** Album, Artist, Catalog and Genre Store IDs stay nonnegative `Int` values in typed patches. Text-backed tags preserve the full decimal value; MP4 `plID` and `cnID` use 64-bit signed atoms. This `0.8.3` note described `atID`/`geID` as unsigned 32-bit; the post-0.8.4 repair above narrows them to `0...Int32.max`. The patch writer validates the concrete destination before staging, and the direct bridge writer uses the same widths.
 - **The typed schema exposes format-independent bounds.** `MetadataFieldSchema.integerConstraint` reports `0...Int.max` for those fields, and the narrower MP4 Artist and Genre limit is applied by the destination writer. The fix adds focused readback and rejection coverage in `MP4ExclusiveFieldTests`.
 - **No public or native contract changed.** The release keeps every public signature, mapping contract 2.2 and the TagLib 2.3.1-r2 binary.
 

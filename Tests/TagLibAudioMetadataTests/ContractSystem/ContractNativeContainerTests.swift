@@ -26,7 +26,8 @@ struct ContractNativeContainerTests {
             var evidence = ContractCase(
                 scenario: "S-ID3-V23-FLAGS-01",
                 runtimeTest: "contractV23FlaggedPreservation",
-                adapter: "facade.applyPatch"
+                adapter: "facade.applyPatch",
+                outcome: "read_only_reject"
             )
             let audio = try seedV23Flagged(url)
             let seeded = try ContractID3Oracle.read(url)
@@ -45,28 +46,16 @@ struct ContractNativeContainerTests {
                 mutationError = error
             }
             let after = try ContractID3Oracle.read(url)
-            evidence.check("mutation.outcome", true,
-                           mutationError == nil ? "saved" : "rejected safely: \(mutationError!)")
-            if mutationError == nil {
-                evidence.check("version.preserved", after.version == 3)
-                evidence.check("tyer.value", after.frame("TYER")?.text == "2004")
-                evidence.check("tdat.value", after.frame("TDAT")?.text == "0906")
-                evidence.check("tyer.status.flag", after.frame("TYER")?.status == 0x20)
-                evidence.check("tyer.format.flag", after.frame("TYER")?.format == 0x20)
-                evidence.check("tyer.group.identity", after.frame("TYER")?.groupID == 7)
-                evidence.check("tdat.group.identity", after.frame("TDAT")?.groupID == 1)
-                evidence.check("private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
-                evidence.check("audio.unchanged", after.audio == audio)
-            } else {
-                evidence.check("rejected.bytes.unchanged", try Data(contentsOf: url) == bytesBefore)
-                evidence.check("rejected.version.unchanged", after.version == 3)
-                evidence.check("rejected.tyer.value", after.frame("TYER")?.text == "2004")
-                evidence.check("rejected.tdat.value", after.frame("TDAT")?.text == "0906")
-                evidence.check("rejected.tyer.status.flag", after.frame("TYER")?.status == 0x20)
-                evidence.check("rejected.tyer.group.identity", after.frame("TYER")?.groupID == 7)
-                evidence.check("rejected.private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
-                evidence.check("rejected.audio.unchanged", after.audio == audio)
-            }
+            evidence.check("mutation.outcome", mutationError != nil,
+                           mutationError.map { "rejected safely: \($0)" } ?? "unexpectedly saved")
+            evidence.check("rejected.bytes.unchanged", try Data(contentsOf: url) == bytesBefore)
+            evidence.check("rejected.version.unchanged", after.version == 3)
+            evidence.check("rejected.tyer.value", after.frame("TYER")?.text == "2004")
+            evidence.check("rejected.tdat.value", after.frame("TDAT")?.text == "0906")
+            evidence.check("rejected.tyer.status.flag", after.frame("TYER")?.status == 0x20)
+            evidence.check("rejected.tyer.group.identity", after.frame("TYER")?.groupID == 7)
+            evidence.check("rejected.private.payloads", after.frames("TXXX").map(\.payload) == privateBefore)
+            evidence.check("rejected.audio.unchanged", after.audio == audio)
             try evidence.finish()
         }
     }
@@ -122,6 +111,25 @@ struct ContractNativeContainerTests {
                     ["id3v2Frames": [[
                         "id": "TYER", "type": "text", "values": ["2005"],
                     ] as NSDictionary] as NSArray]
+                ))
+            }
+            try evidence.finish()
+        }
+
+        try ContractFixture.withCopy("wav", name: "info-only") { url in
+            let frames = ContractID3Seed.frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + ContractID3Seed.frame("TYER", ContractID3Seed.text("TYER", "2004", encoding: 0))
+                + ContractID3Seed.frame("TDAT", ContractID3Seed.text("TDAT", "0906", encoding: 0))
+            try ContractID3Seed.seedContainer(url, tag: try ContractID3Seed.tag(frames, version: 3))
+            var evidence = ContractCase(
+                scenario: "S-V23-CONTAINER-DATE-01",
+                runtimeTest: "contractV23DateRejections",
+                adapter: "facade.applyPatch",
+                outcome: "read_only_reject"
+            )
+            try ContractAssertions.expectRejection(&evidence, name: "wav.v23.year", file: url) {
+                _ = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                    MetadataPatch(fields: [.year: .text("2005")])
                 ))
             }
             try evidence.finish()
@@ -210,6 +218,35 @@ struct ContractNativeContainerTests {
             evidence.check("unknown.retained", ContractAssertions.vorbisValues(after, "CONTRACT") == ["keep"])
             evidence.check("private.retained", ContractAssertions.vorbisValues(after, "AUDIOMATOR_YEAR_TEXT") == ["2001"])
             evidence.check("audio.unchanged", after.audio == audio)
+            try evidence.finish()
+        }
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "YEAR": ["2001"], "DATE": ["0101"], "CONTRACT": ["keep"],
+            ], to: url)
+            var evidence = ContractCase(
+                scenario: "S-FLAC-STRUCTURED-DATE-01",
+                runtimeTest: "contractFLACExplicitRemoval",
+                adapter: "facade.writeStructured"
+            )
+            let before = try ContractFLACOracle.read(url)
+            evidence.check("flac.seed.year", before.values("YEAR") == ["2001"])
+            evidence.check("flac.seed.date", before.values("DATE") == ["0101"])
+            let result = try PublicSurfaceAdapters.invoke(.facadeWriteStructured, url: url, input: .structured(
+                StructuredMetadata(properties: [.init(key: "DATE", values: ["2024-06-09"])]),
+                includeProperties: true,
+                replacing: [],
+                verify: true
+            ))
+            if case .write = result { evidence.check("flac.structured.returned", true) } else {
+                evidence.check("flac.structured.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            evidence.check("flac.date.written", after.values("DATE") == ["2024-06-09"])
+            evidence.check("flac.year.preserved", after.values("YEAR") == ["2001"])
+            evidence.check("flac.unknown.preserved", after.values("CONTRACT") == ["keep"])
+            evidence.check("flac.audio.unchanged", after.audio == before.audio)
             try evidence.finish()
         }
     }
@@ -519,6 +556,43 @@ struct ContractNativeContainerTests {
             evidence.check("audio.unchanged", after.audio == audio)
             try evidence.finish()
         }
+
+        try ContractFixture.withCopy("flac") { url in
+            try ContractFLACSeed.seed(comments: [
+                "TRACKNUMBER": ["3"], "TRACKTOTAL": ["12"],
+                "DISCNUMBER": ["1"], "DISCTOTAL": ["2"],
+                "CONTRACT": ["keep"],
+            ], to: url)
+            var evidence = ContractCase(
+                scenario: "S-CROSS-NORM-01",
+                runtimeTest: "contractNormalizationPlan",
+                adapter: "facade.planNormalization+facade.applyNormalization"
+            )
+            let before = try ContractFLACOracle.read(url)
+            evidence.check("flac.norm.seed.track",
+                           before.values("TRACKNUMBER") == ["3"] && before.values("TRACKTOTAL") == ["12"])
+            let planResult = try PublicSurfaceAdapters.invoke(
+                .facadePlanNormalization, url: url,
+                input: .normalization(.replace(number: 5, total: 10), [.track])
+            )
+            guard case .plan(let plan) = planResult else {
+                evidence.check("flac.norm.plan.returned", false); try evidence.finish(); return
+            }
+            evidence.check("flac.norm.plan.returned", true)
+            evidence.check("flac.norm.plan.track", plan.trackNumber == 5 && plan.trackTotal == 10)
+            let applyResult = try PublicSurfaceAdapters.invoke(.facadeApplyNormalization, url: url, input: .applyPlan(plan))
+            if case .write = applyResult { evidence.check("flac.norm.apply.returned", true) } else {
+                evidence.check("flac.norm.apply.returned", false)
+            }
+            let after = try ContractFLACOracle.read(url)
+            evidence.check("flac.norm.track",
+                           after.values("TRACKNUMBER") == ["5"] && after.values("TRACKTOTAL") == ["10"])
+            evidence.check("flac.norm.disc.preserved",
+                           after.values("DISCNUMBER") == ["1"] && after.values("DISCTOTAL") == ["2"])
+            evidence.check("flac.norm.unknown.preserved", after.values("CONTRACT") == ["keep"])
+            evidence.check("flac.audio.unchanged", after.audio == before.audio)
+            try evidence.finish()
+        }
     }
 }
 
@@ -576,6 +650,56 @@ extension ContractNativeContainerTests {
                 evidence.check("audio.unchanged", after.audio == state.audio)
                 try evidence.finish()
             }
+        }
+
+        try ContractFixture.withCopy("mp3") { url in
+            let txxx = txxxPayload(description: "CONTRACT", value: "keep")
+            let frames = try ContractID3Seed.v24Frame("TIT2", ContractID3Seed.text("TIT2", "Seed"))
+                + (try ContractID3Seed.v24Frame("TXXX", txxx))
+            try ContractID3Seed.seedMP3(url, tag: try ContractID3Seed.tag(frames, version: 4))
+            var evidence = ContractCase(
+                scenario: "S-ID3-NATIVE-01",
+                runtimeTest: "contractNativeTextOtherFamilies",
+                adapter: "facade.applyPatch"
+            )
+            let before = try ContractID3Oracle.read(url)
+            evidence.check("id3.seed.frames", before.frame("TIT2")?.text == "Seed" && before.frames("TXXX").count == 1)
+            let untouched = before.frames("TXXX").map(\.payload)
+            _ = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.title: .text("Native Text Title")])
+            ))
+            let after = try ContractID3Oracle.read(url)
+            evidence.check("id3.native.title", after.frame("TIT2")?.text == "Native Text Title")
+            evidence.check("id3.untouched.txxx", after.frames("TXXX").map(\.payload) == untouched)
+            evidence.check("id3.audio.unchanged", after.audio == before.audio)
+            try evidence.finish()
+        }
+
+        try ContractFixture.withCopy("mpc", name: "hardening") { url in
+            var evidence = ContractCase(
+                scenario: "S-MPC-01",
+                runtimeTest: "contractNativeTextOtherFamilies",
+                adapter: "facade.applyPatch"
+            )
+            var state = try HardeningFixture.apeState(Data(contentsOf: url))
+            if state.items["TITLE"] == nil || state.items["CONTRACT"] == nil {
+                var items = state.items
+                items["TITLE"] = .init(flags: 0, value: Data("Seed".utf8))
+                items["CONTRACT"] = .init(flags: 0, value: Data("keep".utf8))
+                try HardeningFixture.writeAPE(audio: state.audio, items: items, to: url)
+                state = try HardeningFixture.apeState(Data(contentsOf: url))
+            }
+            evidence.check("mpc.seed.items", state.items["TITLE"] != nil && state.items["CONTRACT"] != nil)
+            evidence.check("mpc.seed.audio", !state.audio.isEmpty)
+            let untouched = state.items.filter { $0.key != "TITLE" }
+            _ = try PublicSurfaceAdapters.invoke(.facadeApplyPatch, url: url, input: .patch(
+                MetadataPatch(fields: [.title: .text("Native Text Title")])
+            ))
+            let after = try HardeningFixture.apeState(Data(contentsOf: url))
+            evidence.check("mpc.native.title", after.items["TITLE"]?.value == Data("Native Text Title".utf8))
+            evidence.check("mpc.untouched.items", after.items.filter { $0.key != "TITLE" } == untouched)
+            evidence.check("mpc.audio.unchanged", after.audio == state.audio)
+            try evidence.finish()
         }
     }
 }

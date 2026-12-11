@@ -451,8 +451,10 @@ final class AuditRemediationRegressionTests: XCTestCase {
             riffPolicy: .preserveInfo,
             includeProperties: true
         )
-        XCTAssertTrue(try riffChunks(at: preserve).contains { $0.id == "LIST" })
-        XCTAssertTrue(try riffChunks(at: preserve).contains { $0.id == "ID3 " })
+        let preservedChunks = try riffChunks(at: preserve)
+        XCTAssertTrue(preservedChunks.contains { $0.id == "LIST" })
+        XCTAssertFalse(preservedChunks.contains { $0.id == "ID3 " })
+        XCTAssertEqual(try TagLibMetadataManager.readMetadataResult(from: preserve).title, "Preserved")
 
         let strip = try makeWAVWithInfo()
         try TagLibMetadataManager.writeStructuredMetadataWithVerification(

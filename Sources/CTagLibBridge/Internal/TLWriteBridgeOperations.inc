@@ -29,8 +29,7 @@
                 @[@"cnID", metadata.itunesCatalogId ?: @""], @[@"geID", metadata.itunesGenreId ?: @""],
             ]) {
                 NSString *text = TrimmedStringOrNil(item[1]);
-                const auto kind = NativeMP4Codec::forKey(item[0]);
-                const auto maximum = MP4UnsignedDecimalItemMaximum(kind);
+                const auto maximum = MP4UnsignedDecimalItemMaximumForKey(item[0]);
                 unsigned long long parsed = 0;
                 if (text && !ParseUnsignedDecimalString(text, maximum, parsed)) {
                     return SetNumericValidationError(error, [NSString stringWithFormat:
@@ -46,6 +45,16 @@
             !ValidateNativeNumberPair(metadata.discNumber, metadata.totalDiscs, format, error)) return NO;
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (fileURL.isFileURL) {
+            if (!ValidateLegacyFLACDatePromotion(fileURL, error) ||
+                !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(metadata.comment), 1, error)) return NO;
+            auto stream = OpenTagLibPreflightStream(fileURL, error);
+            if (!stream) return NO;
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            TagLib::FileRef file(stream.get(), false);
+            if (auto *tag = PrimaryID3v2Tag(file.file());
+                tag && !RejectID3v22Write(tag->header()->majorVersion(), error)) return NO;
+        }
         return PerformAtomicTagLibMutation(fileURL, error, @"Metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             return [self writeMetadata:metadata toURL:temporaryURL error:mutationError];
         });
@@ -75,10 +84,14 @@
         return NO;
     }
 
-    NSDictionary *evidence = [self metadataProjectionsForURL:fileURL options:TagLibMetadataExtractionOptionStructured error:error];
+    TagLibMetadataExtractionOptions options = TagLibMetadataExtractionOptionStructured;
+    if (format == TLTagFileFormatASF) options |= TagLibMetadataExtractionOptionBasic;
+    NSDictionary *evidence = [self metadataProjectionsForURL:fileURL options:options error:error];
     if (!evidence) return NO;
     NSDictionary *structured = (NSDictionary *)evidence[@"structured"];
-    if ([(NSNumber *)structured[@"id3v2MajorVersion"] intValue] == 3) {
+    const NSInteger version = [(NSNumber *)structured[@"id3v2MajorVersion"] integerValue];
+    if (!RejectID3v22Write(version, error)) return NO;
+    if (version == 3) {
         if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:9261
             userInfo:@{NSLocalizedDescriptionKey: @"ID3v2.3 Basic bridge replacement is unsupported; use typed field deltas"}];
         return NO;
@@ -116,8 +129,11 @@
 
 
         {
-            TagLib::Tag *tag = mpegFile.tag();
-            if (!tag) {
+            // Write basic and extended fields directly to ID3v2 so secondary
+            // APEv2/ID3v1 tags are never modified in memory and APE/ID3v1-only
+            // files still receive basic fields on the newly created ID3v2 tag.
+            TagLib::ID3v2::Tag *id3v2Tag = mpegFile.ID3v2Tag(true); // create if missing
+            if (!id3v2Tag) {
                 if (error) {
                     *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                                  code:13
@@ -127,22 +143,21 @@
                 return NO;
             }
 
-            // --- Basic fields via TagLib::Tag ---
+            // --- Basic fields via ID3v2 ---
             // nil/empty means clear; callers that need preservation should read-modify-write.
-            tag->setTitle(NSStringToTagString(metadata.title));
-            tag->setArtist(NSStringToTagString(metadata.artist));
-            tag->setAlbum(NSStringToTagString(metadata.album));
-            tag->setGenre(NSStringToTagString(metadata.genre));
-            tag->setComment(NSStringToTagString(metadata.comment));
+            id3v2Tag->setTitle(NSStringToTagString(metadata.title));
+            id3v2Tag->setArtist(NSStringToTagString(metadata.artist));
+            id3v2Tag->setAlbum(NSStringToTagString(metadata.album));
+            id3v2Tag->setGenre(NSStringToTagString(metadata.genre));
+            id3v2Tag->setComment(NSStringToTagString(metadata.comment));
 
             if (metadata.trackNumber > 0) {
-                tag->setTrack((unsigned int)metadata.trackNumber);
+                id3v2Tag->setTrack((unsigned int)metadata.trackNumber);
             } else {
-                tag->setTrack(0);
+                id3v2Tag->setTrack(0);
             }
 
             // --- ID3v2-specific extended fields ---
-            TagLib::ID3v2::Tag *id3v2Tag = mpegFile.ID3v2Tag(true); // create if missing
             if (id3v2Tag) {
                 ApplyWritableTextMappingsToID3v2Tag(id3v2Tag, metadata);
                 SetID3v2LyricsFrame(id3v2Tag, metadata.lyrics);
@@ -187,6 +202,7 @@
                     ApplyCanonicalID3v2Advisory(id3v2Tag, metadata.explicitAdvisory);
                 }
                 ApplyCustomFieldsToID3v2Tag(id3v2Tag, metadata.customFields);
+                RemoveID3v2UserTextFrames(id3v2Tag, @[ @"CONTENTGROUP", @"GROUPING" ]);
 
                 if (!ApplyPictureComplexProperties(id3v2Tag,
                                                    metadata,
@@ -204,10 +220,7 @@
             // Save the ID3v2 surface only. A default MPEG save also rewrites
             // ID3v1 with joined single-value projections, which can inject a
             // lossy duplicate of multi-value ID3v2 fields.
-            if (!mpegFile.save(TagLib::MPEG::File::ID3v2,
-                               TagLib::File::StripNone,
-                               ID3v2SaveVersion(id3v2Tag),
-                               TagLib::File::DoNotDuplicate)) {
+            if (!SaveMetadataPreservingOtherTagSurfaces(&mpegFile)) {
                 if (error) {
                     *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                                  code:14
@@ -379,7 +392,7 @@
             return NO;
         }
 
-        if (!flacFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&flacFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:19
@@ -549,7 +562,7 @@
             return NO;
         }
 
-        if (!apeFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&apeFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:135
@@ -583,7 +596,7 @@
             return NO;
         }
 
-        if (!wavPackFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&wavPackFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:139
@@ -617,7 +630,7 @@
             return NO;
         }
 
-        if (!mpcFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&mpcFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:143
@@ -644,6 +657,8 @@
         auto wavProperties = BuildGenericPropertyMap(metadata, &wavExistingID3);
         for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) wavProperties.erase(key);
         wavID3v2Tag->setProperties(wavProperties);
+        ApplyWritableTextMappingsToID3v2Tag(wavID3v2Tag, metadata);
+        RemoveID3v2UserTextFrames(wavID3v2Tag, @[ @"CONTENTGROUP", @"GROUPING" ]);
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.year, @"TYER", @"TDRC");
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.standaloneDate, @"TDAT", nil, @"DATE");
         SetVersionedID3v2TextFrames(wavID3v2Tag, metadata.originalReleaseDate, @"TORY", @"TDOR");
@@ -685,6 +700,10 @@
         }
 
         ApplyGenericPropertyMapToFile(aiffFile, metadata);
+        if (TagLib::ID3v2::Tag *aiffTag = aiffFile.tag()) {
+            ApplyWritableTextMappingsToID3v2Tag(aiffTag, metadata);
+            RemoveID3v2UserTextFrames(aiffTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(aiffFile.tag(),
                                            metadata,
                                            error,
@@ -719,6 +738,10 @@
         }
 
         ApplyGenericPropertyMapToFile(ttaFile, metadata);
+        if (TagLib::ID3v2::Tag *ttaTag = ttaFile.ID3v2Tag(true)) {
+            ApplyWritableTextMappingsToID3v2Tag(ttaTag, metadata);
+            RemoveID3v2UserTextFrames(ttaTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(ttaFile.ID3v2Tag(true),
                                            metadata,
                                            error,
@@ -730,7 +753,7 @@
             return NO;
         }
 
-        if (!ttaFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&ttaFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:151
@@ -740,96 +763,69 @@
             return NO;
         }
     } else if (format == TLTagFileFormatASF) {
-        {
-            TagLib::ASF::File asfFile(filePath);
+        TagLib::ASF::File asfFile(filePath);
 
-            if (!asfFile.isValid()) {
-                if (error) {
-                    *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                                 code:154
-                                             userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for writing metadata" }];
-                }
-                TLog(@"Failed to open ASF/WMA '%@' for writing", fileURL.lastPathComponent);
-                return NO;
-            }
-
-            ApplyGenericPropertyMapToFile(asfFile, metadata);
-            if (TagLib::ASF::Tag *asfTag = asfFile.tag()) {
-                // TagLib's ASF PropertyMap path does not persist arbitrary custom
-                // keys or the package's advisory key. Write those as native ASF
-                // attributes so Basic writes remain preservation-safe.
-                for (NSString *key in metadata.customFields ?: @{}) {
-                    NSString *trimmedKey = TrimmedStringOrNil(key);
-                    if (!trimmedKey) continue;
-                    NSString *value = TrimmedStringOrNil(metadata.customFields[key]);
-                    if (value) {
-                        asfTag->setAttribute(
-                            NSStringToTagString(trimmedKey),
-                            TagLib::ASF::Attribute(NSStringToTagString(value))
-                        );
-                    } else {
-                        asfTag->removeItem(NSStringToTagString(trimmedKey));
-                    }
-                }
-                const auto attributes = asfTag->attributeListMap();
-                for (const auto &entry : attributes) {
-                    const auto key = entry.first.upper();
-                    if (key == TagLib::String("ITUNESADVISORY") ||
-                        key == TagLib::String("ADVISORY") ||
-                        key == TagLib::String("EXPLICITCONTENT") ||
-                        key == TagLib::String("EXPLICIT")) {
-                        asfTag->removeItem(entry.first);
-                    }
-                }
-                NSString *advisory = SerializedExplicitAdvisory(metadata);
-                if (advisory) {
-                    asfTag->setAttribute(
-                        "ITUNESADVISORY",
-                        TagLib::ASF::Attribute(NSStringToTagString(advisory))
-                    );
-                }
-            }
-            if (!ApplyPictureComplexProperties(asfFile.tag(),
-                                               metadata,
-                                               error,
-                                               156,
-                                               @"Unable to clear artwork from the ASF/WMA tag",
-                                               157,
-                                               @"Unable to write artwork into the ASF/WMA tag",
-                                               [NSString stringWithFormat:@"ASF/WMA '%@'", fileURL.lastPathComponent])) {
-                return NO;
-            }
-
-            if (!asfFile.save()) {
-                if (error) {
-                    *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                                 code:155
-                                             userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save metadata to ASF/WMA file" }];
-                }
-                TLog(@"TagLib save() failed for ASF/WMA '%@'", fileURL.lastPathComponent);
-                return NO;
-            }
-        }
-
-        // The generic PropertyMap replay above can leave existing ASF
-        // attributes at their old values. Re-open the staged file and apply
-        // the canonical native attributes as a second, independent pass.
-        TagLib::ASF::File nativeASF(filePath);
-        if (!nativeASF.isValid() || !nativeASF.tag()) {
+        if (!asfFile.isValid()) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:163
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to reopen ASF/WMA file for canonical native metadata" }];
+                                             code:154
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for writing metadata" }];
             }
+            TLog(@"Failed to open ASF/WMA '%@' for writing", fileURL.lastPathComponent);
             return NO;
         }
-        ApplyASFCanonicalAttributes(nativeASF.tag(), metadata);
-        if (!nativeASF.save()) {
+
+        const auto originalAttributes = asfFile.tag()->attributeListMap();
+        auto *previous = (TagLibAudioMetadata *)evidence[@"basic"];
+        ApplyGenericPropertyMapToFile(asfFile, metadata, previous);
+        if (TagLib::ASF::Tag *asfTag = asfFile.tag()) {
+            // TagLib's ASF PropertyMap path does not persist arbitrary custom
+            // keys or the package's advisory key. Write those as native ASF
+            // attributes so Basic writes remain preservation-safe.
+            for (NSString *key in metadata.customFields ?: @{}) {
+                NSString *trimmedKey = TrimmedStringOrNil(key);
+                if (!trimmedKey) continue;
+                NSString *value = TrimmedStringOrNil(metadata.customFields[key]);
+                const auto tagKey = NSStringToTagString(trimmedKey);
+                if (value) {
+                    const auto existing = originalAttributes.value(tagKey);
+                    TagLib::StringList text;
+                    for (const auto &attribute : existing) {
+                        if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) text.append(attribute.toString());
+                    }
+                    NSString *projection = TrimmedStringOrNil(TagStringToNSString(text.toString("; ")));
+                    if (text.size() > 1 && [projection isEqualToString:value]) {
+                        asfTag->setAttribute(tagKey, existing);
+                    } else {
+                        asfTag->setAttribute(tagKey, TagLib::ASF::Attribute(NSStringToTagString(value)));
+                    }
+                } else {
+                    asfTag->removeItem(tagKey);
+                }
+            }
+        }
+        const bool artworkChanged = metadata.removeArtwork ||
+            (metadata.artworkData.length > 0 &&
+             (![metadata.artworkData isEqual:previous.artworkData] ||
+              ![metadata.artworkMimeType isEqual:previous.artworkMimeType]));
+        if (artworkChanged && !ApplyPictureComplexProperties(asfFile.tag(),
+                                           metadata,
+                                           error,
+                                           156,
+                                           @"Unable to clear artwork from the ASF/WMA tag",
+                                           157,
+                                           @"Unable to write artwork into the ASF/WMA tag",
+                                           [NSString stringWithFormat:@"ASF/WMA '%@'", fileURL.lastPathComponent])) {
+            return NO;
+        }
+
+        if (!SaveASFWithOrderedAttributes(asfFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:164
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save canonical ASF/WMA metadata" }];
+                                             code:155
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save metadata to ASF/WMA file" }];
             }
+            TLog(@"TagLib save() failed for ASF/WMA '%@'", fileURL.lastPathComponent);
             return NO;
         }
     } else if (format == TLTagFileFormatDSF) {
@@ -846,6 +842,10 @@
         }
 
         ApplyGenericPropertyMapToFile(dsfFile, metadata);
+        if (TagLib::ID3v2::Tag *dsfTag = dsfFile.tag()) {
+            ApplyWritableTextMappingsToID3v2Tag(dsfTag, metadata);
+            RemoveID3v2UserTextFrames(dsfTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(dsfFile.tag(),
                                            metadata,
                                            error,
@@ -857,7 +857,7 @@
             return NO;
         }
 
-        if (!dsfFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&dsfFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:159
@@ -880,6 +880,10 @@
         }
 
         ApplyGenericPropertyMapToFile(dsdiffFile, metadata);
+        if (TagLib::ID3v2::Tag *dsdiffTag = dsdiffFile.ID3v2Tag(true)) {
+            ApplyWritableTextMappingsToID3v2Tag(dsdiffTag, metadata);
+            RemoveID3v2UserTextFrames(dsdiffTag, @[ @"CONTENTGROUP", @"GROUPING" ]);
+        }
         if (!ApplyPictureComplexProperties(dsdiffFile.ID3v2Tag(true),
                                            metadata,
                                            error,
@@ -891,7 +895,7 @@
             return NO;
         }
 
-        if (!dsdiffFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&dsdiffFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:163
@@ -944,6 +948,23 @@
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Metadata write", NO)
 }
 
+// Saving an empty AIFF or DSF ID3 tag removes its native container.
+template <typename FileType>
+static BOOL WipeEmbeddedID3v2Tag(FileType &file, NSError **error)
+{
+    auto *tag = file.isValid() ? file.tag() : nullptr;
+    if (!tag) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to open the embedded ID3v2 container for metadata wipe");
+        return NO;
+    }
+    while (!tag->frameList().isEmpty()) {
+        tag->removeFrame(tag->frameList().front());
+    }
+    if (file.save()) return YES;
+    if (error) *error = PropertyMapDeltaError(9282, @"TagLib could not remove the embedded ID3v2 container");
+    return NO;
+}
+
 // Wipe (remove) native metadata containers from a file.
 + (BOOL)wipeMetadataFromURL:(NSURL *)fileURL
                       error:(NSError **)error
@@ -977,8 +998,7 @@
     TLTagFileFormat format = DetectTagFileFormat(fileURL);
 
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    // Metadata wipe has a full implementation for MP3, where we can strip all supported tag types.
-    if (format == TLTagFileFormatMPEGID3) {
+    if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         TagLib::MPEG::File mpegFile(filePath);
         if (!mpegFile.isValid()) {
             if (error) {
@@ -992,9 +1012,7 @@
 
         // Remove all tag containers that TagLib can strip from MPEG files.
         // This typically removes ID3v1, ID3v2 and APE tags.
-        mpegFile.strip(TagLib::MPEG::File::AllTags, true);
-
-        if (!mpegFile.save()) {
+        if (!mpegFile.strip(TagLib::MPEG::File::AllTags, true)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:34
@@ -1006,6 +1024,15 @@
 
         TLog(@"Successfully wiped metadata for '%@'", fileURL.lastPathComponent);
         return YES;
+    }
+
+    if (format == TLTagFileFormatAIFF) {
+        TagLib::RIFF::AIFF::File file(filePath);
+        return WipeEmbeddedID3v2Tag(file, error);
+    }
+    if (format == TLTagFileFormatDSF) {
+        TagLib::DSF::File file(filePath);
+        return WipeEmbeddedID3v2Tag(file, error);
     }
 
     if (format == TLTagFileFormatMP4) {
@@ -1052,6 +1079,20 @@
 
     if (format == TLTagFileFormatFLAC) {
         TagLib::FLAC::File flacFile(filePath);
+        if (!flacFile.isValid()) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                             code:37
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open FLAC file for wiping metadata" }];
+            }
+            TLog(@"Failed to open FLAC '%@' for wiping", fileURL.lastPathComponent);
+            return NO;
+        }
+        // FLAC pictures are native METADATA_BLOCK_PICTURE blocks, not tag
+        // attachments; strip() alone leaves them in place. Remove them first so
+        // a low-level wipe cannot report success while retaining embedded art.
+        ValidateWritablePrimaryTagSurface(&flacFile);
+        flacFile.removePictures();
         return StripAllTagsAndSave(flacFile,
                                    error,
                                    37,

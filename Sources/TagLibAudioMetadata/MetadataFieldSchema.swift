@@ -251,11 +251,14 @@ public struct MetadataFieldSchema: Identifiable, Hashable, Sendable {
     public var integerConstraint: MetadataIntegerConstraint? {
         switch key {
         case .track, .trackTotal, .disc, .discTotal:
-            MetadataIntegerConstraint(minimum: 1, maximum: Int(Int32.max))
+            // Zero is an explicit removal intent for this component. A zero
+            // without a positive sibling clears the whole pair; a zero total
+            // clears only the total.
+            MetadataIntegerConstraint(minimum: 0, maximum: Int(Int32.max))
         case .itunesAlbumID, .itunesArtistID, .itunesCatalogID, .itunesGenreID:
             MetadataIntegerConstraint(minimum: 0, maximum: Int.max)
         case .itunesComposerID, .itunesCountryID, .tvEpisode, .tvSeason:
-            MetadataIntegerConstraint(minimum: 0, maximum: Int(UInt32.max))
+            MetadataIntegerConstraint(minimum: 0, maximum: Int(Int32.max))
         case .itunesMediaType:
             MetadataIntegerConstraint(minimum: 0, maximum: 255)
         case .rate:

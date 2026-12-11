@@ -271,6 +271,123 @@ struct RepairXMHeader {
 }
 
 struct PublicWriteContractRepairTests {
+    @Test func lowLevelXMNumberWritesRejectWithoutMutation() throws {
+        try RepairNativeProbe.withCopy("xm") { url in
+            let before = try Data(contentsOf: url)
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeTrackNumber(5, totalTracks: 12, padWidth: 0, to: url)
+            }
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeTrackNumberText("05/12", discNumberText: "1/2", to: url)
+            }
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
+    @Test func structuredASFRejectsOutOfRangeIdentitiesAndNonBinaryPictures() throws {
+        try RepairNativeProbe.withCopy("wma") { url in
+            let before = try Data(contentsOf: url)
+            for entry in [
+                StructuredASFAttribute(key: "CUSTOM", type: "string", value: "value", language: -1),
+                StructuredASFAttribute(key: "CUSTOM", type: "string", value: "value", stream: 65536),
+                StructuredASFAttribute(key: "WM/Picture", type: "string", value: "not artwork"),
+            ] {
+                #expect(throws: (any Error).self) {
+                    try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(asfAttributes: [entry]), to: url, verifyAfterWrite: false
+                    )
+                }
+                #expect(throws: (any Error).self) {
+                    try TagLibMetadataExtractor.writeStructuredMetadata(["asfAttributes": [[
+                        "key": entry.key,
+                        "type": entry.type,
+                        "value": entry.value,
+                        "language": entry.language,
+                        "stream": entry.stream,
+                    ]] as NSArray], to: url)
+                }
+                #expect(try Data(contentsOf: url) == before)
+            }
+        }
+    }
+
+    @Test(arguments: ["wav", "aiff", "dsf", "dff"])
+    func embeddedLegacyDateFlagsRejectNumberWrites(_ ext: String) throws {
+        let fixture = ext == "wav" ? "testAudioFile" : ext == "aiff" ? "clean-room" : "hardening"
+        try RepairNativeProbe.withCopy(ext, name: fixture) { url in
+            let frames = RepairV23Seed.textFrame("TYER", "2004", status: 0x20, format: 0x20, groupID: 7)
+                + RepairV23Seed.textFrame("TDAT", "0906")
+            switch ext {
+            case "wav": try RepairV23Seed.seedWAV(url, frames: frames)
+            case "aiff": try RepairV23Seed.seedAIFF(url, frames: frames)
+            case "dsf": try HardeningFixture.seedDSDTag(RepairV23Seed.tag(frames), at: url)
+            default: try RepairV23Seed.seedDSDIFFPropertyChild(url, frames: frames)
+            }
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == 3)
+            let before = try Data(contentsOf: url)
+            #expect(throws: TagLibManagerError.self) {
+                _ = try TagLibMetadataManager.writeTrackNumberText("05/12", discNumberText: nil, to: url)
+            }
+            #expect(throws: TagLibManagerError.self) {
+                _ = try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(
+                    ["TITLE": ["Replacement"]], to: url, mode: .replace, verifyAfterWrite: false
+                )
+            }
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
+    @Test(arguments: ["dsf", "dff"])
+    func dsdEditsPreserveID3v23AndLiteralDates(_ ext: String) throws {
+        try RepairNativeProbe.withCopy(ext, name: "hardening") { url in
+            let frames = RepairV23Seed.textFrame("TYER", "2004") + RepairV23Seed.textFrame("TDAT", "0906")
+            try HardeningFixture.seedDSDTag(RepairV23Seed.tag(frames), at: url)
+            let before = try HardeningFixture.dsdState(Data(contentsOf: url), ext: ext)
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            try TagLibMetadataManager.writeTrackNumberText("05/12", discNumberText: nil, to: url)
+            let after = try HardeningFixture.dsdState(Data(contentsOf: url), ext: ext)
+            #expect(after.audio == before.audio)
+            #expect(after.tag[3] == 3)
+            let metadata = try TagLibMetadataManager.readMetadataResult(from: url)
+            #expect(metadata.title == "Edited")
+            #expect(metadata.year == "2004")
+            #expect(metadata.date == "0906")
+        }
+    }
+
+    @Test func trueAudioRejectsLegacyVersionUpgradeButAllowsErase() throws {
+        try RepairNativeProbe.withCopy("tta") { url in
+            try RepairV23Seed.seedMP3(url, frames: RepairV23Seed.textFrame("TIT2", "Legacy title"))
+            let before = try Data(contentsOf: url)
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == 3)
+            #expect(throws: TagLibManagerError.self) {
+                _ = try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            }
+            #expect(try Data(contentsOf: url) == before)
+            _ = try TagLibMetadataManager.eraseAllMetadataWithVerification(from: url)
+            let erased = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(erased.structured.id3v2MajorVersion == nil)
+            #expect(erased.basic.title.isEmpty)
+        }
+    }
+
+    @Test(arguments: ["aiff", "dsf"])
+    func removingLastLegacyFrameMayRemoveTheEmptyTag(_ ext: String) throws {
+        try RepairNativeProbe.withCopy(ext, name: ext == "aiff" ? "clean-room" : "hardening") { url in
+            let title = RepairV23Seed.textFrame("TIT2", "Legacy title")
+            if ext == "aiff" {
+                try RepairV23Seed.seedAIFF(url, frames: title)
+            } else {
+                try HardeningFixture.seedDSDTag(RepairV23Seed.tag(title), at: url)
+            }
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).structured.id3v2MajorVersion == 3)
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .remove]), to: url)
+            let after = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(after.basic.title.isEmpty)
+            #expect(after.structured.id3v2MajorVersion == nil)
+        }
+    }
+
     // ------------------------------------------------------------------
     // F-05 — legal ID3v2.3 frame-status flags and bounded DSDIFF PROP child.
     // ------------------------------------------------------------------

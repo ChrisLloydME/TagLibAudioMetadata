@@ -53,6 +53,26 @@ struct HardeningReadConsistencyTests {
         }
     }
 
+    @Test func structuredReadRejectsDeterministicMidReadChangeAndNormalReadSucceeds() throws {
+        try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
+            _ = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+
+            var extracted = false
+            do {
+                _ = try TagLibMetadataManager.readStructuredMetadataResult(from: url, afterExtraction: {
+                    extracted = true
+                    let handle = try FileHandle(forWritingTo: url)
+                    defer { try? handle.close() }
+                    try handle.seekToEnd()
+                    try handle.write(contentsOf: Data([0]))
+                })
+                Issue.record("A changed file must not return the extracted structured result")
+            } catch TagLibManagerError.fileChanged {
+                #expect(extracted)
+            }
+        }
+    }
+
     @Test func snapshotRejectsMetadataEditAfterExtractionAndNormalReadSucceeds() throws {
         try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
             do {

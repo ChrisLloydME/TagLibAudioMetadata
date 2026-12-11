@@ -122,7 +122,8 @@ extension TagLibMetadataManager {
 
     /// The facade and bundled bridge use one compile-time API contract.
     nonisolated static func bridgeTextDumpIfAvailable(for url: URL) -> String? {
-        guard let text = try? TagLibMetadataExtractor.dumpMetadataText(from: url) else { return nil }
+        guard MetadataFileIdentity.read(at: url) != nil,
+              let text = try? TagLibMetadataExtractor.dumpMetadataText(from: url) else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -173,7 +174,12 @@ extension TagLibMetadataManager {
         let primaryID3Identifiers: Set<String> = [
             "mpeg-id3", "mpeg-aac", "wav", "aiff", "trueaudio", "dsf", "dsdiff"
         ]
-        let isID3 = primaryID3Identifiers.contains(formatCapability?.identifier ?? "")
+        let formatIdentifier = formatCapability?.identifier ?? ""
+        let isID3 = primaryID3Identifiers.contains(formatIdentifier)
+        let isLegacyMPEG = ["mpeg-id3", "mpeg-aac"].contains(formatIdentifier)
+            && structured.id3v2MajorVersion == nil
+        let readsID3Frames = isID3 && !isLegacyMPEG
+        let readsNativeText = isNativeText || isLegacyMPEG
 
         func nonEmpty(_ value: String?) -> String? {
             guard let value else { return nil }
@@ -225,16 +231,57 @@ extension TagLibMetadataManager {
             }
         }
 
-        func freeformText(_ description: String) -> String? {
-            if let atom = structured.mp4Atoms.first(where: {
-                $0.freeformDescription?.caseInsensitiveCompare(description) == .orderedSame
-            }) {
-                return nonEmpty(atom.values.first ?? atom.value)
+        func freeformAliasText(_ descriptions: [String]) -> String? {
+            // Registered alias spellings are matched case-insensitively. The
+            // exact canonical spelling wins first, in registered order;
+            // otherwise the first matching atom in native order is used. A
+            // matched owner keeps every native value, matching the scalar
+            // projection of a native atom such as ©too.
+            func joinedValue(_ values: [String], fallback: String?) -> String? {
+                if values.isEmpty { return nonEmpty(fallback) }
+                guard values.contains(where: { nonEmpty($0) != nil }) else { return nil }
+                return values.joined(separator: "; ")
             }
-            let expected = "----:COM.APPLE.ITUNES:\(description)".uppercased()
-            return rawDump.properties.first {
-                $0.key.uppercased() == expected
-            }?.values.first
+            for description in descriptions {
+                let key = "----:com.apple.iTunes:\(description)"
+                if let atom = mp4ByKey[key], atom.type == "stringList",
+                   let value = joinedValue(atom.values, fallback: atom.value) {
+                    return value
+                }
+            }
+            for atom in structured.mp4Atoms {
+                guard atom.type == "stringList", let description = atom.freeformDescription,
+                      descriptions.contains(where: {
+                          description.caseInsensitiveCompare($0) == .orderedSame
+                      }),
+                      let value = joinedValue(atom.values, fallback: atom.value) else { continue }
+                return value
+            }
+            for description in descriptions {
+                let expected = "----:com.apple.iTunes:\(description)".uppercased()
+                if let entry = rawDump.properties.first(where: { $0.key.uppercased() == expected }),
+                   let value = joinedValue(entry.values, fallback: nil) {
+                    return value
+                }
+            }
+            return nil
+        }
+
+        func freeformText(_ description: String) -> String? {
+            freeformAliasText([description])
+        }
+
+        func parsedNativeAdvisory(_ rawValue: String?) -> (advisory: ExplicitAdvisory, raw: String?)? {
+            guard let rawValue else { return nil }
+            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return (.unspecified, nil) }
+            guard let code = Int(trimmed) else { return (.unspecified, trimmed) }
+            switch code {
+            case 0: return (.notExplicit, nil)
+            case 1: return (.explicit, nil)
+            case 2: return (.clean, nil)
+            default: return (.unspecified, String(code))
+            }
         }
 
         // YEAR is read from its declared native slot with the complete stored
@@ -249,9 +296,15 @@ extension TagLibMetadataManager {
         } else if isID3 {
             // TDRC/TYER are the YEAR slots; the engine DATE projection is
             // ambiguous across TDAT/TXXX(DATE) and is not a fallback.
-            storedYear = structured.id3v2MajorVersion == 3
-                ? frameValue("TYER") ?? frameValue("TDRC")
-                : frameValue("TDRC") ?? frameValue("TYER")
+            if structured.id3v2MajorVersion == nil,
+               ["mpeg-id3", "mpeg-aac", "trueaudio"].contains(formatIdentifier) {
+                storedYear = nonEmpty(meta.year)
+            } else {
+                let id3Year = structured.id3v2MajorVersion == 3
+                    ? frameValue("TYER") ?? frameValue("TDRC")
+                    : frameValue("TDRC") ?? frameValue("TYER")
+                storedYear = id3Year ?? (formatIdentifier == "wav" ? nonEmpty(meta.year) : nil)
+            }
         } else if isASF {
             storedYear = asfText("WM/Year")
         } else {
@@ -266,7 +319,7 @@ extension TagLibMetadataManager {
             standaloneDate = freeformText("DATE")
         } else if isID3 {
             standaloneDate = frameValue("TDAT") ?? frameValue("TXXX", description: "DATE")
-                ?? firstRawValue(for: ["STANDALONEDATE"])
+                ?? (isLegacyMPEG ? nonEmpty(meta.standaloneDate) : firstRawValue(for: ["STANDALONEDATE"]))
         } else if isASF {
             standaloneDate = asfText("DATE")
         } else {
@@ -300,19 +353,25 @@ extension TagLibMetadataManager {
         // Exact MP4 target atoms take precedence over the engine PropertyMap
         // projection for the fields whose native slots changed in 2.2.
         let conductor = mp4Text("\u{00A9}con") ?? meta.conductor
-        let publisher = mp4Text("\u{00A9}pub") ?? meta.label
+        let publisher = isMP4
+            ? (mp4Text("\u{00A9}pub")
+                ?? freeformAliasText(["LABEL", "PUBLISHER"])
+                ?? meta.label)
+            : meta.label
         let contentGroup: String?
         let grouping: String?
         let work: String?
         if isMP4 {
             contentGroup = mp4Text("\u{00A9}grp")
-            grouping = mp4Text("----:com.apple.iTunes:GROUPING")
-            work = mp4Text("\u{00A9}wrk") ?? mp4Text("----:com.apple.iTunes:WORK")
-        } else if isID3 {
+                ?? freeformAliasText(["CONTENTGROUP"])
+                ?? nonEmpty(meta.contentGroup)
+            grouping = freeformAliasText(["GROUPING"])
+            work = mp4Text("\u{00A9}wrk") ?? freeformAliasText(["WORK"])
+        } else if readsID3Frames {
             contentGroup = frameValue("TIT1")
             grouping = frameValue("GRP1")
             work = frameValue("TXXX", description: "WORK")
-        } else if isNativeText {
+        } else if readsNativeText {
             contentGroup = firstRawValue(for: ["CONTENTGROUP"])
             grouping = firstRawValue(for: ["GROUPING"])
             work = firstRawValue(for: ["WORK"])
@@ -323,20 +382,32 @@ extension TagLibMetadataManager {
         }
         let asfArtists = isASF ? asfText("WM/ARTISTS") : nil
         let encodedBy = isMP4
-            ? (mp4Text("\u{00A9}enc") ?? mp4Text("----:com.apple.iTunes:ENCODEDBY"))
-            : (isID3 ? frameValue("TENC") : (isASF ? asfText("WM/EncodedBy") : (isNativeText ? firstRawValue(for: ["ENCODEDBY"]) : meta.encodedBy)))
+            ? (mp4Text("\u{00A9}enc") ?? freeformAliasText(["ENCODEDBY"]))
+            : (readsID3Frames ? frameValue("TENC") : (isASF ? asfText("WM/EncodedBy") : (readsNativeText ? firstRawValue(for: ["ENCODEDBY"]) : meta.encodedBy)))
         let encoderSettings = isMP4
-            ? (mp4Text("\u{00A9}too") ?? mp4Text("----:com.apple.iTunes:ENCODERSETTINGS") ?? mp4Text("----:com.apple.iTunes:ENCODING"))
-            : (isID3 ? frameValue("TSSE") : (isASF ? asfText("WM/EncodingSettings") : (isNativeText ? firstRawValue(for: ["ENCODING", "ENCODERSETTINGS"]) : meta.encoderSettings)))
-        let mediaType = mp4Text("----:com.apple.iTunes:MEDIA") ?? meta.mediaType
-        let itunesAlbumID = mp4Integer("plID").map(String.init) ?? meta.itunesAlbumId
+            ? (mp4Text("\u{00A9}too") ?? freeformAliasText(["ENCODERSETTINGS", "ENCODING"]))
+            : (readsID3Frames ? frameValue("TSSE") : (isASF ? asfText("WM/EncodingSettings") : (
+                readsNativeText ? firstRawValue(for: isLegacyMPEG ? ["ENCODING"] : ["ENCODING", "ENCODERSETTINGS"]) : meta.encoderSettings
+            )))
+        let mediaType = isMP4
+            ? (freeformAliasText(["MEDIA"]) ?? meta.mediaType)
+            : meta.mediaType
+        let itunesAlbumID: String? = {
+            guard isMP4 else { return meta.itunesAlbumId }
+            if let atom = mp4ByKey["plID"] {
+                return mp4Integer("plID").map(String.init) ?? nonEmpty(atom.value) ?? ""
+            }
+            return freeformAliasText(["ITUNESALBUMID"]) ?? meta.itunesAlbumId
+        }()
         let itunesArtistID = mp4Integer("atID").map(String.init) ?? meta.itunesArtistId
         let itunesCatalogID = mp4Integer("cnID").map(String.init) ?? meta.itunesCatalogId
         let itunesGenreID = mp4Integer("geID").map(String.init) ?? meta.itunesGenreId
         let itunesComposerID = mp4Integer("cmID").map(String.init) ?? ""
         let itunesCountryID = mp4Integer("sfID").map(String.init) ?? ""
         let itunesMediaType = mp4Integer("stik").map(String.init) ?? meta.itunesMediaType
-        let explicitAdvisoryRawValue = nonEmpty(meta.explicitAdvisoryRawValue as String?)
+        let nativeAdvisory = isMP4
+            ? mp4ByKey["rtng"].flatMap { parsedNativeAdvisory($0.value) }
+            : nil
         let itunesGapless = mp4Bool("pgap") ?? false
         let itunesHDVideo = mp4Bool("hdvd") ?? false
         let itunesOwner = mp4Text("ownr") ?? ""
@@ -350,8 +421,10 @@ extension TagLibMetadataManager {
         let tvSeason = mp4Integer("tvsn") ?? 0
         let tvShow = mp4Text("tvsh") ?? ""
         let tvShowSort = mp4Text("sosn") ?? ""
-        let replayGainTrackPeak = firstRawValue(for: ["REPLAYGAIN_TRACK_PEAK"]) ?? ""
-        let replayGainAlbumPeak = firstRawValue(for: ["REPLAYGAIN_ALBUM_PEAK"]) ?? ""
+        let replayGainTrackPeak = (isASF ? asfText("REPLAYGAIN_TRACK_PEAK") : nil)
+            ?? firstRawValue(for: ["REPLAYGAIN_TRACK_PEAK"]) ?? ""
+        let replayGainAlbumPeak = (isASF ? asfText("REPLAYGAIN_ALBUM_PEAK") : nil)
+            ?? firstRawValue(for: ["REPLAYGAIN_ALBUM_PEAK"]) ?? ""
         let trackNumberText = meta.trackNumberText ?? ""
         let discNumberText = meta.discNumberText ?? ""
         let needsTrackTextFallback =
@@ -390,17 +463,37 @@ extension TagLibMetadataManager {
 
         let explicitSource = explicitValueSource(
             from: rawDump,
-            fallback: meta.explicitAdvisory != .unspecified
+            fallback: nativeAdvisory != nil
+                || meta.explicitAdvisory != .unspecified
+                || meta.explicitAdvisoryRawValue != nil
         )
         let artworkSource: MetadataValueSource = (meta.artworkData as Data?) == nil ? .none : .nativeTag
-        let explicitAdvisory: ExplicitAdvisory = switch meta.explicitAdvisory {
-        case .notExplicit: .notExplicit
-        case .clean: .clean
-        case .explicit: .explicit
-        default: .unspecified
+        let explicitAdvisory: ExplicitAdvisory
+        let explicitAdvisoryRawValue: String?
+        if let nativeAdvisory {
+            explicitAdvisory = nativeAdvisory.advisory
+            explicitAdvisoryRawValue = nativeAdvisory.raw
+        } else {
+            explicitAdvisory = switch meta.explicitAdvisory {
+            case .notExplicit: .notExplicit
+            case .clean: .clean
+            case .explicit: .explicit
+            default: .unspecified
+            }
+            explicitAdvisoryRawValue = nonEmpty(meta.explicitAdvisoryRawValue)
         }
         let customFields = meta.customFields ?? [:]
         let customFieldValues = customFields.reduce(into: [String: [String]]()) { result, field in
+            if isASF {
+                let nativeValues = structured.asfAttributes
+                    .filter {
+                        $0.key.caseInsensitiveCompare(field.key) == .orderedSame &&
+                            $0.type == "string"
+                    }
+                    .map(\.value)
+                result[field.key] = nativeValues.isEmpty ? [field.value] : nativeValues
+                return
+            }
             let rawValues = rawEntry(for: field.key)?.values ?? []
             result[field.key] = rawValues.isEmpty ? [field.value] : rawValues
         }

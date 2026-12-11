@@ -90,6 +90,15 @@ struct CrossContainerTextStateTests {
             let value = try IndependentOggProbe.read(url)
             return (value.comments, value.audio)
         }
+        if url.pathExtension == "oga" {
+            // The committed .oga fixture is Ogg FLAC, which the independent
+            // Vorbis/Opus packet reader intentionally does not decode. Read the
+            // native PropertyMap through the bridge for this focused date test.
+            let structured = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+            var values: [String: [String]] = [:]
+            for property in structured.properties { values[property.key] = property.values }
+            return (values, [])
+        }
         let value = try HardeningFixture.apeState(Data(contentsOf: url))
         let items = try value.items.reduce(into: [String: [String]]()) { result, item in
             guard let text = String(data: item.value.value, encoding: .utf8) else { throw HardeningFixture.Invalid.container }

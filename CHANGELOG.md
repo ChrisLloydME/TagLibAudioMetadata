@@ -3,6 +3,33 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Write and clear tracker comments against their native name slots and IT song message storage. Verify cleared S3M and IT metadata and XM Raw and Structured comment edits.
+
+- Retain independent date owners when the first MPEG or FLAC text edit promotes legacy tags. Preserve the original secondary tag bytes.
+
+- Keep repeated ASF attribute and artwork order across save paths. Reject unrepresentable Structured requests and oversized Raw Content Description writes before staging.
+
+- Use one authoritative tag in FLAC, APE-family files and raw AAC, and keep secondary tags intact during ordinary edits. Reject writes that would expose a preserved legacy tag by emptying the primary.
+- Reject ordinary writes to primary ID3v2.2 tags before staging and preserve the original secondary ID3v2 bytes during FLAC Xiph writes.
+- Pin the r3 TagLib XCFramework with deployment version and supported-platform keys in both iOS framework slices.
+- Preserve ID3v2.3 dates and tag versions across supported embedded containers. Reject ordinary TrueAudio writes that would upgrade an existing ID3v2.3 tag.
+- Remove native ID3 frames and artwork during verified erase, including on MP2, AAC, AIFF and DSF.
+- Apply the native MP4 TV season and episode bounds to raw and structured property writes. Keep native MP4 reads authoritative over alias freeforms.
+- Remove stale MPEG grouping aliases, keep modeled ASF fields out of custom reads, and reject unsupported WAV, ASF and tracker write requests.
+- Persist scalar edits and honor explicit array clearing in structured ID3 text frames. Reject frame IDs that do not match the selected codec.
+- Route WAV structured property edits to their existing owners and retain the RIFF INFO year when an ID3v2 tag has no year.
+- Skip blank and opaque MP4 aliases when resolving text fallbacks.
+- Retain repeated ASF attributes in Structured writes and preserve unchanged ASF custom and MP3 TXXX arrays through Low-Level scalar edits.
+- Enforce strict `ID3v2 > APEv2 > ID3v1` precedence on MPEG (MP3/MP2) and `ID3v2 > ID3v1` precedence on TrueAudio so secondary tags cannot override or leak into ID3v2 reads, reject deletions that would leave primary ID3v2 empty while preserving a non-empty secondary tag, and expose ID3v1-only TrueAudio years consistently.
+- Rank canonical native ID3v2 frames (`TPUB`, `TPE3`, `TSRC`, `UFID`, and `TRCK`/`TPOS`/`MVIN` slash totals) ahead of synonymous `TXXX` aliases regardless of physical frame order.
+- Reject WAV Basic and Typed field deletions before staging whenever RIFF INFO currently supplies the field (`INAM`, `IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `IMUS`, `IPRT`, `ICRD`), while preserving ID3-only deletions and Raw/Structured INFO editing.
+- Clear `StructuredID3v2Frame.values` whenever `value` is assigned `""` (including frames constructed with `values` only), preserve multi-value arrays and `TXXX` payloads when reassigning an unchanged display summary, and reject duplicate normalized keys in `StructuredMetadata.properties` before staging across Swift and Bridge entry points.
+- Replace the unreachable UTF-8 `©lyr` check in `ExtractMP4Metadata` with the Latin-1 atom key and cover native `©lyr` coexistence with a `LYRICS` freeform atom.
+
 ## [0.8.4] - 2026-11-30
 
 Released from source `5ec8ab9`, which merges the MP4 editor and preservation work; see [Status](docs/operations/STATUS.md) for the latest recorded evidence and its limits. The release adds public editor API without removing any public signature, and keeps mapping contract 2.2 and the TagLib 2.3.1-r2 binary. MP4 saves now preserve untouched `ilst` atoms byte-for-byte or reject before commit; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4).
