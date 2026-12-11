@@ -270,7 +270,7 @@ internal enum MetadataFileTransaction {
         let result: Result
         do {
             result = try operation(temporaryURL)
-        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && (error.code == 9285 || error.code == 9286) {
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && [9285, 9286, 9291].contains(error.code) {
             throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
         }
         try MetadataProjectionReader.validateReadableAudioFile(at: temporaryURL)

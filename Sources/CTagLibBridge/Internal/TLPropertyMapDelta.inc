@@ -578,19 +578,6 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Targeted property-map mutation", NO)
 }
 
-+ (nullable NSNumber *)hasWAVInfoYearAtURL:(NSURL *)fileURL error:(NSError **)error
-{
-    try {
-    TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::RIFF::WAV::File wav(fileURL.path.fileSystemRepresentation, false);
-    if (!wav.isValid()) {
-        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect the RIFF INFO year");
-        return nil;
-    }
-    return @(wav.hasInfoTag() && TrimmedStringOrNil(TagStringToNSString(wav.InfoTag()->fieldText("ICRD"))) != nil);
-    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO year lookup", nil)
-}
-
 + (nullable NSSet<NSString *> *)wavInfoPropertyKeysAtURL:(NSURL *)fileURL error:(NSError **)error
 {
     try {

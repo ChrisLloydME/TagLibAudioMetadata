@@ -185,26 +185,27 @@ struct MPEGTrueAudioID3v1Tests {
             #expect(stageFlag.staged == false)
             #expect(try Data(contentsOf: url) == original)
 
-            // Raw delta & full replacement (even unverified) must reject rather than switch to ID3v1.
-            #expect(throws: (any Error).self) {
-                try TagLibMetadataManager.applyRawMetadataPatch(
-                    RawMetadataPatch(removingKeys: ["TITLE"]),
-                    to: url
+            // These facade routes may depend on the final native frame set.
+            try Self.expectUnsupportedPolicy {
+                try TagLibMetadataManager.applyRawMetadataPatch(.init(removingKeys: ["TITLE"]), to: url)
+            }
+            #expect(try Data(contentsOf: url) == original)
+
+            try Self.expectUnsupportedPolicy {
+                try TagLibMetadataManager.writeRawMetadataPropertyMapWithVerification(
+                    [:], to: url, verifyAfterWrite: false
                 )
             }
             #expect(try Data(contentsOf: url) == original)
 
-            #expect(throws: (any Error).self) {
+            try Self.expectUnsupportedPolicy {
                 try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(
-                    [:],
-                    to: url,
-                    verifyAfterWrite: false
+                    [:], to: url, verifyAfterWrite: false
                 )
             }
             #expect(try Data(contentsOf: url) == original)
 
-            // Structured empty frame removal (even unverified) must reject.
-            #expect(throws: (any Error).self) {
+            try Self.expectUnsupportedPolicy {
                 try TagLibMetadataManager.writeStructuredMetadataWithVerification(
                     StructuredMetadata(id3v2Frames: [
                         .init(frameID: "TIT2", type: "text", values: []),
@@ -226,6 +227,42 @@ struct MPEGTrueAudioID3v1Tests {
             #expect(eraseResult.warnings.isEmpty)
             let erasedBytes = try Data(contentsOf: url)
             #expect(erasedBytes == audio)
+        }
+    }
+
+    private static func expectUnsupportedPolicy(_ write: () throws -> Void) throws {
+        do {
+            try write()
+            Issue.record("Expected unsupportedWritePolicy")
+        } catch TagLibManagerError.unsupportedWritePolicy {}
+    }
+
+    @Test(arguments: Format.allCases)
+    func numberTextRejectsLastFrameClearBeforeStaging(_ format: Format) throws {
+        let (ext, name) = format.fixture
+        try HardeningFixture.withCopy(ext, name: name) { url in
+            let audio = Self.stripAllTags(try Data(contentsOf: url))
+            let footer = Self.makeID3v1()
+            let original = HardeningFixture.id3(Self.utf8Frame("TRCK", "4")) + audio + footer
+            try original.write(to: url)
+            let stage = StageFlag()
+            try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                try Self.expectUnsupportedPolicy {
+                    try TagLibMetadataManager.writeTrackNumberText(
+                        "", discNumberText: nil, to: url, verifyAfterWrite: false
+                    )
+                }
+            }
+            #expect(!stage.staged)
+            #expect(try Data(contentsOf: url) == original)
+
+            try TagLibMetadataManager.writeTrackNumberText("", discNumberText: "2", to: url)
+            let id3 = try ContractID3Oracle.read(url)
+            #expect(id3.frame("TRCK") == nil)
+            #expect(id3.frame("TPOS")?.payload.dropFirst() == Data("2".utf8))
+            let after = try Data(contentsOf: url)
+            #expect(after.suffix(128) == footer)
+            #expect(Self.stripAllTags(after) == audio)
         }
     }
 

@@ -4,6 +4,7 @@
 
 #include <exception>
 #include <mutex>
+#include <stdexcept>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -16,10 +17,18 @@ void SetTagLibBridgeExceptionError(NSError * _Nullable * _Nullable error,
 
 typedef BOOL (^TagLibFileMutationCoordinationBlock)(NSError *_Nullable *_Nullable error);
 
+class TagLibUnsupportedWritePolicy : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
 #define TAGLIB_BRIDGE_SERIAL_GUARD() \
     std::lock_guard<std::recursive_mutex> tagLibBridgeSerialGuard(TagLibBridgeMutex())
 
 #define TAGLIB_BRIDGE_CATCH_WITH_ERROR(ERROR_POINTER, OPERATION, FALLBACK) \
+    } catch (const TagLibUnsupportedWritePolicy &exception) { \
+        SetTagLibBridgeExceptionError(ERROR_POINTER, OPERATION, exception.what(), 9291); \
+        return FALLBACK; \
     } catch (const std::exception &exception) { \
         SetTagLibBridgeExceptionError(ERROR_POINTER, OPERATION, exception.what(), 9000); \
         return FALLBACK; \

@@ -452,6 +452,19 @@ extension TagLibMetadataManager {
         return ResolvedNumberTextPairs(track: track, disc: disc)
     }
 
+    nonisolated static func validateNumberTextDoesNotEmptyPrimaryID3v2(
+        _ numberText: MetadataNumberTextPatch,
+        at url: URL
+    ) throws {
+        guard try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue else { return }
+        try validatePatchDoesNotEmptyPrimaryID3v2(
+            patch: MetadataPatch(numberText: numberText),
+            validatedPatch: ValidatedMetadataPatch(fields: [:], customFields: [:]),
+            fieldStorage: [:],
+            at: url
+        )
+    }
+
     nonisolated private static func validatePatchDoesNotEmptyPrimaryID3v2(
         patch: MetadataPatch,
         validatedPatch: ValidatedMetadataPatch,

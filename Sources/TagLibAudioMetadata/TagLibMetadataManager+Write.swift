@@ -232,10 +232,8 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.fileChanged
         }
         let preflightSnapshot = try readSnapshot(from: url)
-        _ = try resolveNumberTextPairs(
-            MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText),
-            from: preflightSnapshot, fileURL: url
-        )
+        let numberText = MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText)
+        _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url,
@@ -244,13 +242,13 @@ extension TagLibMetadataManager {
                 if ext == "wav", normalizedTrimmed(trackNumberText).isEmpty {
                     try rejectWAVTrackClear(infoKeys: TagLibMetadataExtractor.wavInfoPropertyKeys(at: url))
                 }
+                try validateNumberTextDoesNotEmptyPrimaryID3v2(numberText, at: url)
             }
         ) { mutationURL in
             let before = try readSnapshot(from: mutationURL)
             let beforeInventory = numberingInventory(from: before)
             let resolved = try resolveNumberTextPairs(
-                MetadataNumberTextPatch(trackNumberText: trackNumberText, discNumberText: discNumberText),
-                from: before, fileURL: mutationURL
+                numberText, from: before, fileURL: mutationURL
             )
 
             if resolved.track != nil || resolved.disc != nil {

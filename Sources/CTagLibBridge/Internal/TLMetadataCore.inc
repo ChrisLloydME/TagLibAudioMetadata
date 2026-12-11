@@ -677,7 +677,7 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
     if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
         auto *id3v2 = mpeg->ID3v2Tag(false);
         if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryMPEGTag(mpeg)) {
-            throw std::runtime_error(
+            throw TagLibUnsupportedWritePolicy(
                 "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary APEv2 or ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
             );
         }
@@ -688,7 +688,7 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
     if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
         auto *id3v2 = tta->ID3v2Tag(false);
         if ((!id3v2 || id3v2->isEmpty()) && HasNonEmptySecondaryTrueAudioTag(tta)) {
-            throw std::runtime_error(
+            throw TagLibUnsupportedWritePolicy(
                 "Cannot leave the primary ID3v2 tag empty while preserving non-empty secondary ID3v1 metadata; keep at least one ID3v2 field or erase all tags explicitly"
             );
         }
