@@ -809,10 +809,14 @@ extension TagLibMetadataManager {
             _ = try resolveNumberTextPairs(numberText, from: preflightSnapshot, fileURL: url)
         }
 
+        var xmCommentProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url,
             expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if formatIdentifier == "xm", let comment = validatedPatch.fields[.comment] {
+                    xmCommentProjection = try XMCommentSlots.projectedComment(comment.propertyMapValues.first ?? "", at: url)
+                }
                 if ext == "wav" {
                     try validateWAVDeletionDoesNotResurfaceInfo(
                         patch: patch,
@@ -1345,6 +1349,12 @@ extension TagLibMetadataManager {
                                 projectionKey.caseInsensitiveCompare($0.key) == .orderedSame
                             }?.values ?? []
                     }
+                }
+                if field == .comment, let xmCommentProjection {
+                    if actual != [xmCommentProjection] || afterBasic.comment != (value.propertyMapValues.first ?? "") {
+                        warnings.append("Patched XM comment differs from its fixed-slot readback.")
+                    }
+                    continue
                 }
                 if MetadataFieldRegistry.schema(for: field)?.acceptedPatchValueKinds.contains(.text) == true,
                    let semantic = basicProjectionValue(for: field, metadata: afterBasic) {

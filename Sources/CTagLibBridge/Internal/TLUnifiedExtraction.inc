@@ -374,6 +374,14 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     } else if (format == TLTagFileFormatXM) {
         if (auto *file = dynamic_cast<TagLib::XM::File *>(baseFile)) {
             openedExpectedType = true; applyCommon(file); basic.codec = @"XM";
+            if (wantsBasic) {
+                NSString *comment = TagStringToNSString(file->tag()->comment());
+                NSUInteger length = comment.length;
+                // Empty trailing name slots are indistinguishable from
+                // trailing blank lines. Keep all other line content.
+                while (length > 0 && [comment characterAtIndex:length - 1] == '\n') --length;
+                basic.comment = length > 0 ? [comment substringToIndex:length] : nil;
+            }
         }
     }
 
