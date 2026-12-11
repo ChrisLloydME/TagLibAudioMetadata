@@ -151,7 +151,11 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             if (wantsBasic) {
                 auto *authority = AuthoritativeReadTag(file);
                 if (auto *id3 = dynamic_cast<TagLib::ID3v2::Tag *>(authority)) ExtractID3v2Metadata(id3, basic);
-                else if (auto *ape = dynamic_cast<TagLib::APE::Tag *>(authority)) ExtractAPEMetadata(ape, basic);
+                else if (auto *ape = dynamic_cast<TagLib::APE::Tag *>(authority)) {
+                    ExtractAPEMetadata(ape, basic);
+                    basic.year = FirstStringFromProperty(commonProperties, { "YEAR" }, true);
+                    basic.standaloneDate = FirstStringFromProperty(commonProperties, { "DATE" }, true);
+                }
             }
             if (file->hasID3v2Tag()) {
                 if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
@@ -185,7 +189,12 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"FLAC";
-            if (wantsBasic && file->xiphComment()) ExtractXiphCommentMetadata(file->xiphComment(), basic);
+            if (wantsBasic && NonEmptyTag(file->xiphComment())) {
+                ExtractXiphCommentMetadata(file->xiphComment(), basic);
+            } else if (wantsBasic && LegacyFLACID3Tag(file)) {
+                basic.year = FirstStringFromProperty(commonProperties, { "YEAR" }, true);
+                basic.standaloneDate = FirstStringFromProperty(commonProperties, { "DATE" }, true);
+            }
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
             if (wantsBasic) ExtractFLACPicture(file, basic);
             if (wantsStructured) AppendStructuredComplexPictures(file, @"flac", artworkOut);

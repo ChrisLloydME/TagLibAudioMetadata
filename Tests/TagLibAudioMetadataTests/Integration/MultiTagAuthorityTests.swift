@@ -145,6 +145,96 @@ struct MultiTagAuthorityTests {
         }
     }
 
+    @Test func firstAACEditMigratesID3v1YearWithoutDate() throws {
+        try ContractFixture.withCopy("aac") { url in
+            let audio = try Sample.make(.aac, at: url).source
+            let footer = Self.legacyFooter(year: "1987")
+            try (audio + footer).write(to: url)
+            func checkDates() throws {
+                let low = try TagLibMetadataExtractor.extractMetadata(from: url)
+                let facade = try TagLibMetadataManager.readMetadataResult(from: url)
+                #expect(low.year == "1987")
+                #expect(low.standaloneDate == nil)
+                #expect(facade.year == "1987")
+                #expect(facade.date.isEmpty)
+            }
+            try checkDates()
+            try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            try checkDates()
+            let bytes = try Data(contentsOf: url)
+            let frames = try HardeningFixture.frames(bytes)
+            #expect(frames["TDRC"] == [Data([3]) + Data("1987".utf8)])
+            #expect(frames["TXXX"] == nil)
+            #expect(bytes.suffix(audio.count + footer.count) == audio + footer)
+        }
+    }
+
+    @Test(arguments: [3, 4])
+    func firstFLACEditMigratesLiteralID3DateOwners(version: Int) throws {
+        try ContractFixture.withCopy("flac") { url in
+            let source = try Self.splitID3(Data(contentsOf: url)).body
+            let audio = try Self.rewriteFlacComments(source, fields: [:])
+            let year = version == 3 ? "1997" : "1997-11-08"
+            let date = version == 3 ? "0811" : nil
+            func frame(_ id: String, _ text: String) throws -> Data {
+                let payload = Data([0]) + Data(text.utf8)
+                return version == 3 ? ContractID3Seed.frame(id, payload) : try ContractID3Seed.v24Frame(id, payload)
+            }
+            var frames = [try frame("TIT2", "Legacy"), try frame(version == 3 ? "TYER" : "TDRC", year)]
+            if let date { frames.append(try frame("TDAT", date)) }
+            let prefix = try ContractID3Seed.tag(frames.reduce(into: Data()) { $0 += $1 }, version: version)
+            try (prefix + audio).write(to: url)
+            func checkDates() throws {
+                let low = try TagLibMetadataExtractor.extractMetadata(from: url)
+                let facade = try TagLibMetadataManager.readSnapshot(from: url)
+                #expect(low.year == year)
+                #expect(low.standaloneDate == date)
+                #expect(facade.basic.year == year)
+                #expect(facade.basic.date == (date ?? ""))
+                #expect(facade.structured.id3v2MajorVersion == nil)
+            }
+            try checkDates()
+            if version == 4 {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(properties: [.init(key: "TITLE", values: ["Edited"])]), to: url, includeProperties: true
+                )
+            } else {
+                try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            }
+            try checkDates()
+            let parts = try Self.splitID3(Data(contentsOf: url))
+            #expect(parts.tag == prefix)
+            let native = try IndependentFLACProbe.read(parts.body)
+            #expect(native.comments["YEAR"] == [year])
+            #expect(native.comments["DATE"] == date.map { [$0] })
+            #expect(native.comments["TITLE"] == ["Edited"])
+            #expect(native.audio == (try IndependentFLACProbe.read(audio)).audio)
+        }
+    }
+
+    @Test func ambiguousFLACDatePromotionRejectsBeforeStaging() throws {
+        try ContractFixture.withCopy("flac") { url in
+            let source = try Self.splitID3(Data(contentsOf: url)).body
+            let audio = try Self.rewriteFlacComments(source, fields: [:])
+            let frames = [
+                ContractID3Seed.frame("TYER", Data([0]) + Data("1997".utf8)),
+                ContractID3Seed.frame("TDAT", Data([0]) + Data("0811".utf8)),
+                ContractID3Seed.frame("TXXX", Data([0]) + Data("DATE\0other".utf8)),
+            ]
+            let before = try ContractID3Seed.tag(frames.reduce(into: Data()) { $0 += $1 }, version: 3) + audio
+            try before.write(to: url)
+            let stage = StageFlag()
+            try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                do {
+                    try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+                    Issue.record("Ambiguous FLAC date migrated")
+                } catch TagLibManagerError.unsupportedWritePolicy {}
+            }
+            #expect(!stage.staged)
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
     @Test(arguments: Layout.allCases)
     func primaryReadsDeletionsAndBridgeReplayShareOwnership(_ layout: Layout) throws {
         try ContractFixture.withCopy(layout.rawValue, name: layout.fixtureName) { url in

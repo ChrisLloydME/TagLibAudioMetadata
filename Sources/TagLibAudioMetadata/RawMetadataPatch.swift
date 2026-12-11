@@ -57,18 +57,35 @@ extension TagLibMetadataManager {
     }
 
     nonisolated static func verifyRawMetadataDelta(
-        _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump
+        _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump,
+        promotedDates: [String: [String]]? = nil
     ) throws {
         var expected = exactPropertyValues(before)
         for key in patch.removingKeys { expected.removeValue(forKey: key) }
         for (key, entries) in patch.valuesToSet { expected[key] = entries }
-        let actual = exactPropertyValues(after)
+        var actual = exactPropertyValues(after)
+        if let promotedDates {
+            actual["YEAR"] = promotedDates["YEAR"]
+            actual["DATE"] = promotedDates["DATE"]
+        }
         let mismatches = Set(expected.keys).union(actual.keys).sorted().filter { expected[$0] != actual[$0] }
         guard mismatches.isEmpty else {
             throw TagLibManagerError.verificationFailed(
                 mismatches.map { "PropertyMap field \($0) differs from the requested delta." }
             )
         }
+    }
+
+    nonisolated static func promotedMPEGDateValues(_ metadata: StructuredMetadata) -> [String: [String]] {
+        var dates: [String: [String]] = [:]
+        for frame in metadata.id3v2Frames {
+            if frame.frameID == "TDRC" {
+                dates["YEAR", default: []].append(contentsOf: frame.values)
+            } else if frame.frameID == "TXXX", frame.description == "DATE" {
+                dates["DATE", default: []].append(contentsOf: frame.values)
+            }
+        }
+        return dates
     }
 
     /// Applies one raw delta and verifies the complete visible PropertyMap before
@@ -109,9 +126,18 @@ extension TagLibMetadataManager {
         }
 
         guard verify else { return }
+        var promotedDates: [String: [String]]?
+        if ["mpeg-id3", "mpeg-aac"].contains(capability(forExtension: url.pathExtension)?.identifier ?? ""),
+           let beforeStructured, beforeStructured.id3v2MajorVersion == nil,
+           before.properties.contains(where: { $0.key == "YEAR" || $0.key == "DATE" }) {
+            let afterStructured = try readStructuredMetadataResult(from: url)
+            if afterStructured.id3v2MajorVersion != nil {
+                promotedDates = promotedMPEGDateValues(afterStructured)
+            }
+        }
         try verifyRawMetadataDelta(
             RawMetadataPatch(valuesToSet: replacements, removingKeys: removals),
-            before: before, after: rawMetadataResult(from: url)
+            before: before, after: rawMetadataResult(from: url), promotedDates: promotedDates
         )
     }
 

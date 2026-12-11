@@ -855,6 +855,8 @@ extension TagLibMetadataManager {
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url,
             expectedVersion: expectedVersion,
+            promotesLegacyFLACText: !validatedPatch.fields.isEmpty || !validatedPatch.customFields.isEmpty
+                || patch.explicitAdvisory != nil || patch.numberText != nil,
             validateBeforeStaging: {
                 if formatIdentifier == "asf", case .replace(let artwork) = patch.artwork {
                     try validateASFStructuredWrite(bridgePayload(
@@ -1269,6 +1271,12 @@ extension TagLibMetadataManager {
             }
             let beforeValues = exactPropertyValues(before.raw)
             let afterValues = exactPropertyValues(afterRaw)
+            let promotedMPEG = ["mpeg-id3", "mpeg-aac"].contains(formatIdentifier)
+                && before.structured.id3v2MajorVersion == nil && afterStructured.id3v2MajorVersion != nil
+            if promotedMPEG {
+                // Compare the independent owners below. ID3's engine map uses DATE for TDRC as well.
+                intentionallyChangedKeys.formUnion(["YEAR", "DATE"])
+            }
             for key in Set(beforeValues.keys).union(afterValues.keys) {
                 // MP4 may expose a known field through its freeform alias.
                 let unqualified = key.hasPrefix("----:COM.APPLE.ITUNES:")
@@ -1324,6 +1332,14 @@ extension TagLibMetadataManager {
                     }
                     // Creating the first rich tag promotes an existing ID3v1
                     // YEAR into ID3v2; it is the same semantic native value.
+                    if promotedMPEG && (field == .year || field == .standaloneDate) {
+                        let key = field == .year ? "YEAR" : "DATE"
+                        let migrated = promotedMPEGDateValues(afterStructured)[key] ?? []
+                        if (beforeValues[key] ?? []) != migrated {
+                            warnings.append("Migrated MPEG date field \(key) differs after save.")
+                        }
+                        continue
+                    }
                     let promotedLegacyYear = field == .year && before.structured.id3v2Frames.isEmpty
                         && before.raw.properties.first(where: { $0.key == "DATE" })?.values == [afterBasic.year]
                     if !promotedLegacyYear, before.structured.id3v2Frames.filter(owned) != afterStructured.id3v2Frames.filter(owned) {

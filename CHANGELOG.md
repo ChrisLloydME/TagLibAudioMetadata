@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Retain independent date owners when the first MPEG or FLAC text edit promotes legacy tags. Preserve the original secondary tag bytes.
+
 - Keep repeated ASF attribute and artwork order across save paths. Reject unrepresentable Structured requests and oversized Raw Content Description writes before staging.
 
 - Use one authoritative tag in FLAC, APE-family files and raw AAC, and keep secondary tags intact during ordinary edits. Reject writes that would expose a preserved legacy tag by emptying the primary.

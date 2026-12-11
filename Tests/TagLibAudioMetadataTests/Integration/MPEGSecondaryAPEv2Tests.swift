@@ -47,6 +47,37 @@ struct MPEGSecondaryAPEv2Tests {
         }
     }
 
+    @Test(arguments: ["mp3", "mp2", "aac"], [false, true])
+    func firstEditMigratesIndependentAPEDates(ext: String, withYear: Bool) throws {
+        try Self.withMPEGCopy(ext) { url, audio in
+            var fields = ["Title": "Legacy", "DATE": "2001-02-03"]
+            if withYear { fields["YEAR"] = "1997" }
+            let secondary = try Self.apeTagBytes(fields)
+            try (audio + secondary).write(to: url)
+            func checkDates() throws {
+                let low = try TagLibMetadataExtractor.extractMetadata(from: url)
+                let facade = try TagLibMetadataManager.readMetadataResult(from: url)
+                #expect(low.year == fields["YEAR"])
+                #expect(low.standaloneDate == fields["DATE"])
+                #expect(facade.year == (fields["YEAR"] ?? ""))
+                #expect(facade.date == fields["DATE"])
+            }
+            try checkDates()
+            if ext == "mp2" {
+                try TagLibMetadataManager.applyRawMetadataPatch(.init(valuesToSet: ["TITLE": ["Edited"]]), to: url)
+            } else {
+                try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            }
+            try checkDates()
+            let bytes = try Data(contentsOf: url)
+            let frames = try HardeningFixture.frames(bytes)
+            #expect(Self.decodedTextFrame(frames, "TIT2") == "Edited")
+            #expect(Self.decodedTextFrame(frames, "TDRC") == fields["YEAR"])
+            #expect(Self.decodedTextFrame(frames, "TXXX") == "DATE\0" + fields["DATE"]!)
+            #expect(bytes.suffix(audio.count + secondary.count) == audio + secondary)
+        }
+    }
+
     @Test(arguments: ["mp3", "mp2"])
     func canonicalID3v2WinsOverSecondaryAPEv2AndPreservesAPEBytes(ext: String) throws {
         try Self.withMPEGCopy(ext) { url, audio in

@@ -126,6 +126,89 @@ static BOOL ValidateDirectID3Write(NSURL * _Nullable fileURL,
     return NO;
 }
 
+static void OverlayExactAPEDates(TagLib::PropertyMap &properties, const TagLib::APE::Tag &tag)
+{
+    for (const char *key : { "YEAR", "DATE" }) {
+        properties.erase(key);
+        const auto item = tag.itemListMap().value(key);
+        if (item.type() == TagLib::APE::Item::Text && !item.values().isEmpty()) {
+            properties.replace(key, item.values());
+        }
+    }
+}
+
+static TagLib::ID3v2::Tag *LegacyFLACID3Tag(TagLib::File *file)
+{
+    return dynamic_cast<TagLib::FLAC::File *>(file)
+        ? dynamic_cast<TagLib::ID3v2::Tag *>(AuthoritativeReadTag(file)) : nullptr;
+}
+
+static TagLib::PropertyMap LegacyFLACID3Dates(TagLib::File *file, bool forPromotion = false)
+{
+    TagLib::PropertyMap dates;
+    auto *tag = LegacyFLACID3Tag(file);
+    if (!tag) return dates;
+
+    bool faithful = true;
+    auto add = [&](const char *key, const TagLib::StringList &values) {
+        if (dates.contains(key) || values.isEmpty()) faithful = false;
+        for (const auto &value : values) {
+            if (value.isEmpty() || value.data(TagLib::String::UTF8).find('\0') >= 0) faithful = false;
+        }
+        if (!dates.contains(key) && !values.isEmpty()) dates.replace(key, values);
+    };
+    const bool legacy = tag->header()->majorVersion() == 3;
+    if (legacy) {
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:file->name() isDirectory:NO relativeToURL:nil];
+        NSArray *frames = LiteralV23DateFrames(url, nullptr, true);
+        if (!frames) faithful = false;
+        for (NSDictionary *frame in frames) {
+            NSString *id = frame[@"id"];
+            const char *key = nullptr;
+            if ([id isEqualToString:@"TYER"] || [id isEqualToString:@"TDRC"]) key = "YEAR";
+            else if ([id isEqualToString:@"TDAT"]) key = "DATE";
+            else if ([id isEqualToString:@"TORY"] || [id isEqualToString:@"TDOR"]) key = "ORIGINALDATE";
+            else if ([id isEqualToString:@"TDRL"]) key = "RELEASEDATE";
+            else { faithful = false; continue; }
+            TagLib::StringList values;
+            for (NSString *value in (NSArray *)frame[@"values"]) {
+                if ([value containsString:@"\0"]) faithful = false;
+                values.append(NSStringToTagString(value));
+            }
+            add(key, values);
+        }
+    } else {
+        for (const auto &[id, key] : { std::pair("TDRC", "YEAR"), std::pair("TDOR", "ORIGINALDATE"),
+                                      std::pair("TDRL", "RELEASEDATE") }) {
+            for (auto *frame : tag->frameList(id)) {
+                if (auto *text = dynamic_cast<TagLib::ID3v2::TextIdentificationFrame *>(frame)) add(key, text->fieldList());
+                else faithful = false;
+            }
+        }
+    }
+    for (auto *frame : tag->frameList("TXXX")) {
+        auto *text = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame *>(frame);
+        if (!text) continue;
+        const auto key = text->description().upper();
+        if (key != "DATE" && key != "YEAR" && key != "ORIGINALDATE" && key != "RELEASEDATE") continue;
+        auto values = text->fieldList();
+        if (!values.isEmpty() && values.front() == text->description()) values.erase(values.begin());
+        add(key.toCString(), values);
+    }
+    if (forPromotion && (!faithful || tag->header()->majorVersion() < 3)) {
+        throw TagLibUnsupportedWritePolicy("Cannot faithfully migrate the FLAC ID3 date owners to Xiph");
+    }
+    return dates;
+}
+
+static void ValidateLegacyFLACDatePromotion(NSURL *url)
+{
+    if (DetectTagFileFormat(url) != TLTagFileFormatFLAC) return;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FLAC::File file(url.path.fileSystemRepresentation, false);
+    LegacyFLACID3Dates(&file, true);
+}
+
 // WAV has independent RIFF INFO and ID3v2 surfaces. TagLib's File::properties()
 // switches wholesale to ID3v2 once a tag exists, hiding unrelated INFO fields.
 // Present their union, with explicit ID3v2 values taking precedence per key.
@@ -142,7 +225,9 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
         }
         return properties;
     }
-    TagLib::PropertyMap properties = file->properties();
+    auto *authority = AuthoritativeReadTag(file);
+    const bool mpeg = dynamic_cast<TagLib::MPEG::File *>(file) != nullptr;
+    TagLib::PropertyMap properties = mpeg && authority ? authority->properties() : file->properties();
     // The engine projection omits a small set of independent target keys.
     // Expose only those exact native keys; mapping TRACK/DISC or other aliases
     // twice would make a raw delta look changed on every unrelated save.
@@ -174,7 +259,13 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
                 appendIfWanted(item.key(), item.values());
             }
         }
-    } else if (dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
+    } else if (mpeg && dynamic_cast<TagLib::APE::Tag *>(authority)) {
+        OverlayExactAPEDates(properties, *static_cast<TagLib::APE::Tag *>(authority));
+    } else if (LegacyFLACID3Tag(file)) {
+        for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) properties.erase(key);
+        const auto dates = LegacyFLACID3Dates(file);
+        for (const auto &[key, values] : dates) properties.replace(key, values);
+    } else if (mpeg || dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
         const auto year = AuthoritativeID3v1Year(file);
         if (!year.isEmpty()) {
             properties.erase("DATE");
@@ -184,16 +275,49 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
     return properties;
 }
 
-// Creating a preferred tag must not shadow metadata that only exists in a
-// secondary tag. Promote the visible map once; keep the secondary bytes intact.
+// A delta on a legacy-only file merges against the real date owners.
+static TagLib::PropertyMap EditableMetadataProperties(TagLib::File *file)
+{
+    if (LegacyFLACID3Tag(file)) return VisibleMetadataProperties(file);
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file);
+        mpeg && !NonEmptyTag(mpeg->ID3v2Tag(false))) return VisibleMetadataProperties(file);
+    return file->properties();
+}
+
+static bool MPEGUsesLegacyDates(TagLib::MPEG::File &file)
+{
+    const auto *authority = AuthoritativeReadTag(&file);
+    return NonEmptyTag(authority) && !dynamic_cast<const TagLib::ID3v2::Tag *>(authority);
+}
+
+static void SetMPEGLegacyProperties(TagLib::ID3v2::Tag &tag, TagLib::PropertyMap properties)
+{
+    const auto year = properties.value("YEAR");
+    const auto date = properties.value("DATE");
+    properties.erase("YEAR");
+    properties.erase("DATE");
+    if (!tag.setProperties(properties).isEmpty()) {
+        throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy MPEG metadata to ID3v2");
+    }
+    if (!year.isEmpty()) {
+        auto *frame = new TagLib::ID3v2::TextIdentificationFrame("TDRC", TagLib::String::UTF8);
+        frame->setText(year);
+        tag.addFrame(frame);
+    }
+    if (!date.isEmpty()) {
+        auto *frame = new TagLib::ID3v2::UserTextIdentificationFrame("DATE", date, TagLib::String::UTF8);
+        tag.addFrame(frame);
+    }
+}
+
+// Promote the authoritative tag only once. The secondary bytes stay intact.
 static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
 {
-    if (file.hasID3v2Tag()) return file.ID3v2Tag();
-    const TagLib::PropertyMap legacy = file.properties();
-    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
-    if (!tag->setProperties(legacy).isEmpty()) {
-        throw std::runtime_error("Cannot faithfully promote legacy MPEG metadata to ID3v2");
-    }
+    auto *existing = file.ID3v2Tag(false);
+    if (NonEmptyTag(existing) || !MPEGUsesLegacyDates(file)) return file.ID3v2Tag(true);
+    const auto legacy = VisibleMetadataProperties(&file);
+    auto *tag = file.ID3v2Tag(true);
+    SetMPEGLegacyProperties(*tag, legacy);
     return tag;
 }
 

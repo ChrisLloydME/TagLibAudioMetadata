@@ -1283,6 +1283,7 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
                     ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false);
             }
         }
+        if (propertyValues.count > 0) ValidateLegacyFLACDatePromotion(fileURL);
         if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"structured metadata", mutationError)) return NO;
@@ -1304,7 +1305,7 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
             return NO;
         }
         if (propertyValues) {
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
+            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(EditableMetadataProperties(&file), propertyValues));
         }
         TagLib::ID3v2::Tag *tag = PrepareMPEGID3v2Tag(file);
         UpsertID3v2StructuredFrames(tag, frames);
@@ -1560,7 +1561,7 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
         if (propertyValues) {
             SetStructuredPropertiesPreservingNativeDates(
                 file,
-                MergedRawPropertyMapValues(file->properties(), propertyValues),
+                MergedRawPropertyMapValues(EditableMetadataProperties(file), propertyValues),
                 propertyValues
             );
         }

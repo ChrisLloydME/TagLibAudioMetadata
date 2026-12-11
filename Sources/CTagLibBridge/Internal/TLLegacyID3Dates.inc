@@ -1,5 +1,5 @@
 // Literal legacy date evidence, before TagLib's TYER+TDAT normalization.
-static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSURL *url, NSError **error)
+static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSURL *url, NSError **error, bool includeRecordingTime = false)
 {
     NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!data) return nil;
@@ -100,7 +100,7 @@ static NSArray<NSDictionary<NSString *, NSObject *> *> *LiteralV23DateFrames(NSU
         NSString *identifier = [[NSString alloc] initWithBytes:bytes + offset length:4 encoding:NSASCIIStringEncoding];
         const uint64_t length = integer(offset + 4, 4);
         if (length > end - offset - 10) return fail();
-        if ([owners containsObject:identifier]) {
+        if ([owners containsObject:identifier] || (includeRecordingTime && [identifier isEqualToString:@"TIME"])) {
             // ID3v2.3 status flags (0x80 tag-alter, 0x40 file-alter,
             // 0x20 read-only) describe the frame's handling, not its payload.
             // The format byte's compression (0x80) and encryption (0x40) bits

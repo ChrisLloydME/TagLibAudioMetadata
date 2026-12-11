@@ -128,12 +128,17 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
         // An exact native edit can be the first write to the preferred tag.
         // Carry forward the effective legacy fields before applying the delta.
         auto *primary = xiph ? static_cast<TagLib::Tag *>(xiph) : static_cast<TagLib::Tag *>(ape);
-        auto properties = file->properties();
+        auto properties = EditableMetadataProperties(file);
+        const auto flacDates = LegacyFLACID3Dates(file, true);
+        for (const char *key : { "YEAR", "DATE" }) {
+            if (flacDates.contains(key)) properties.erase(key);
+        }
         const auto legacyYear = AuthoritativeID3v1Year(file);
         if (!legacyYear.isEmpty()) properties.erase("DATE");
         if (!primary->setProperties(properties).isEmpty()) {
             throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy metadata to the primary tag");
         }
+        if (!flacDates.isEmpty()) SetExactNativeDateKeys(file, flacDates);
         if (!legacyYear.isEmpty()) {
             TagLib::PropertyMap promoted;
             promoted.replace("YEAR", legacyYear);
@@ -529,7 +534,7 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
         return YES;
     }
 
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     for (NSString *key in keysToRemove ?: @[]) {
         NSString *trimmedKey = TrimmedStringOrNil(key);
         if (trimmedKey) properties.erase(NSStringToTagString(trimmedKey));
@@ -929,7 +934,7 @@ static void RejectCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nat
         }
         return YES;
     }
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     const bool isAPE = dynamic_cast<TagLib::APE::File *>(file) != nullptr ||
         dynamic_cast<TagLib::WavPack::File *>(file) != nullptr ||
         dynamic_cast<TagLib::MPC::File *>(file) != nullptr;
@@ -1076,7 +1081,7 @@ static void RejectCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nat
         }
         return YES;
     }
-    TagLib::PropertyMap properties = file->properties();
+    TagLib::PropertyMap properties = EditableMetadataProperties(file);
     for (const char *key : { "ITUNESADVISORY", "ADVISORY", "EXPLICITCONTENT", "EXPLICIT", "RTNG" }) {
         properties.erase(key);
     }

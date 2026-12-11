@@ -66,6 +66,7 @@ internal enum MetadataFileTransaction {
         at url: URL,
         expectedVersion: MetadataFileVersion? = nil,
         allowLegacyDateRemoval: Bool = false,
+        promotesLegacyFLACText: Bool = true,
         directorySync: @escaping (Int32) -> Int32 = MetadataFileTransaction.fullSync,
         validateBeforeStaging: @escaping () throws -> Void = {},
         _ operation: @escaping (URL) throws -> TagLibMetadataManager.MetadataWriteResult
@@ -76,7 +77,16 @@ internal enum MetadataFileTransaction {
             expectedVersion: expectedVersion,
             directorySync: directorySync,
             preflight: {
-                if !allowLegacyDateRemoval { legacyDates = try ID3v23DateSafety.baseline(at: url) }
+                if !allowLegacyDateRemoval {
+                    if promotesLegacyFLACText && url.pathExtension.lowercased() == "flac" {
+                        do {
+                            try TagLibMetadataExtractor.validateLegacyFLACDatePromotion(at: url)
+                        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+                            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+                        }
+                    }
+                    legacyDates = try ID3v23DateSafety.baseline(at: url)
+                }
                 try validateBeforeStaging()
             },
             { temporary in

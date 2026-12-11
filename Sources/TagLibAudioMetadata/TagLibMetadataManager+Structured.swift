@@ -777,6 +777,7 @@ extension TagLibMetadataManager {
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion ?? observedVersion,
+            promotesLegacyFLACText: includeProperties && !effectiveMetadata.properties.isEmpty,
             validateBeforeStaging: {
                 if family == "asf" {
                     try validateASFStructuredWrite(payload, at: url)

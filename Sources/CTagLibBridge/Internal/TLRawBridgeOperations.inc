@@ -1,3 +1,11 @@
++ (BOOL)validateLegacyFLACDatePromotionAtURL:(NSURL *)url error:(NSError **)error
+{
+    try {
+        ValidateLegacyFLACDatePromotion(url);
+        return YES;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"FLAC date migration preflight", NO)
+}
+
 + (BOOL)validateMP4PropertyValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)properties
                            error:(NSError **)error
 {
@@ -56,6 +64,7 @@
         if (fileURL.isFileURL && properties.count == 0) {
             RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
         }
+        ValidateLegacyFLACDatePromotion(fileURL);
         if (!ValidateDirectID3Write(fileURL, @"raw PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
@@ -374,6 +383,7 @@
         if (fileURL.isFileURL && properties.count == 0) {
             RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
         }
+        ValidateLegacyFLACDatePromotion(fileURL);
         if (!ValidateDirectID3Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;

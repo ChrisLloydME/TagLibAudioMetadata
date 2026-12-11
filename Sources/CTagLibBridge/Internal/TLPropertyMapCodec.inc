@@ -1513,6 +1513,11 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
         }
         return;
     }
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file); mpeg && MPEGUsesLegacyDates(*mpeg)) {
+        SetMPEGLegacyProperties(*mpeg->ID3v2Tag(true), properties);
+        return;
+    }
+    const auto flacLegacyDates = LegacyFLACID3Dates(file, true);
     auto *ape = NativeAPETag(file, true);
     auto *xiph = NativeXiphComment(file);
     if (!ape && !xiph) {
@@ -1545,6 +1550,7 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
             }
         }
     }
+    if (!flacLegacyDates.isEmpty()) SetExactNativeDateKeys(file, flacLegacyDates);
     if (!legacyYear.isEmpty()) {
         TagLib::PropertyMap promoted;
         promoted.replace("YEAR", legacyYear);
