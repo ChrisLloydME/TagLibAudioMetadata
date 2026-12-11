@@ -35,12 +35,26 @@ static void AppendNativeTextKey(TagLib::PropertyMap &properties,
     properties.replace(key, values);
 }
 
+static constexpr const char *kUnsupportedID3v22Write =
+    "Ordinary writes cannot preserve existing ID3v2.2 frames. Use explicit erase to remove the tag.";
+
+static BOOL RejectID3v22Write(NSInteger version, NSError **error)
+{
+    if (version != 2) return YES;
+    if (error) {
+        *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+                                     code:9291
+                                 userInfo:@{ NSLocalizedDescriptionKey : @(kUnsupportedID3v22Write) }];
+    }
+    return NO;
+}
+
 // Direct bridge writes bypass the facade's v2.3 date preservation layer.
 // Reject direct (non-in-place) mutations of concrete v2.3 tags so a raw or
 // structured low-level caller cannot silently lose date owners. The facade's
 // in-place entry points are called under a TagLibAtomicMutationScope and
 // perform their own preservation checks.
-static BOOL RejectDirectID3v23Write(NSURL * _Nullable fileURL,
+static BOOL ValidateDirectID3Write(NSURL * _Nullable fileURL,
                                    NSString *operation,
                                    NSError **error)
 {
@@ -50,7 +64,9 @@ static BOOL RejectDirectID3v23Write(NSURL * _Nullable fileURL,
                                                                              error:error];
     if (!projections) return NO;
     NSDictionary *structured = (NSDictionary *)projections[@"structured"];
-    if ([(NSNumber *)structured[@"id3v2MajorVersion"] intValue] != 3) return YES;
+    const NSInteger version = [(NSNumber *)structured[@"id3v2MajorVersion"] integerValue];
+    if (!RejectID3v22Write(version, error)) return NO;
+    if (version != 3) return YES;
     if (error) {
         *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                      code:9290
@@ -157,6 +173,9 @@ static TagLib::ID3v2::Tag *PrimaryID3v2Tag(TagLib::File *file)
 
 static void ValidateWritablePrimaryTagSurface(TagLib::File *file, bool erasing = false)
 {
+    if (auto *tag = PrimaryID3v2Tag(file); !erasing && tag && tag->header()->majorVersion() == 2) {
+        throw TagLibUnsupportedWritePolicy(kUnsupportedID3v22Write);
+    }
     if (!dynamic_cast<TagLib::TrueAudio::File *>(file)) return;
     if (auto *tag = PrimaryID3v2Tag(file); !erasing && tag && tag->header()->majorVersion() == 3) {
         throw std::runtime_error("TrueAudio does not support saving existing ID3v2.3 tags without upgrading them");
@@ -662,9 +681,32 @@ static bool HasNonEmptySecondaryTrueAudioTag(TagLib::TrueAudio::File *tta)
     return tta->hasID3v1Tag() && tta->ID3v1Tag(false) && !tta->ID3v1Tag(false)->isEmpty();
 }
 
+static bool SaveFLACPreservingSecondaryID3v2(TagLib::FLAC::File &file)
+{
+    if (!file.hasID3v2Tag()) return file.save();
+
+    // TagLib locates a FLAC ID3v2 tag at byte zero and re-renders it on
+    // save(). Let it remove that prefix while saving Xiph, then restore the
+    // exact original bytes on the staged file, including unparsed frames.
+    const auto size = file.ID3v2Tag(false)->header()->completeTagSize();
+    file.seek(0);
+    const auto original = file.readBlock(size);
+    if (original.size() != size || !original.startsWith("ID3")) return false;
+    file.strip(TagLib::FLAC::File::ID3v2);
+    if (!file.save()) return false;
+
+    const auto length = file.length();
+    file.insert(original, 0, 0);
+    file.seek(0);
+    return file.length() == length + size && file.readBlock(size) == original;
+}
+
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        return SaveFLACPreservingSecondaryID3v2(*flac);
+    }
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
         // WAV's default save may strip INFO while writing ID3v2, and its
         // default ID3 version is v2.4.

@@ -129,7 +129,13 @@ enum ID3v23DateSafety {
             defer { try? file.close() }
             guard try file.read(upToCount: 4) == Data([0x49, 0x44, 0x33, 3]) else { return nil }
         } else {
-            guard try TagLibMetadataExtractor.primaryID3v2Version(at: url).intValue == 3 else { return nil }
+            let version = try TagLibMetadataExtractor.primaryID3v2Version(at: url).intValue
+            if version == 2 {
+                throw TagLibManagerError.unsupportedWritePolicy(
+                    "Ordinary writes cannot preserve existing ID3v2.2 frames. Use explicit erase to remove the tag."
+                )
+            }
+            guard version == 3 else { return nil }
         }
         if ext == "tta" {
             throw TagLibManagerError.unsupportedWritePolicy(

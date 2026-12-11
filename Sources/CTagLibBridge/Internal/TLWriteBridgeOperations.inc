@@ -45,6 +45,12 @@
             !ValidateNativeNumberPair(metadata.discNumber, metadata.totalDiscs, format, error)) return NO;
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (fileURL.isFileURL && IsRegularFileAtURL(fileURL)) {
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            TagLib::FileRef file(fileURL.path.fileSystemRepresentation, false);
+            if (auto *tag = PrimaryID3v2Tag(file.file());
+                tag && !RejectID3v22Write(tag->header()->majorVersion(), error)) return NO;
+        }
         return PerformAtomicTagLibMutation(fileURL, error, @"Metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             return [self writeMetadata:metadata toURL:temporaryURL error:mutationError];
         });
@@ -77,7 +83,9 @@
     NSDictionary *evidence = [self metadataProjectionsForURL:fileURL options:TagLibMetadataExtractionOptionStructured error:error];
     if (!evidence) return NO;
     NSDictionary *structured = (NSDictionary *)evidence[@"structured"];
-    if ([(NSNumber *)structured[@"id3v2MajorVersion"] intValue] == 3) {
+    const NSInteger version = [(NSNumber *)structured[@"id3v2MajorVersion"] integerValue];
+    if (!RejectID3v22Write(version, error)) return NO;
+    if (version == 3) {
         if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:9261
             userInfo:@{NSLocalizedDescriptionKey: @"ID3v2.3 Basic bridge replacement is unsupported; use typed field deltas"}];
         return NO;
@@ -378,7 +386,7 @@
             return NO;
         }
 
-        if (!flacFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&flacFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:19

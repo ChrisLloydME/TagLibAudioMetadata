@@ -1197,9 +1197,9 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ![self validateMP4PropertyValues:propertyValues error:error]) return NO;
 
     if (TagLibAtomicMutationDepth == 0) {
-        if (!RejectDirectID3v23Write(fileURL, @"structured metadata", error)) return NO;
+        if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
-            if (!RejectDirectID3v23Write(temporaryURL, @"structured metadata", mutationError)) return NO;
+            if (!ValidateDirectID3Write(temporaryURL, @"structured metadata", mutationError)) return NO;
             return [self writeStructuredMetadata:metadata toURL:temporaryURL error:mutationError];
         });
     }
@@ -1494,7 +1494,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                 propertyValues
             );
         }
-        if (!ReplaceStructuredComplexArtwork(file, artwork) || !file->save()) {
+        if (!ReplaceStructuredComplexArtwork(file, artwork) || !SaveMetadataPreservingOtherTagSurfaces(file)) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured artwork");
         }
         return YES;
