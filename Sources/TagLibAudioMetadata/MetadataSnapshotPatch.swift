@@ -733,6 +733,9 @@ extension TagLibMetadataManager {
         let formatCapability = capability(forExtension: ext)
         let formatIdentifier = formatCapability?.identifier ?? ext
         let validatedPatch = try validate(patch, formatIdentifier: formatIdentifier)
+        if case .replace(let artwork) = patch.artwork {
+            try validateAPEArtwork(artwork, family: formatIdentifier)
+        }
         for field in [MetadataFieldKey.movementNumber, .movementCount] {
             if case .integer(let value) = validatedPatch.fields[field] {
                 try validateNativeMovement(value, field: field, for: url)

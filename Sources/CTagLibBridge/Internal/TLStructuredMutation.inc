@@ -933,33 +933,40 @@ static void ApplyStructuredMP4Atoms(TagLib::MP4::Tag *tag,
     }
 }
 
+static void ValidateStructuredAPEArtwork(NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
+{
+    if (artwork.count > 1) {
+        throw TagLibUnsupportedWritePolicy("APE-family artwork accepts one front cover");
+    }
+    for (NSDictionary<NSString *, NSObject *> *entry in artwork) {
+        NSString *type = TrimmedStringOrNil((NSString *)entry[@"pictureType"]);
+        if ((entry[@"pictureTypeCode"] && IntegerValueFromObject(entry[@"pictureTypeCode"]) != 3) ||
+            (entry[@"pictureType"] && (!type || [type caseInsensitiveCompare:@"Front Cover"] != NSOrderedSame))) {
+            throw TagLibUnsupportedWritePolicy("APE-family artwork accepts only the Front Cover type");
+        }
+        NSData *data = DataValueFromObject(entry[@"data"]);
+        const auto descriptionSize = [(NSString *)entry[@"description"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (data.length == 0 || descriptionSize >= UINT_MAX || data.length > UINT_MAX - descriptionSize - 1) {
+            throw TagLibUnsupportedWritePolicy("APE-family front cover requires non-empty data that fits an APE item");
+        }
+    }
+}
+
 static bool ReplaceStructuredAPEFrontArtwork(TagLib::APE::Tag *tag,
-                                                NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
+                                             NSArray<NSDictionary<NSString *, NSObject *> *> *artwork)
 {
     if (!tag) return false;
     if (!artwork) return true;
-    if (artwork.count > 1) return false;
-    TagLibAudioMetadata *temporary = [[TagLibAudioMetadata alloc] init];
-    if (artwork.count == 0) {
-        temporary.removeArtwork = true;
-    } else {
-        NSData *data = DataValueFromObject(artwork.firstObject[@"data"]);
-        if (data.length == 0) return false;
-        temporary.artworkData = data;
-        temporary.artworkMimeType = (NSString *)artwork.firstObject[@"mimeType"] ?: @"image/jpeg";
+    TagLib::List<TagLib::VariantMap> pictures;
+    if (NSDictionary *entry = artwork.firstObject) {
+        NSData *data = DataValueFromObject(entry[@"data"]);
+        TagLib::VariantMap picture;
+        picture.insert("pictureType", TagLib::String("Front Cover"));
+        picture.insert("description", NSStringToTagString((NSString *)entry[@"description"]));
+        picture.insert("data", TagLib::ByteVector((const char *)data.bytes, (unsigned int)data.length));
+        pictures.append(picture);
     }
-    NSError *artworkError = nil;
-    const bool ok = ApplyPictureComplexProperties(
-        tag,
-        temporary,
-        &artworkError,
-        252,
-        @"Unable to clear artwork from the APE tag",
-        253,
-        @"Unable to write artwork into the APE tag",
-        @"APE-family structured artwork"
-    );
-    return ok;
+    return tag->setComplexProperties("PICTURE", pictures);
 }
 
 static void ReplaceStructuredASFArtwork(TagLib::ASF::Tag *tag,
@@ -1196,6 +1203,10 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     if (format == TLTagFileFormatMP4 && propertyValues &&
         ![self validateMP4PropertyValues:propertyValues error:error]) return NO;
 
+    NSArray<NSDictionary<NSString *, NSObject *> *> *artwork = StructuredArray(metadata, @"artwork");
+    if (format == TLTagFileFormatAPE || format == TLTagFileFormatWavPack || format == TLTagFileFormatMPC) {
+        ValidateStructuredAPEArtwork(artwork);
+    }
     if (TagLibAtomicMutationDepth == 0) {
         if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
@@ -1205,7 +1216,6 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     }
 
     NSArray<NSDictionary<NSString *, NSObject *> *> *frames = StructuredArray(metadata, @"id3v2Frames");
-    NSArray<NSDictionary<NSString *, NSObject *> *> *artwork = StructuredArray(metadata, @"artwork");
     NSArray<NSDictionary<NSString *, NSObject *> *> *lyrics = StructuredArray(metadata, @"lyrics");
     NSArray<NSDictionary<NSString *, NSObject *> *> *comments = StructuredArray(metadata, @"comments");
     NSArray<NSDictionary<NSString *, NSObject *> *> *mp4Atoms = StructuredArray(metadata, @"mp4Atoms");
@@ -1296,6 +1306,8 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                     MergedRawPropertyMapValues(file.properties(), propertyValues),
                     propertyValues
                 );
+            } else if (artwork.count > 0 && !NonEmptyTag(file.APETag(false)) && NonEmptyTag(file.ID3v1Tag(false))) {
+                SetPropertiesPreservingNativeDates(&file, file.properties());
             }
             if (!ReplaceStructuredAPEFrontArtwork(file.APETag(true), artwork)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:250 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to apply structured APE-family artwork" }];

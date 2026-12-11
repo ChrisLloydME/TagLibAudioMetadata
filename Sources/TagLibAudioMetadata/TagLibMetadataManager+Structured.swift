@@ -239,6 +239,22 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func validateAPEArtwork(_ artwork: [StructuredArtwork], family: String?) throws {
+        guard ["ape", "wavpack", "musepack"].contains(family ?? "") else { return }
+        guard artwork.count <= 1, artwork.allSatisfy({ image in
+            let type = image.pictureType?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (image.pictureTypeCode ?? 3) == 3
+                && (type == nil || type?.caseInsensitiveCompare("Front Cover") == .orderedSame)
+                && !image.data.isEmpty
+                && image.data.count + (image.description?.utf8.count ?? 0) < UInt32.max
+        }) else {
+            throw TagLibManagerError.unsupportedWritePolicy("APE-family artwork accepts one non-empty Front Cover that fits an APE item.")
+        }
+        if artwork.first?.description?.contains("\0") == true {
+            throw MetadataValidationError.embeddedNull(location: "artwork description")
+        }
+    }
+
     nonisolated static func structuredArtworkMatches(
         _ expected: StructuredArtwork,
         _ actual: StructuredArtwork
@@ -253,6 +269,9 @@ extension TagLibMetadataManager {
 
         // MP4 `covr` items do not serialize ID3/ASF picture type or description fields.
         if actual.container == "mp4" { return true }
+        if actual.container == "ape" {
+            return actual.pictureTypeCode == 3 && (expected.description ?? "") == (actual.description ?? "")
+        }
         let pictureTypeMatches: Bool
         if let expectedCode = expected.pictureTypeCode, let actualCode = actual.pictureTypeCode {
             pictureTypeMatches = expectedCode == actualCode
@@ -690,6 +709,7 @@ extension TagLibMetadataManager {
             throw TagLibManagerError.unsupportedWritePolicy("This format requires semantic Comment/Lyrics fields, not ID3 comment/lyric collections.")
         }
         try validateStructuredMetadataForWrite(metadata, includeProperties: includeProperties)
+        try validateAPEArtwork(metadata.artwork, family: family)
         if family == "mp4", includeProperties {
             let properties = metadata.properties.reduce(into: [String: [String]]()) {
                 $0[$1.key.trimmingCharacters(in: .whitespacesAndNewlines)] = $1.values

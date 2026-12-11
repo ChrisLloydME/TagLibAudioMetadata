@@ -186,7 +186,7 @@ ASF Content Description stores one value each for Title, Author, Description, an
 
 ### APE-family (APE, WavPack, Musepack)
 
-- Structured writes support one front-cover image. Existing back artwork is read and preserved during unrelated edits; `removeAll` clears both roles.
+- Typed and Structured writes accept a single front cover, with an optional UTF-8 description. A missing or empty description is stored as an empty description and reads back as absent in Swift. Unrelated edits preserve both front and back artwork. Explicit collection replacement or clearing owns both roles. The Low-Level Basic writer still replaces the primary image and preserves the back cover.
 - APE items are surfaced through PropertyMap; there is no separate item-level structured mutation API.
 - Unchanged native `Date`/`Year` spelling is preserved through number, Basic, and raw delta replay.
 - Structured writes reject frames, MP4 atoms, ASF attributes, lyrics, and comments; only PropertyMap values and artwork are supported.
