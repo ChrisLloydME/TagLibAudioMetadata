@@ -1654,7 +1654,7 @@ static TLTagFileFormat DetectOggCodecAtURL(NSURL * _Nullable fileURL, bool &isOg
         return TLTagFileFormatUnknown;
     }
 
-    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK);
+    int descriptor = open(fileURL.path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (descriptor < 0) {
         return TLTagFileFormatUnknown;
     }

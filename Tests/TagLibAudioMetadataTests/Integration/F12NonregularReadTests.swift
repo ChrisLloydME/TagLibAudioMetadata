@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import CTagLibBridge
 import TagLibAudioMetadata
@@ -69,10 +70,18 @@ struct F12NonregularReadTests {
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: regular)
             for url in [missing, link] {
                 Self.expectASFRejection(at: url)
+                do {
+                    try TagLibMetadataExtractor.writeRawPropertyMap(["TITLE": "Edit"], to: url)
+                    Issue.record("Low-Level write accepted a nonregular destination")
+                } catch {
+                    #expect((error as NSError).code == 9101)
+                }
             }
 
             let writes: [(String, @Sendable (URL) throws -> Void)] = [
-                ("wma", { Self.expectASFRejection(at: $0) }),
+                ("wma", { _ = try TagLibMetadataManager.applyRawMetadataPatch(
+                    RawMetadataPatch(valuesToSet: ["TITLE": ["Edit"]]), to: $0
+                ) }),
                 ("wma", { try TagLibMetadataExtractor.writeRawPropertyMap(["TITLE": "Edit"], to: $0) }),
                 ("wma", { try TagLibMetadataExtractor.writeStructuredMetadata(
                     ["properties": [["key": "TITLE", "values": ["Edit"]]] as NSArray], to: $0
@@ -85,18 +94,24 @@ struct F12NonregularReadTests {
                 let (ext, write) = entry
                 let fifo = directory.appendingPathComponent("pipe-\(index).\(ext)")
                 try #require(Darwin.mkfifo(fifo.path, 0o600) == 0)
-                let operation = DispatchWorkItem {
+                let started = DispatchSemaphore(value: 0)
+                let finished = DispatchSemaphore(value: 0)
+                let errorCode = OSAllocatedUnfairLock(initialState: Optional<Int>.none)
+                // A dedicated thread keeps the timeout independent of the
+                // parallel Swift Testing and dispatch executors.
+                Thread.detachNewThread {
+                    started.signal()
+                    defer { finished.signal() }
                     do {
                         try write(fifo)
-                        if index != 0 {
-                            Issue.record("Low-Level write accepted a FIFO")
-                        }
+                    } catch let TagLibManagerError.operationFailedWithUnderlying(error) {
+                        errorCode.withLock { $0 = (error as NSError).code }
                     } catch {
-                        #expect((error as NSError).code == 9101)
+                        errorCode.withLock { $0 = (error as NSError).code }
                     }
                 }
-                DispatchQueue.global().async(execute: operation)
-                if operation.wait(timeout: .now() + .seconds(5)) == .timedOut {
+                started.wait()
+                if finished.wait(timeout: .now() + .seconds(10)) == .timedOut {
                     // Release a blocking FIFO reader so a regression does not
                     // keep the test runner's TagLib mutex locked.
                     let writer = Darwin.open(fifo.path, O_WRONLY | O_NONBLOCK)
@@ -104,6 +119,7 @@ struct F12NonregularReadTests {
                     Issue.record("Write preflight blocked on \(fifo.lastPathComponent)")
                     return
                 }
+                #expect(errorCode.withLock { $0 } == (index == 0 ? 1003 : 9101))
             }
             _ = try TagLibMetadataManager.readSnapshot(from: regular)
             #expect(try Data(contentsOf: regular) == original)
