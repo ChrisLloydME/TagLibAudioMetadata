@@ -86,6 +86,12 @@ NS_SWIFT_NAME(coordinateMutation(at:_:));
 + (BOOL)validateMP4PropertyValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)properties
                            error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(validateMP4PropertyValues(_:));
+
++ (BOOL)validateASFTextValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)values
+                       native:(BOOL)native
+                        atURL:(NSURL *)fileURL
+                        error:(NSError **)error
+NS_SWIFT_NAME(validateASFTextValues(_:native:at:));
 + (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL
                                          error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(primaryID3v2Version(at:));

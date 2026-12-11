@@ -173,6 +173,10 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 - `RIFFMetadataWritePolicy` is ignored by formats other than WAV and AIFF/AIFF-C. Passing `.syncBasicFieldsToInfo` to MP4, ASF, or Xiph does not throw, but it also does not synchronize anything.
 - AIFF/AIFF-C have a generated PCM fixture and focused tests, but the family label remains `upstreamSupported`.
 
+### ASF text values
+
+ASF Content Description stores one value each for Title, Author, Description, and Copyright. Mapped repeatable attributes and Typed custom fields can store arrays with duplicates in request order when the layout permits it. The object placement rules of the pinned writer can make some mixed-size arrays unrepresentable. Raw PropertyMap arrays require a mapped key. Structured `asfAttributes` address the native attributes with their own type, language, and stream.
+
 ### Native FLAC and APE-family tags
 
 - A non-empty FLAC XiphComment is authoritative. With no non-empty XiphComment, FLAC falls back to ID3v2 and then ID3v1. Xiph writes preserve both secondary ID3 tags byte for byte.

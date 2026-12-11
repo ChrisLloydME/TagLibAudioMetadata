@@ -176,6 +176,7 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             changed = true;
         }
     } else if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) {
+        ValidateASFTextWrite(*asf, BuildRawPropertyMapValues(valuesToSet), true);
         TagLib::ASF::Tag *tag = asf->tag();
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);

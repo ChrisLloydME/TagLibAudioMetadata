@@ -8,6 +8,24 @@
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"MP4 property validation", NO)
 }
 
++ (BOOL)validateASFTextValues:(NSDictionary<NSString *, NSArray<NSString *> *> *)values
+                       native:(BOOL)native
+                        atURL:(NSURL *)fileURL
+                        error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(values, error)) return NO;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+    if (!file.isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
+        return NO;
+    }
+    ValidateASFTextWrite(file, BuildRawPropertyMapValues(values), native);
+    return YES;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"ASF text validation", NO)
+}
+
 + (BOOL)writeRawPropertyMap:(NSDictionary<NSString *, NSString *> *)properties
                      toURL:(NSURL *)fileURL
                      error:(NSError **)error
@@ -338,6 +356,8 @@
     if (TagLibAtomicMutationDepth == 0) {
         if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatMP4 &&
             ![self validateMP4PropertyValues:properties error:error]) return NO;
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF &&
+            ![self validateASFTextValues:properties native:NO atURL:fileURL error:error]) return NO;
         if (!ValidateDirectID3Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;

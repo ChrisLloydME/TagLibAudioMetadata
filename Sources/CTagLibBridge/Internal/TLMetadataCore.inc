@@ -792,6 +792,8 @@ static bool SaveAPEPreservingSecondaryID3v1(FileType &file)
     return file.save() && AppendID3v1Footer(file, footer);
 }
 
+#include "TLASFTextWrites.inc"
+
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
@@ -843,6 +845,7 @@ static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
         return dff->save(TagLib::DSDIFF::File::ID3v2, TagLib::File::StripNone,
                          ID3v2SaveVersion(dff->ID3v2Tag(false)));
     }
+    if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) return SaveASFWithOrderedAttributes(*asf);
     return file->save();
 }
 

@@ -780,6 +780,20 @@ extension TagLibMetadataManager {
             result[entry.key] = try semanticStorage(for: entry.key, formatIdentifier: formatIdentifier, formats: fieldFormats)
         }
 
+        if formatIdentifier == "asf" {
+            var properties: [String: [String]] = [:]
+            var native = validatedPatch.customFields.mapValues(\.propertyMapValues)
+            for (field, value) in validatedPatch.fields {
+                switch fieldStorage[field]?.mechanism {
+                case .propertyMap(let key): properties[key] = value.propertyMapValues
+                case .nativeTextKey(let key): native[key] = value.propertyMapValues
+                default: break
+                }
+            }
+            try validateASFTextWrite(properties, at: url)
+            try validateASFTextWrite(native, native: true, at: url)
+        }
+
         // Format-level numberText rejection happens before any staging copy.
         // The staged file re-resolves the same pair against its own snapshot so
         // a concurrent change cannot bypass the captured-version checks.

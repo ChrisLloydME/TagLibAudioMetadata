@@ -41,6 +41,15 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func validateASFTextWrite(_ values: [String: [String]], native: Bool = false, at url: URL) throws {
+        guard !values.isEmpty else { return }
+        do {
+            try TagLibMetadataExtractor.validateASFTextValues(values, native: native, at: url)
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+        }
+    }
+
     nonisolated static func exactPropertyValues(_ dump: RawMetadataDump) -> [String: [String]] {
         dump.properties.reduce(into: [:]) { result, entry in
             result[entry.key.uppercased(), default: []].append(contentsOf: entry.values)
@@ -140,8 +149,10 @@ extension TagLibMetadataManager {
             return MetadataWriteResult(warnings: [])
         }
         guard isWritableExtension(url.pathExtension) else { throw TagLibManagerError.unsupportedFormat }
-        if capability(forExtension: url.pathExtension)?.identifier == "mp4" {
-            try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
+        switch capability(forExtension: url.pathExtension)?.identifier {
+        case "mp4": try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
+        case "asf": try validateASFTextWrite(normalized.valuesToSet, at: url)
+        default: break
         }
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { temporary in
             if let expectedAudioContent {

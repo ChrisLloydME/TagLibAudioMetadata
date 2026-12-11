@@ -1467,6 +1467,11 @@ static void SetID3PropertiesPreservingNativeDates(TagLib::ID3v2::Tag *tag,
 static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib::PropertyMap &properties,
                                                bool exactDateReplacement = false)
 {
+    if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) {
+        ValidateASFTextWrite(*asf, properties, false);
+        SetASFPropertiesPreservingUntouchedAttributes(*asf->tag(), properties);
+        return;
+    }
     if (auto *mp4 = dynamic_cast<TagLib::MP4::File *>(file)) {
         auto *tag = mp4->tag();
         const auto original = tag->itemMap();
