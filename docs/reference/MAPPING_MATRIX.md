@@ -127,7 +127,7 @@ extension frame, `F(...)` is an exact MP4 freeform description, and
 | `TITLE` | `text` | **TIT2** | **TIT2** | **©nam** | **TITLE** | **TITLE** | **Title** | **INAM** | — |
 | `TITLESORT` | `text` | **EXT(TSOT)** | **TSOT** | **sonm** | **TITLESORT** | **TITLESORT** | **WM/TitleSortOrder** | — | — |
 | `TRACKERNAME` | `text` | — | — | — | — | — | — | — | — |
-| `TRACKNUMBER` | `integer` | **TRCK#number** | **TRCK#number** | **trkn#number** | **TRACKNUMBER** | **TRACK** | **WM/TrackNumber#number** | **ITRK** | — |
+| `TRACKNUMBER` | `integer` | **TRCK#number** | **TRCK#number** | **trkn#number** | **TRACKNUMBER** | **TRACK** | **WM/TrackNumber#number** | **IPRT** | — |
 | `TRACKTOTAL` | `intPair` | **TRCK#total** | **TRCK#total** | **trkn#total** | **TRACKTOTAL** | **TRACKTOTAL** | **WM/TrackNumber#total** | — | — |
 | `TVEPISODE` | `integer` | — | — | **tves** | — | — | — | — | PART_NUMBER@50 (read) |
 | `TVEPISODEID` | `text` | — | — | **tven** | — | — | — | — | — |

@@ -85,7 +85,7 @@ Column meanings:
 
 | Key | Display name | Semantic key | PropertyMap keys | ID3v2.3 | ID3v2.4 | MP4 | Vorbis | APE | ASF | RIFF | Flags |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `track` | Track Number | `TRACKNUMBER` | `TRACKNUMBER`, `TRACK` | `TRCK (number)` | `TRCK (number)` | `trkn (number)` | `TRACKNUMBER` | `TRACK` | `WM/TrackNumber (number)` | `ITRK` | — |
+| `track` | Track Number | `TRACKNUMBER` | `TRACKNUMBER`, `TRACK` | `TRCK (number)` | `TRCK (number)` | `trkn (number)` | `TRACKNUMBER` | `TRACK` | `WM/TrackNumber (number)` | `IPRT` | — |
 | `trackTotal` | Track Total | `TRACKTOTAL` | `TRACKTOTAL`, `TOTALTRACKS` | `TRCK (total)` | `TRCK (total)` | `trkn (total)` | `TRACKTOTAL` | `TRACKTOTAL` | `WM/TrackNumber (total)` | — | — |
 | `disc` | Disc Number | `DISCNUMBER` | `DISCNUMBER`, `DISC` | `TPOS (number)` | `TPOS (number)` | `disk (number)` | `DISCNUMBER` | `DISC` | `WM/PartOfSet (number)` | — | — |
 | `discTotal` | Disc Total | `DISCTOTAL` | `DISCTOTAL`, `TOTALDISCS` | `TPOS (total)` | `TPOS (total)` | `disk (total)` | `DISCTOTAL` | `DISCTOTAL` | `WM/PartOfSet (total)` | — | — |

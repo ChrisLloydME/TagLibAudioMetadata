@@ -284,6 +284,51 @@ struct WAVInfoDeletionPreflightTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func trackTextClearChecksNativeIPRT(verify: Bool) throws {
+        try HardeningFixture.withCopy("wav", name: "info-only") { url in
+            try TagLibMetadataManager.eraseAllMetadataWithVerification(from: url)
+            try Self.appendEmptyInfoListIfNeeded(at: url)
+            try Self.seedInfo("IPRT", "7", at: url)
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.track == 7)
+            try TagLibMetadataManager.writeTrackNumberText("9", discNumberText: "2", to: url)
+            let before = try Data(contentsOf: url)
+
+            let stage = StageFlag()
+            try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                do {
+                    try TagLibMetadataManager.writeTrackNumberText(
+                        "", discNumberText: nil, to: url, verifyAfterWrite: verify
+                    )
+                    Issue.record("An empty track request accepted an INFO fallback")
+                } catch TagLibManagerError.unsupportedWritePolicy {}
+            }
+            #expect(!stage.staged)
+            #expect(try Data(contentsOf: url) == before)
+
+            try TagLibMetadataManager.writeTrackNumberText("0", discNumberText: nil, to: url)
+            let id3 = try ContractID3Oracle.read(url)
+            #expect(id3.frame("TRCK")?.payload.dropFirst() == Data("0".utf8))
+            #expect(id3.frame("TPOS")?.payload.dropFirst() == Data("2".utf8))
+            #expect(try Self.infoValue("IPRT", url) == "7")
+
+            try TagLibMetadataManager.applyRawMetadataPatch(.init(removingKeys: ["TRACKNUMBER"]), to: url)
+            #expect(try Self.infoValue("IPRT", url) == nil)
+            try Self.appendEmptyInfoListIfNeeded(at: url)
+            try Self.seedInfo("IPRT", "7", at: url)
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                .init(properties: [.init(key: "TRACKNUMBER", values: [])]), to: url, includeProperties: true
+            )
+            #expect(try Self.infoValue("IPRT", url) == nil)
+
+            try TagLibMetadataManager.writeTrackNumberText("9", discNumberText: nil, to: url)
+            try TagLibMetadataManager.writeTrackNumberText("", discNumberText: nil, to: url)
+            let cleared = try ContractID3Oracle.read(url)
+            #expect(cleared.frame("TRCK") == nil)
+            #expect(cleared.frame("TPOS")?.payload.dropFirst() == Data("2".utf8))
+        }
+    }
+
     private static func appendEmptyInfoListIfNeeded(at url: URL) throws {
         var data = try Data(contentsOf: url)
         var offset = 12

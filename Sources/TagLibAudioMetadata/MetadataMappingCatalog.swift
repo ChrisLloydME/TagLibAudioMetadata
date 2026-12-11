@@ -128,7 +128,7 @@ public enum MetadataMappingCatalog {
                 MetadataNativeTarget(family: .vorbisComment, storage: .textKey, nativeIdentity: "TRACKNUMBER", shape: .integer, preferredWrite: true),
                 MetadataNativeTarget(family: .apev2, storage: .textKey, nativeIdentity: "TRACK", shape: .integer, preferredWrite: true),
                 MetadataNativeTarget(family: .asf, storage: .asfAttribute, nativeIdentity: "WM/TrackNumber", shape: .integer, preferredWrite: true, numberComponent: .number),
-                MetadataNativeTarget(family: .riffInfo, storage: .riffInfoKey, nativeIdentity: "ITRK", shape: .integer, preferredWrite: true),
+                MetadataNativeTarget(family: .riffInfo, storage: .riffInfoKey, nativeIdentity: "IPRT", shape: .integer, preferredWrite: true),
             ],
         ),
         MetadataTargetProfile(

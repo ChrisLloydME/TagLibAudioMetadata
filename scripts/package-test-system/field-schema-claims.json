@@ -5604,7 +5604,7 @@
         },
         {
           "family" : "riffInfo",
-          "nativeIdentity" : "ITRK",
+          "nativeIdentity" : "IPRT",
           "numberComponent" : null,
           "preferredWrite" : true,
           "shape" : "integer",

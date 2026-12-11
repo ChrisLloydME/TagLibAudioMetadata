@@ -237,7 +237,15 @@ extension TagLibMetadataManager {
             from: preflightSnapshot, fileURL: url
         )
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url,
+            expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if ext == "wav", normalizedTrimmed(trackNumberText).isEmpty {
+                    try rejectWAVTrackClear(infoKeys: TagLibMetadataExtractor.wavInfoPropertyKeys(at: url))
+                }
+            }
+        ) { mutationURL in
             let before = try readSnapshot(from: mutationURL)
             let beforeInventory = numberingInventory(from: before)
             let resolved = try resolveNumberTextPairs(

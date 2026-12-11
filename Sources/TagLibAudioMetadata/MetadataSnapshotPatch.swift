@@ -606,6 +606,13 @@ extension TagLibMetadataManager {
         )
     }
 
+    internal nonisolated static func rejectWAVTrackClear(infoKeys: Set<String>) throws {
+        guard infoKeys.contains("TRACKNUMBER") else { return }
+        throw TagLibManagerError.unsupportedWritePolicy(
+            "WAV track removal would leave a RIFF INFO IPRT value. Remove the INFO owner through the raw TRACKNUMBER property."
+        )
+    }
+
     nonisolated private static func validateWAVDeletionDoesNotResurfaceInfo(
         patch: MetadataPatch,
         validatedPatch: ValidatedMetadataPatch,
@@ -666,9 +673,7 @@ extension TagLibMetadataManager {
                 clearsTrackPair = false
             }
             if clearsTrackPair {
-                throw TagLibManagerError.unsupportedWritePolicy(
-                    "WAV track removal would leave a RIFF INFO TRACKNUMBER value. Remove the INFO owner through the raw TRACKNUMBER property."
-                )
+                try rejectWAVTrackClear(infoKeys: infoKeys)
             }
         }
 

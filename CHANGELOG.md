@@ -18,7 +18,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - Retain repeated ASF attributes in Structured writes and preserve unchanged ASF custom and MP3 TXXX arrays through Low-Level scalar edits.
 - Enforce strict `ID3v2 > APEv2 > ID3v1` precedence on MPEG (MP3/MP2) and `ID3v2 > ID3v1` precedence on TrueAudio so secondary tags cannot override or leak into ID3v2 reads, reject deletions that would leave primary ID3v2 empty while preserving a non-empty secondary tag, and expose ID3v1-only TrueAudio years consistently.
 - Rank canonical native ID3v2 frames (`TPUB`, `TPE3`, `TSRC`, `UFID`, and `TRCK`/`TPOS`/`MVIN` slash totals) ahead of synonymous `TXXX` aliases regardless of physical frame order.
-- Reject WAV Basic and Typed field deletions before staging whenever RIFF INFO currently supplies the field (`INAM`, `IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `IMUS`, `ITRK`, `ICRD`), while preserving ID3-only deletions and Raw/Structured INFO editing.
+- Reject WAV Basic and Typed field deletions before staging whenever RIFF INFO currently supplies the field (`INAM`, `IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `IMUS`, `IPRT`, `ICRD`), while preserving ID3-only deletions and Raw/Structured INFO editing.
 - Clear `StructuredID3v2Frame.values` whenever `value` is assigned `""` (including frames constructed with `values` only), preserve multi-value arrays and `TXXX` payloads when reassigning an unchanged display summary, and reject duplicate normalized keys in `StructuredMetadata.properties` before staging across Swift and Bridge entry points.
 - Replace the unreachable UTF-8 `©lyr` check in `ExtractMP4Metadata` with the Latin-1 atom key and cover native `©lyr` coexistence with a `LYRICS` freeform atom.
 
