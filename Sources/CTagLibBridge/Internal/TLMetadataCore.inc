@@ -310,7 +310,7 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
         for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) properties.erase(key);
         const auto dates = LegacyFLACID3Dates(file);
         for (const auto &[key, values] : dates) properties.replace(key, values);
-    } else if (mpeg || dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
+    } else if (dynamic_cast<TagLib::FLAC::File *>(file) || APEFamilyID3v1Tag(file)) {
         const auto year = AuthoritativeID3v1Year(file);
         if (!year.isEmpty()) {
             properties.erase("DATE");
@@ -335,24 +335,30 @@ static bool MPEGUsesLegacyDates(TagLib::MPEG::File &file)
     return NonEmptyTag(authority) && !dynamic_cast<const TagLib::ID3v2::Tag *>(authority);
 }
 
-static void SetMPEGLegacyProperties(TagLib::ID3v2::Tag &tag, TagLib::PropertyMap properties)
+static void SetMPEGLegacyProperties(TagLib::MPEG::File &file, TagLib::PropertyMap properties)
 {
-    const auto year = properties.value("YEAR");
-    const auto date = properties.value("DATE");
-    properties.erase("YEAR");
-    properties.erase("DATE");
-    if (!tag.setProperties(properties).isEmpty()) {
+    const bool fromID3v1 = dynamic_cast<TagLib::ID3v1::Tag *>(AuthoritativeReadTag(&file)) != nullptr;
+    const auto year = fromID3v1 && !properties.contains("YEAR") ? properties.value("DATE") : properties.value("YEAR");
+    const auto date = fromID3v1 ? TagLib::StringList() : properties.value("DATE");
+    const auto work = properties.value("WORK");
+    const auto contentGroup = properties.value("CONTENTGROUP");
+    for (const char *key : {"YEAR", "DATE", "WORK", "CONTENTGROUP"}) properties.erase(key);
+
+    auto *tag = file.ID3v2Tag(true);
+    if (!tag->setProperties(properties).isEmpty()) {
         throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy MPEG metadata to ID3v2");
     }
-    if (!year.isEmpty()) {
-        auto *frame = new TagLib::ID3v2::TextIdentificationFrame("TDRC", TagLib::String::UTF8);
-        frame->setText(year);
-        tag.addFrame(frame);
-    }
-    if (!date.isEmpty()) {
-        auto *frame = new TagLib::ID3v2::UserTextIdentificationFrame("DATE", date, TagLib::String::UTF8);
-        tag.addFrame(frame);
-    }
+    auto addText = [&](const char *id, const TagLib::StringList &values) {
+        if (values.isEmpty()) return;
+        auto *frame = new TagLib::ID3v2::TextIdentificationFrame(id, TagLib::String::UTF8);
+        frame->setText(values);
+        tag->addFrame(frame);
+    };
+    addText("TDRC", year);
+    addText("TIT1", contentGroup);
+    if (!date.isEmpty()) tag->addFrame(new TagLib::ID3v2::UserTextIdentificationFrame("DATE", date, TagLib::String::UTF8));
+    // The engine maps WORK to TIT1, whose semantic owner is Content Group.
+    if (!work.isEmpty()) tag->addFrame(new TagLib::ID3v2::UserTextIdentificationFrame("WORK", work, TagLib::String::UTF8));
 }
 
 // Promote the authoritative tag only once. The secondary bytes stay intact.
@@ -360,10 +366,8 @@ static TagLib::ID3v2::Tag *PrepareMPEGID3v2Tag(TagLib::MPEG::File &file)
 {
     auto *existing = file.ID3v2Tag(false);
     if (NonEmptyTag(existing) || !MPEGUsesLegacyDates(file)) return file.ID3v2Tag(true);
-    const auto legacy = VisibleMetadataProperties(&file);
-    auto *tag = file.ID3v2Tag(true);
-    SetMPEGLegacyProperties(*tag, legacy);
-    return tag;
+    SetMPEGLegacyProperties(file, VisibleMetadataProperties(&file));
+    return file.ID3v2Tag(false);
 }
 
 // FLAC's optional ID3 tag is secondary: Xiph owns its writes.

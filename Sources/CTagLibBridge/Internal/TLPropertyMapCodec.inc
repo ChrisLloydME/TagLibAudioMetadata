@@ -1525,7 +1525,7 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
         return;
     }
     if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file); mpeg && MPEGUsesLegacyDates(*mpeg)) {
-        SetMPEGLegacyProperties(*mpeg->ID3v2Tag(true), properties);
+        SetMPEGLegacyProperties(*mpeg, properties);
         return;
     }
     const auto flacLegacyDates = LegacyFLACID3Dates(file, true);

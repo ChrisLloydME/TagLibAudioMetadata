@@ -177,6 +177,46 @@ struct MPEGSecondaryAPEv2Tests {
         }
     }
 
+    @Test(arguments: ["mp3", "mp2", "aac"])
+    func firstAPEEditKeepsDistinctID3Owners(ext: String) throws {
+        try Self.withMPEGCopy(ext) { url, audio in
+            let secondary = try Self.apeTagBytes([
+                "TITLE": "Original", "RELEASEDATE": "2000-01-02", "ORIGINALDATE": "1987-01-02",
+                "ENCODEDBY": "Engineer", "ENCODING": "Encoder settings", "GROUPING": "Grouping",
+                "WORK": "Work", "CONTENTGROUP": "Content group",
+            ])
+            func checkProjection(_ title: String) throws {
+                let basic = try TagLibMetadataManager.readMetadataResult(from: url)
+                #expect(basic.title == title)
+                #expect(basic.releaseDate == "2000-01-02")
+                #expect(basic.originalReleaseDate == "1987-01-02")
+                #expect(basic.encodedBy == "Engineer")
+                #expect(basic.encoderSettings == "Encoder settings")
+                #expect(basic.grouping == "Grouping")
+                #expect(basic.contentGroup == "Content group")
+                #expect(basic.work == "Work")
+            }
+            try (audio + secondary).write(to: url)
+            try checkProjection("Original")
+            if ext == "mp2" {
+                try TagLibMetadataManager.applyRawMetadataPatch(.init(valuesToSet: ["TITLE": ["Edited"]]), to: url)
+            } else {
+                try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.title: .text("Edited")]), to: url)
+            }
+            try checkProjection("Edited")
+            let bytes = try Data(contentsOf: url)
+            let frames = try HardeningFixture.frames(bytes)
+            for (id, value) in [
+                ("TDRL", "2000-01-02"), ("TDOR", "1987-01-02"), ("TENC", "Engineer"),
+                ("TSSE", "Encoder settings"), ("GRP1", "Grouping"), ("TIT1", "Content group"),
+                ("TXXX", "WORK\0Work"),
+            ] {
+                #expect(Self.decodedTextFrame(frames, id) == value)
+            }
+            #expect(bytes.suffix(audio.count + secondary.count) == audio + secondary)
+        }
+    }
+
     @Test(arguments: ["mp3", "mp2"])
     func numberingComponentsComeFromSameAuthoritativeID3v2Source(ext: String) throws {
         try Self.withMPEGCopy(ext) { url, audio in

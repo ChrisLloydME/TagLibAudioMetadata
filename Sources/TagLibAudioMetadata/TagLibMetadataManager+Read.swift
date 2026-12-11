@@ -176,6 +176,10 @@ extension TagLibMetadataManager {
         ]
         let formatIdentifier = formatCapability?.identifier ?? ""
         let isID3 = primaryID3Identifiers.contains(formatIdentifier)
+        let isLegacyMPEG = ["mpeg-id3", "mpeg-aac"].contains(formatIdentifier)
+            && structured.id3v2MajorVersion == nil
+        let readsID3Frames = isID3 && !isLegacyMPEG
+        let readsNativeText = isNativeText || isLegacyMPEG
 
         func nonEmpty(_ value: String?) -> String? {
             guard let value else { return nil }
@@ -315,8 +319,7 @@ extension TagLibMetadataManager {
             standaloneDate = freeformText("DATE")
         } else if isID3 {
             standaloneDate = frameValue("TDAT") ?? frameValue("TXXX", description: "DATE")
-                ?? (["mpeg-id3", "mpeg-aac"].contains(formatIdentifier) && structured.id3v2MajorVersion == nil
-                    ? nonEmpty(meta.standaloneDate) : firstRawValue(for: ["STANDALONEDATE"]))
+                ?? (isLegacyMPEG ? nonEmpty(meta.standaloneDate) : firstRawValue(for: ["STANDALONEDATE"]))
         } else if isASF {
             standaloneDate = asfText("DATE")
         } else {
@@ -364,11 +367,11 @@ extension TagLibMetadataManager {
                 ?? nonEmpty(meta.contentGroup)
             grouping = freeformAliasText(["GROUPING"])
             work = mp4Text("\u{00A9}wrk") ?? freeformAliasText(["WORK"])
-        } else if isID3 {
+        } else if readsID3Frames {
             contentGroup = frameValue("TIT1")
             grouping = frameValue("GRP1")
             work = frameValue("TXXX", description: "WORK")
-        } else if isNativeText {
+        } else if readsNativeText {
             contentGroup = firstRawValue(for: ["CONTENTGROUP"])
             grouping = firstRawValue(for: ["GROUPING"])
             work = firstRawValue(for: ["WORK"])
@@ -380,10 +383,12 @@ extension TagLibMetadataManager {
         let asfArtists = isASF ? asfText("WM/ARTISTS") : nil
         let encodedBy = isMP4
             ? (mp4Text("\u{00A9}enc") ?? freeformAliasText(["ENCODEDBY"]))
-            : (isID3 ? frameValue("TENC") : (isASF ? asfText("WM/EncodedBy") : (isNativeText ? firstRawValue(for: ["ENCODEDBY"]) : meta.encodedBy)))
+            : (readsID3Frames ? frameValue("TENC") : (isASF ? asfText("WM/EncodedBy") : (readsNativeText ? firstRawValue(for: ["ENCODEDBY"]) : meta.encodedBy)))
         let encoderSettings = isMP4
             ? (mp4Text("\u{00A9}too") ?? freeformAliasText(["ENCODERSETTINGS", "ENCODING"]))
-            : (isID3 ? frameValue("TSSE") : (isASF ? asfText("WM/EncodingSettings") : (isNativeText ? firstRawValue(for: ["ENCODING", "ENCODERSETTINGS"]) : meta.encoderSettings)))
+            : (readsID3Frames ? frameValue("TSSE") : (isASF ? asfText("WM/EncodingSettings") : (
+                readsNativeText ? firstRawValue(for: isLegacyMPEG ? ["ENCODING"] : ["ENCODING", "ENCODERSETTINGS"]) : meta.encoderSettings
+            )))
         let mediaType = isMP4
             ? (freeformAliasText(["MEDIA"]) ?? meta.mediaType)
             : meta.mediaType

@@ -159,6 +159,13 @@ struct F09LegacyYearTests {
             #expect(snapshot.basic.year == "1999")
             #expect(try TagLibMetadataManager.readMetadataResult(from: url).year == "1999")
             #expect(snapshot.raw.properties.first { $0.key == "DATE" }?.values == ["1999"])
+            #expect(snapshot.raw.properties.first { $0.key == "YEAR" } == nil)
+            try TagLibMetadataManager.applyRawMetadataPatch(.init(valuesToSet: ["TITLE": ["Edited"]]), to: url)
+            let promoted = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(promoted.basic.year == "1999")
+            #expect(promoted.basic.date.isEmpty)
+            #expect(promoted.raw.properties.first { $0.key == "DATE" }?.values == ["1999"])
+            #expect(try Data(contentsOf: url).suffix(128) == legacy)
         }
     }
 

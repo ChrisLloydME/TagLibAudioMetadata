@@ -1272,9 +1272,17 @@ extension TagLibMetadataManager {
             let afterValues = exactPropertyValues(afterRaw)
             let promotedMPEG = ["mpeg-id3", "mpeg-aac"].contains(formatIdentifier)
                 && before.structured.id3v2MajorVersion == nil && afterStructured.id3v2MajorVersion != nil
+            let promotedValues = promotedMPEG ? promotedMPEGNativeValues(afterStructured) : [:]
+            var legacyValues = beforeValues
             if promotedMPEG {
-                // Compare the independent owners below. ID3's engine map uses DATE for TDRC as well.
-                intentionallyChangedKeys.formUnion(["YEAR", "DATE"])
+                // APE exposes independent native keys, while ID3v1 uses the
+                // engine's DATE key for its year. Verify the actual ID3 owners below.
+                if legacyValues["YEAR"] == nil, !before.basic.year.isEmpty, before.basic.date.isEmpty {
+                    legacyValues["YEAR"] = legacyValues.removeValue(forKey: "DATE")
+                }
+                intentionallyChangedKeys.formUnion(mpegMigrationFields.compactMap {
+                    MetadataFieldRegistry.schema(for: $0)?.semanticKey
+                })
             }
             for key in Set(beforeValues.keys).union(afterValues.keys) {
                 // MP4 may expose a known field through its freeform alias.
@@ -1309,7 +1317,12 @@ extension TagLibMetadataManager {
             for field in independentNativeFields {
                 guard validatedPatch.fields[field] == nil,
                       let schema = MetadataFieldRegistry.schema(for: field) else { continue }
-                if identifier == "mp4" {
+                if promotedMPEG, mpegMigrationFields.contains(field) {
+                    let key = schema.semanticKey
+                    if legacyValues[key] != promotedValues[key] {
+                        warnings.append("Migrated MPEG field \(key) differs after save.")
+                    }
+                } else if identifier == "mp4" {
                     let keys = Set(schema.targets(for: .mp4).map { target in
                         target.storage == .mp4Freeform
                             ? "----:com.apple.iTunes:" + target.nativeIdentity : target.nativeIdentity
@@ -1329,16 +1342,7 @@ extension TagLibMetadataManager {
                                 : frame.frameID == target.nativeIdentity
                         }
                     }
-                    // Creating the first rich tag promotes an existing ID3v1
-                    // YEAR into ID3v2; it is the same semantic native value.
-                    if promotedMPEG && (field == .year || field == .standaloneDate) {
-                        let key = field == .year ? "YEAR" : "DATE"
-                        let migrated = promotedMPEGDateValues(afterStructured)[key] ?? []
-                        if (beforeValues[key] ?? []) != migrated {
-                            warnings.append("Migrated MPEG date field \(key) differs after save.")
-                        }
-                        continue
-                    }
+                    // Other formats may project a pre-ID3v2 year as DATE.
                     let promotedLegacyYear = field == .year && before.structured.id3v2Frames.isEmpty
                         && before.raw.properties.first(where: { $0.key == "DATE" })?.values == [afterBasic.year]
                     if !promotedLegacyYear, before.structured.id3v2Frames.filter(owned) != afterStructured.id3v2Frames.filter(owned) {

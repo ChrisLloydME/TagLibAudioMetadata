@@ -58,7 +58,7 @@ extension TagLibMetadataManager {
 
     nonisolated static func verifyRawMetadataDelta(
         _ patch: RawMetadataPatch, before: RawMetadataDump, after: RawMetadataDump,
-        promotedDates: [String: [String]]? = nil,
+        promotedMPEG: StructuredMetadata? = nil,
         trackerCommentProjection: String? = nil
     ) throws {
         var expected = exactPropertyValues(before)
@@ -66,9 +66,16 @@ extension TagLibMetadataManager {
         for (key, entries) in patch.valuesToSet { expected[key] = entries }
         if let trackerCommentProjection { expected["COMMENT"] = [trackerCommentProjection] }
         var actual = exactPropertyValues(after)
-        if let promotedDates {
-            actual["YEAR"] = promotedDates["YEAR"]
-            actual["DATE"] = promotedDates["DATE"]
+        if let promotedMPEG {
+            let values = promotedMPEGNativeValues(promotedMPEG)
+            // APE has distinct date owners. The ID3v1 Raw dialect uses DATE
+            // for the year, which the ID3v2 engine map also uses for TDRC.
+            if before.properties.contains(where: { $0.key == "YEAR" }) || expected["YEAR"] != nil {
+                actual["YEAR"] = values["YEAR"]
+                actual["DATE"] = values["DATE"]
+            }
+            actual["WORK"] = values["WORK"]
+            actual["CONTENTGROUP"] = values["CONTENTGROUP"]
         }
         let mismatches = Set(expected.keys).union(actual.keys).sorted().filter { expected[$0] != actual[$0] }
         guard mismatches.isEmpty else {
@@ -78,16 +85,25 @@ extension TagLibMetadataManager {
         }
     }
 
-    nonisolated static func promotedMPEGDateValues(_ metadata: StructuredMetadata) -> [String: [String]] {
-        var dates: [String: [String]] = [:]
-        for frame in metadata.id3v2Frames {
-            if frame.frameID == "TDRC" {
-                dates["YEAR", default: []].append(contentsOf: frame.values)
-            } else if frame.frameID == "TXXX", frame.description == "DATE" {
-                dates["DATE", default: []].append(contentsOf: frame.values)
+    nonisolated static let mpegMigrationFields: [MetadataFieldKey] = [
+        .year, .standaloneDate, .releaseDate, .originalReleaseDate,
+        .encodedBy, .encoderSettings, .contentGroup, .grouping, .work,
+    ]
+
+    nonisolated static func promotedMPEGNativeValues(_ metadata: StructuredMetadata) -> [String: [String]] {
+        mpegMigrationFields.reduce(into: [:]) { values, field in
+            guard let schema = MetadataFieldRegistry.schema(for: field),
+                  let target = schema.writeTarget(for: .id3v24) else { return }
+            let payload = metadata.id3v2Frames.filter { frame in
+                if target.storage == .userTextFrame {
+                    return frame.frameID == "TXXX" && frame.description == target.nativeIdentity
+                }
+                return frame.frameID == target.nativeIdentity
+            }.flatMap(\.values)
+            if !payload.isEmpty {
+                values[schema.semanticKey] = payload
             }
         }
-        return dates
     }
 
     /// Applies one raw delta and verifies the complete visible PropertyMap before
@@ -132,18 +148,17 @@ extension TagLibMetadataManager {
         }
 
         guard verify else { return }
-        var promotedDates: [String: [String]]?
+        var promotedMPEG: StructuredMetadata?
         if ["mpeg-id3", "mpeg-aac"].contains(capability(forExtension: url.pathExtension)?.identifier ?? ""),
-           let beforeStructured, beforeStructured.id3v2MajorVersion == nil,
-           before.properties.contains(where: { $0.key == "YEAR" || $0.key == "DATE" }) {
+           let beforeStructured, beforeStructured.id3v2MajorVersion == nil {
             let afterStructured = try readStructuredMetadataResult(from: url)
             if afterStructured.id3v2MajorVersion != nil {
-                promotedDates = promotedMPEGDateValues(afterStructured)
+                promotedMPEG = afterStructured
             }
         }
         try verifyRawMetadataDelta(
             RawMetadataPatch(valuesToSet: replacements, removingKeys: removals),
-            before: before, after: rawMetadataResult(from: url), promotedDates: promotedDates,
+            before: before, after: rawMetadataResult(from: url), promotedMPEG: promotedMPEG,
             trackerCommentProjection: trackerProjection
         )
     }
