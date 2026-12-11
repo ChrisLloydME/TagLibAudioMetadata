@@ -6,6 +6,48 @@ static BOOL IsRegularFileAtURL(NSURL *fileURL)
         S_ISREG(information.st_mode);
 }
 
+// Use the checked descriptor for parsing. Reopening the path under the
+// TagLib mutex would allow a replacement FIFO or symlink to evade the check.
+class TagLibPreflightStream final : public TagLib::FileStream {
+    std::string path;
+
+public:
+    TagLibPreflightStream(int descriptor, std::string filePath)
+        : TagLib::FileStream(descriptor, true), path(std::move(filePath)) {}
+
+    TagLib::FileName name() const override { return path.c_str(); }
+};
+
+static std::unique_ptr<TagLibPreflightStream> OpenTagLibPreflightStream(NSURL *url, NSError **error)
+{
+    if (!url.isFileURL) {
+        if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9100
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a file URL"}];
+        return nullptr;
+    }
+    std::string path(url.path.fileSystemRepresentation);
+    const int descriptor = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    struct stat information = {};
+    if (descriptor < 0 || fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode)) {
+        if (descriptor >= 0) close(descriptor);
+        if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9101
+            userInfo:@{NSLocalizedDescriptionKey: @"Metadata mutations require a readable regular file and do not follow symbolic links"}];
+        return nullptr;
+    }
+    std::unique_ptr<TagLibPreflightStream> stream;
+    try {
+        stream = std::make_unique<TagLibPreflightStream>(descriptor, std::move(path));
+    } catch (...) {
+        close(descriptor);
+        throw;
+    }
+    if (stream->isOpen()) return stream;
+    close(descriptor);
+    if (error) *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9281
+        userInfo:@{NSLocalizedDescriptionKey: @"Unable to open the metadata destination for preflight"}];
+    return nullptr;
+}
+
 static TagLib::Ogg::XiphComment *NativeXiphComment(TagLib::File *file)
 {
     if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) return flac->xiphComment(false);
@@ -201,12 +243,15 @@ static TagLib::PropertyMap LegacyFLACID3Dates(TagLib::File *file, bool forPromot
     return dates;
 }
 
-static void ValidateLegacyFLACDatePromotion(NSURL *url)
+static BOOL ValidateLegacyFLACDatePromotion(NSURL *url, NSError **error)
 {
-    if (DetectTagFileFormat(url) != TLTagFileFormatFLAC) return;
+    if (![url.pathExtension.lowercaseString isEqualToString:@"flac"]) return YES;
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::FLAC::File file(url.path.fileSystemRepresentation, false);
+    TagLib::FLAC::File file(stream.get(), false);
     LegacyFLACID3Dates(&file, true);
+    return YES;
 }
 
 // WAV has independent RIFF INFO and ID3v2 surfaces. TagLib's File::properties()

@@ -1,14 +1,17 @@
-static void ValidateTrackerCommentRequest(NSURL *url, NSString *text, NSUInteger valueCount)
+static BOOL ValidateTrackerCommentRequest(NSURL *url, NSString *text, NSUInteger valueCount, NSError **error)
 {
-    const auto format = DetectTagFileFormat(url);
-    if (format != TLTagFileFormatXM && format != TLTagFileFormatIT && format != TLTagFileFormatS3M) return;
+    const auto format = DetectTagFileFormat(url.pathExtension.lowercaseString);
+    if (format != TLTagFileFormatXM && format != TLTagFileFormatIT && format != TLTagFileFormatS3M) return YES;
     if (valueCount > 1) throw TagLibUnsupportedWritePolicy("A tracker comment accepts one text value");
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::FileRef ref(url.path.fileSystemRepresentation, false);
+    TagLib::FileRef ref(stream.get(), false);
     if (ref.isNull() || !ref.file()->isValid() || !HasTrackerCommentSlots(ref.file())) {
         throw TagLibUnsupportedWritePolicy("Cannot open the tracker to inspect its comment slots");
     }
     ProjectedTrackerComment(*ref.file(), text ?: @"");
+    return YES;
 }
 
 static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArray<NSString *> *> *properties)
@@ -22,8 +25,10 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
 + (nullable NSString *)projectedTrackerComment:(NSString *)text atURL:(NSURL *)url error:(NSError **)error
 {
     try {
+        auto stream = OpenTagLibPreflightStream(url, error);
+        if (!stream) return nil;
         TAGLIB_BRIDGE_SERIAL_GUARD();
-        TagLib::FileRef ref(url.path.fileSystemRepresentation, false);
+        TagLib::FileRef ref(stream.get(), false);
         if (ref.isNull() || !ref.file()->isValid() || !HasTrackerCommentSlots(ref.file())) {
             throw TagLibUnsupportedWritePolicy("Cannot open the tracker to inspect its comment slots");
         }
@@ -34,8 +39,7 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
 + (BOOL)validateLegacyFLACDatePromotionAtURL:(NSURL *)url error:(NSError **)error
 {
     try {
-        ValidateLegacyFLACDatePromotion(url);
-        return YES;
+        return ValidateLegacyFLACDatePromotion(url, error);
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"FLAC date migration preflight", NO)
 }
 
@@ -56,8 +60,10 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
 {
     try {
     if (!ValidateMetadataObjectStrings(values, error)) return NO;
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return NO;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+    TagLib::ASF::File file(stream.get(), false);
     if (!file.isValid()) {
         if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
         return NO;
@@ -85,8 +91,10 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
             if (!ValidateMP4RequestedProperties(BuildRawPropertyMap(properties), error)) return NO;
         }
         if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF) {
+            auto stream = OpenTagLibPreflightStream(fileURL, error);
+            if (!stream) return NO;
             TAGLIB_BRIDGE_SERIAL_GUARD();
-            TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+            TagLib::ASF::File file(stream.get(), false);
             if (!file.isValid()) {
                 if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
                 return NO;
@@ -95,14 +103,14 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
                 properties, fileURL.pathExtension.lowercaseString)), false);
         }
         if (fileURL.isFileURL && properties.count == 0) {
-            RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], @[], true, error)) return NO;
         }
         for (NSString *key in properties) {
             if ([UppercaseTrimmedString(key) isEqualToString:@"COMMENT"]) {
-                ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(properties[key]), 1);
+                if (!ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(properties[key]), 1, error)) return NO;
             }
         }
-        ValidateLegacyFLACDatePromotion(fileURL);
+        if (!ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
         if (!ValidateDirectID3Write(fileURL, @"raw PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
@@ -419,11 +427,11 @@ static NSArray<NSString *> *TrackerCommentRequest(NSDictionary<NSString *, NSArr
         if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF &&
             ![self validateASFTextValues:properties native:NO atURL:fileURL error:error]) return NO;
         if (fileURL.isFileURL && properties.count == 0) {
-            RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], @[], true, error)) return NO;
         }
         NSArray<NSString *> *comment = TrackerCommentRequest(properties);
-        if (comment) ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count);
-        ValidateLegacyFLACDatePromotion(fileURL);
+        if (comment && !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count, error)) return NO;
+        if (!ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
         if (!ValidateDirectID3Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;
@@ -660,7 +668,7 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
     if (TagLibAtomicMutationDepth == 0) {
         if (fileURL.isFileURL && (!trackNumberText || !TrimmedStringOrNil(trackNumberText)) &&
             (!discNumberText || !TrimmedStringOrNil(discNumberText))) {
-            RejectCertainPrimaryTextRemoval(fileURL, @[], ClearNumberTextPropertyKeys(trackNumberText, discNumberText), false);
+            if (!ValidateCertainPrimaryTextRemoval(fileURL, @[], ClearNumberTextPropertyKeys(trackNumberText, discNumberText), false, error)) return NO;
         }
         if (!ValidateDirectID3Write(fileURL, @"track/disc-number", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Track/disc-number write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {

@@ -59,4 +59,67 @@ struct F12NonregularReadTests {
             Issue.record("Regular Ogg read failed: \(error)")
         }
     }
+
+    @Test func writePreflightsRejectNonregularTargetsBeforeOpeningThem() throws {
+        try HardeningFixture.withCopy("wma", name: "testAudioFile") { regular in
+            let directory = regular.deletingLastPathComponent()
+            let original = try Data(contentsOf: regular)
+            let missing = directory.appendingPathComponent("missing.wma")
+            let link = directory.appendingPathComponent("link.wma")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: regular)
+            for url in [missing, link] {
+                Self.expectASFRejection(at: url)
+            }
+
+            let writes: [(String, @Sendable (URL) throws -> Void)] = [
+                ("wma", { Self.expectASFRejection(at: $0) }),
+                ("wma", { try TagLibMetadataExtractor.writeRawPropertyMap(["TITLE": "Edit"], to: $0) }),
+                ("wma", { try TagLibMetadataExtractor.writeStructuredMetadata(
+                    ["properties": [["key": "TITLE", "values": ["Edit"]]] as NSArray], to: $0
+                ) }),
+                ("flac", { try TagLibMetadataExtractor.writeRawPropertyMap(["TITLE": "Edit"], to: $0) }),
+                ("xm", { try TagLibMetadataExtractor.writeRawPropertyMap(["COMMENT": "Edit"], to: $0) }),
+                ("wv", { try TagLibMetadataExtractor.writeRawPropertyMapValues([:], to: $0) })
+            ]
+            for (index, entry) in writes.enumerated() {
+                let (ext, write) = entry
+                let fifo = directory.appendingPathComponent("pipe-\(index).\(ext)")
+                try #require(Darwin.mkfifo(fifo.path, 0o600) == 0)
+                let operation = DispatchWorkItem {
+                    do {
+                        try write(fifo)
+                        if index != 0 {
+                            Issue.record("Low-Level write accepted a FIFO")
+                        }
+                    } catch {
+                        #expect((error as NSError).code == 9101)
+                    }
+                }
+                DispatchQueue.global().async(execute: operation)
+                if operation.wait(timeout: .now() + .seconds(5)) == .timedOut {
+                    // Release a blocking FIFO reader so a regression does not
+                    // keep the test runner's TagLib mutex locked.
+                    let writer = Darwin.open(fifo.path, O_WRONLY | O_NONBLOCK)
+                    if writer >= 0 { Darwin.close(writer) }
+                    Issue.record("Write preflight blocked on \(fifo.lastPathComponent)")
+                    return
+                }
+            }
+            _ = try TagLibMetadataManager.readSnapshot(from: regular)
+            #expect(try Data(contentsOf: regular) == original)
+        }
+    }
+
+    private static func expectASFRejection(at url: URL) {
+        do {
+            try TagLibMetadataManager.applyRawMetadataPatch(
+                RawMetadataPatch(valuesToSet: ["TITLE": ["Edit"]]), to: url
+            )
+            Issue.record("Facade write accepted a nonregular destination")
+        } catch let TagLibManagerError.operationFailedWithUnderlying(error) {
+            #expect((error as NSError).code == 1003)
+        } catch {
+            Issue.record("Unexpected preflight error: \(error)")
+        }
+    }
 }

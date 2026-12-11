@@ -355,21 +355,21 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
-        switch capability(forExtension: ext)?.identifier {
-        case "mp4": try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
-        case "asf": try validateASFTextWrite(properties.mapValues { [$0] }, at: url)
-        default: break
+        let format = capability(forExtension: ext)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
         }
 
         var trackerProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(properties.mapValues { [$0] }, at: url)
+                }
                 trackerProjection = try trackerRawCommentProjection(properties.mapValues { [$0] }, mode: mode, at: url)
                 if mode == .replace, properties.isEmpty {
-                    try validatePrimaryTextRemoval(
-                        format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
-                    )
+                    try validatePrimaryTextRemoval(format: format, replacingProperties: true, at: url)
                 }
             }
         ) { mutationURL in
@@ -438,21 +438,21 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
-        switch capability(forExtension: ext)?.identifier {
-        case "mp4": try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
-        case "asf": try validateASFTextWrite(properties, at: url)
-        default: break
+        let format = capability(forExtension: ext)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(properties)
         }
 
         var trackerProjection: String?
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(properties, at: url)
+                }
                 trackerProjection = try trackerRawCommentProjection(properties, mode: mode, at: url)
                 if mode == .replace, properties.isEmpty {
-                    try validatePrimaryTextRemoval(
-                        format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
-                    )
+                    try validatePrimaryTextRemoval(format: format, replacingProperties: true, at: url)
                 }
             }
         ) { mutationURL in

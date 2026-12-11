@@ -182,22 +182,23 @@ extension TagLibMetadataManager {
             return MetadataWriteResult(warnings: [])
         }
         guard isWritableExtension(url.pathExtension) else { throw TagLibManagerError.unsupportedFormat }
-        switch capability(forExtension: url.pathExtension)?.identifier {
-        case "mp4": try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
-        case "asf": try validateASFTextWrite(normalized.valuesToSet, at: url)
-        default: break
+        let format = capability(forExtension: url.pathExtension)?.identifier
+        if format == "mp4" {
+            try TagLibMetadataExtractor.validateMP4PropertyValues(normalized.valuesToSet)
         }
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if format == "asf" {
+                    try validateASFTextWrite(normalized.valuesToSet, at: url)
+                }
                 if TrackerCommentSlots.applies(to: url),
                    let comment = normalized.valuesToSet["COMMENT"] ?? (normalized.removingKeys.contains("COMMENT") ? [] : nil) {
                     _ = try TrackerCommentSlots.projectedComment(comment, at: url)
                 }
                 if normalized.valuesToSet.isEmpty {
                     try validatePrimaryTextRemoval(
-                        format: capability(forExtension: url.pathExtension)?.identifier,
-                        propertyKeys: normalized.removingKeys, at: url
+                        format: format, propertyKeys: normalized.removingKeys, at: url
                     )
                 }
             }

@@ -687,17 +687,20 @@ static NSArray<NSString *> *ClearNumberTextPropertyKeys(NSString *track, NSStrin
     return keys;
 }
 
-static void RejectCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nativeKeys,
-                                             NSArray<NSString *> *propertyKeys, bool replaceProperties)
+static BOOL ValidateCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nativeKeys,
+                                             NSArray<NSString *> *propertyKeys, bool replaceProperties, NSError **error)
 {
-    if (!replaceProperties && nativeKeys.count == 0 && propertyKeys.count == 0) return;
+    if (!replaceProperties && nativeKeys.count == 0 && propertyKeys.count == 0) return YES;
+    auto stream = OpenTagLibPreflightStream(url, error);
+    if (!stream) return NO;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::FileRef reference(url.path.fileSystemRepresentation, false);
+    TagLib::FileRef reference(stream.get(), false);
     auto *file = reference.file();
     if (file && file->isValid() &&
         PrimaryTextTagWouldEmpty(file, [NSSet setWithArray:nativeKeys], [NSSet setWithArray:propertyKeys], replaceProperties)) {
         throw TagLibUnsupportedWritePolicy("Removing the last primary Xiph or APEv2 item would expose preserved secondary ID3 metadata");
     }
+    return YES;
 }
 
 + (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
@@ -707,8 +710,10 @@ static void RejectCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nat
                                               error:(NSError **)error
 {
     try {
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return nil;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::FileRef reference(fileURL.path.fileSystemRepresentation, false);
+    TagLib::FileRef reference(stream.get(), false);
     auto *file = reference.file();
     if (!file || !file->isValid()) {
         if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect primary tag");

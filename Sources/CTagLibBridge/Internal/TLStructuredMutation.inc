@@ -1193,8 +1193,10 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
                                        NSDictionary<NSString *, NSObject *> *metadata,
                                        NSError **error)
 {
+    auto stream = OpenTagLibPreflightStream(fileURL, error);
+    if (!stream) return NO;
     TAGLIB_BRIDGE_SERIAL_GUARD();
-    TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+    TagLib::ASF::File file(stream.get(), false);
     if (!file.isValid() || !file.tag()) {
         return SetStructuredPayloadValidationError(error, @"Unable to inspect ASF for structured metadata editing");
     }
@@ -1278,14 +1280,12 @@ static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
                 if (propertyValues[key].count > 0) { [removed removeAllObjects]; break; }
                 [removed addObject:key.uppercaseString];
             }
-            if (removed.count == propertyValues.count) {
-                RejectCertainPrimaryTextRemoval(fileURL,
-                    ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false);
-            }
+            if (removed.count == propertyValues.count && !ValidateCertainPrimaryTextRemoval(fileURL,
+                    ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false, error)) return NO;
         }
         NSArray<NSString *> *comment = TrackerCommentRequest(propertyValues);
-        if (comment) ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count);
-        if (propertyValues.count > 0) ValidateLegacyFLACDatePromotion(fileURL);
+        if (comment && !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(comment.firstObject), comment.count, error)) return NO;
+        if (propertyValues.count > 0 && !ValidateLegacyFLACDatePromotion(fileURL, error)) return NO;
         if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"structured metadata", mutationError)) return NO;

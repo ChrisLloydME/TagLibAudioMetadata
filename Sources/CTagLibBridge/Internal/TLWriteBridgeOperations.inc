@@ -46,12 +46,12 @@
     }
     if (TagLibAtomicMutationDepth == 0) {
         if (fileURL.isFileURL) {
-            ValidateLegacyFLACDatePromotion(fileURL);
-            ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(metadata.comment), 1);
-        }
-        if (fileURL.isFileURL && IsRegularFileAtURL(fileURL)) {
+            if (!ValidateLegacyFLACDatePromotion(fileURL, error) ||
+                !ValidateTrackerCommentRequest(fileURL, TrimmedStringOrNil(metadata.comment), 1, error)) return NO;
+            auto stream = OpenTagLibPreflightStream(fileURL, error);
+            if (!stream) return NO;
             TAGLIB_BRIDGE_SERIAL_GUARD();
-            TagLib::FileRef file(fileURL.path.fileSystemRepresentation, false);
+            TagLib::FileRef file(stream.get(), false);
             if (auto *tag = PrimaryID3v2Tag(file.file());
                 tag && !RejectID3v22Write(tag->header()->majorVersion(), error)) return NO;
         }
