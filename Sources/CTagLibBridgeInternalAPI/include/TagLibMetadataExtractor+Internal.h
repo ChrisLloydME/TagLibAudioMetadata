@@ -92,6 +92,10 @@ NS_SWIFT_NAME(validateMP4PropertyValues(_:));
                         atURL:(NSURL *)fileURL
                         error:(NSError **)error
 NS_SWIFT_NAME(validateASFTextValues(_:native:at:));
++ (BOOL)validateASFStructuredWrite:(NSDictionary<NSString *, NSObject *> *)metadata
+                            atURL:(NSURL *)fileURL
+                            error:(NSError **)error
+NS_SWIFT_NAME(validateASFStructuredWrite(_:at:));
 + (nullable NSNumber *)primaryID3v2VersionAtURL:(NSURL *)fileURL
                                          error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(primaryID3v2Version(at:));

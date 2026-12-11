@@ -80,7 +80,9 @@
         return NO;
     }
 
-    NSDictionary *evidence = [self metadataProjectionsForURL:fileURL options:TagLibMetadataExtractionOptionStructured error:error];
+    TagLibMetadataExtractionOptions options = TagLibMetadataExtractionOptionStructured;
+    if (format == TLTagFileFormatASF) options |= TagLibMetadataExtractionOptionBasic;
+    NSDictionary *evidence = [self metadataProjectionsForURL:fileURL options:options error:error];
     if (!evidence) return NO;
     NSDictionary *structured = (NSDictionary *)evidence[@"structured"];
     const NSInteger version = [(NSNumber *)structured[@"id3v2MajorVersion"] integerValue];
@@ -757,105 +759,69 @@
             return NO;
         }
     } else if (format == TLTagFileFormatASF) {
-        {
-            TagLib::ASF::File asfFile(filePath);
+        TagLib::ASF::File asfFile(filePath);
 
-            if (!asfFile.isValid()) {
-                if (error) {
-                    *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                                 code:154
-                                             userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for writing metadata" }];
-                }
-                TLog(@"Failed to open ASF/WMA '%@' for writing", fileURL.lastPathComponent);
-                return NO;
-            }
-
-            const auto originalAttributes = asfFile.tag()->attributeListMap();
-            ApplyGenericPropertyMapToFile(asfFile, metadata);
-            if (TagLib::ASF::Tag *asfTag = asfFile.tag()) {
-                // TagLib's ASF PropertyMap path does not persist arbitrary custom
-                // keys or the package's advisory key. Write those as native ASF
-                // attributes so Basic writes remain preservation-safe.
-                for (NSString *key in metadata.customFields ?: @{}) {
-                    NSString *trimmedKey = TrimmedStringOrNil(key);
-                    if (!trimmedKey) continue;
-                    NSString *value = TrimmedStringOrNil(metadata.customFields[key]);
-                    const auto tagKey = NSStringToTagString(trimmedKey);
-                    if (value) {
-                        const auto existing = originalAttributes.value(tagKey);
-                        TagLib::StringList text;
-                        for (const auto &attribute : existing) {
-                            if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) text.append(attribute.toString());
-                        }
-                        NSString *projection = TrimmedStringOrNil(TagStringToNSString(text.toString("; ")));
-                        if (text.size() > 1 && [projection isEqualToString:value]) {
-                            asfTag->setAttribute(tagKey, existing);
-                        } else {
-                            asfTag->setAttribute(tagKey, TagLib::ASF::Attribute(NSStringToTagString(value)));
-                        }
-                    } else {
-                        asfTag->removeItem(tagKey);
-                    }
-                }
-                const auto attributes = asfTag->attributeListMap();
-                for (const auto &entry : attributes) {
-                    const auto key = entry.first.upper();
-                    if (key == TagLib::String("ITUNESADVISORY") ||
-                        key == TagLib::String("ADVISORY") ||
-                        key == TagLib::String("EXPLICITCONTENT") ||
-                        key == TagLib::String("EXPLICIT")) {
-                        asfTag->removeItem(entry.first);
-                    }
-                }
-                NSString *advisory = SerializedExplicitAdvisory(metadata);
-                if (advisory) {
-                    asfTag->setAttribute(
-                        "ITUNESADVISORY",
-                        TagLib::ASF::Attribute(NSStringToTagString(advisory))
-                    );
-                }
-            }
-            if (!ApplyPictureComplexProperties(asfFile.tag(),
-                                               metadata,
-                                               error,
-                                               156,
-                                               @"Unable to clear artwork from the ASF/WMA tag",
-                                               157,
-                                               @"Unable to write artwork into the ASF/WMA tag",
-                                               [NSString stringWithFormat:@"ASF/WMA '%@'", fileURL.lastPathComponent])) {
-                return NO;
-            }
-
-            if (!asfFile.save()) {
-                if (error) {
-                    *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                                 code:155
-                                             userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save metadata to ASF/WMA file" }];
-                }
-                TLog(@"TagLib save() failed for ASF/WMA '%@'", fileURL.lastPathComponent);
-                return NO;
-            }
-        }
-
-        // The generic PropertyMap replay above can leave existing ASF
-        // attributes at their old values. Re-open the staged file and apply
-        // the canonical native attributes as a second, independent pass.
-        TagLib::ASF::File nativeASF(filePath);
-        if (!nativeASF.isValid() || !nativeASF.tag()) {
+        if (!asfFile.isValid()) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:163
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to reopen ASF/WMA file for canonical native metadata" }];
+                                             code:154
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for writing metadata" }];
             }
+            TLog(@"Failed to open ASF/WMA '%@' for writing", fileURL.lastPathComponent);
             return NO;
         }
-        ApplyASFCanonicalAttributes(nativeASF.tag(), metadata);
-        if (!nativeASF.save()) {
+
+        const auto originalAttributes = asfFile.tag()->attributeListMap();
+        auto *previous = (TagLibAudioMetadata *)evidence[@"basic"];
+        ApplyGenericPropertyMapToFile(asfFile, metadata, previous);
+        if (TagLib::ASF::Tag *asfTag = asfFile.tag()) {
+            // TagLib's ASF PropertyMap path does not persist arbitrary custom
+            // keys or the package's advisory key. Write those as native ASF
+            // attributes so Basic writes remain preservation-safe.
+            for (NSString *key in metadata.customFields ?: @{}) {
+                NSString *trimmedKey = TrimmedStringOrNil(key);
+                if (!trimmedKey) continue;
+                NSString *value = TrimmedStringOrNil(metadata.customFields[key]);
+                const auto tagKey = NSStringToTagString(trimmedKey);
+                if (value) {
+                    const auto existing = originalAttributes.value(tagKey);
+                    TagLib::StringList text;
+                    for (const auto &attribute : existing) {
+                        if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) text.append(attribute.toString());
+                    }
+                    NSString *projection = TrimmedStringOrNil(TagStringToNSString(text.toString("; ")));
+                    if (text.size() > 1 && [projection isEqualToString:value]) {
+                        asfTag->setAttribute(tagKey, existing);
+                    } else {
+                        asfTag->setAttribute(tagKey, TagLib::ASF::Attribute(NSStringToTagString(value)));
+                    }
+                } else {
+                    asfTag->removeItem(tagKey);
+                }
+            }
+        }
+        const bool artworkChanged = metadata.removeArtwork ||
+            (metadata.artworkData.length > 0 &&
+             (![metadata.artworkData isEqual:previous.artworkData] ||
+              ![metadata.artworkMimeType isEqual:previous.artworkMimeType]));
+        if (artworkChanged && !ApplyPictureComplexProperties(asfFile.tag(),
+                                           metadata,
+                                           error,
+                                           156,
+                                           @"Unable to clear artwork from the ASF/WMA tag",
+                                           157,
+                                           @"Unable to write artwork into the ASF/WMA tag",
+                                           [NSString stringWithFormat:@"ASF/WMA '%@'", fileURL.lastPathComponent])) {
+            return NO;
+        }
+
+        if (!SaveASFWithOrderedAttributes(asfFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                             code:164
-                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save canonical ASF/WMA metadata" }];
+                                             code:155
+                                         userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save metadata to ASF/WMA file" }];
             }
+            TLog(@"TagLib save() failed for ASF/WMA '%@'", fileURL.lastPathComponent);
             return NO;
         }
     } else if (format == TLTagFileFormatDSF) {

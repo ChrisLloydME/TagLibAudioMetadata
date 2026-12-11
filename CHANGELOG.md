@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep repeated ASF attribute and artwork order across save paths. Reject unrepresentable Structured requests and oversized Raw Content Description writes before staging.
+
 - Use one authoritative tag in FLAC, APE-family files and raw AAC, and keep secondary tags intact during ordinary edits. Reject writes that would expose a preserved legacy tag by emptying the primary.
 - Reject ordinary writes to primary ID3v2.2 tags before staging and preserve the original secondary ID3v2 bytes during FLAC Xiph writes.
 - Pin the r3 TagLib XCFramework with deployment version and supported-platform keys in both iOS framework slices.

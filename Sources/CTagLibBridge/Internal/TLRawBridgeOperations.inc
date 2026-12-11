@@ -43,6 +43,16 @@
             TAGLIB_BRIDGE_SERIAL_GUARD();
             if (!ValidateMP4RequestedProperties(BuildRawPropertyMap(properties), error)) return NO;
         }
+        if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF) {
+            TAGLIB_BRIDGE_SERIAL_GUARD();
+            TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+            if (!file.isValid()) {
+                if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect ASF for text writes");
+                return NO;
+            }
+            ValidateASFTextWrite(file, BuildRawPropertyMap(NormalizedRawPropertiesForWrite(
+                properties, fileURL.pathExtension.lowercaseString)), false);
+        }
         if (fileURL.isFileURL && properties.count == 0) {
             RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
         }

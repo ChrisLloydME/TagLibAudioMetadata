@@ -1468,7 +1468,12 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
                                                bool exactDateReplacement = false)
 {
     if (auto *asf = dynamic_cast<TagLib::ASF::File *>(file)) {
-        ValidateASFTextWrite(*asf, properties, false);
+        TagLib::PropertyMap changed;
+        const auto current = asf->properties();
+        for (const auto &[key, values] : properties) {
+            if (current.value(key) != values) changed.replace(key, values);
+        }
+        ValidateASFTextWrite(*asf, changed, false);
         SetASFPropertiesPreservingUntouchedAttributes(*asf->tag(), properties);
         return;
     }
@@ -1592,10 +1597,18 @@ static void SetNativeID3NumberPair(TagLib::ID3v2::Tag *tag, const char *frameID,
     }
 }
 
-static void ApplyASFCanonicalAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metadata)
+static void ApplyASFCanonicalAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetadata *metadata,
+                                         const TagLib::ASF::AttributeListMap &original,
+                                         const TagLib::PropertyMap &previous,
+                                         const TagLib::PropertyMap &requested)
 {
     if (!tag || !metadata) return;
-    auto setNative = [&](const char *key, NSString * _Nullable value) {
+    auto setNative = [&](const char *key, const char *property, NSString * _Nullable value) {
+        const auto existing = original.value(key);
+        if (existing.size() > 1 && previous.value(property) == requested.value(property)) {
+            tag->setAttribute(key, existing);
+            return;
+        }
         const TagLib::String tagKey(key, TagLib::String::Latin1);
         NSString *trimmed = TrimmedStringOrNil(value);
         if (!trimmed) {
@@ -1611,29 +1624,29 @@ static void ApplyASFCanonicalAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetada
         }
         tag->setAttribute(tagKey, values);
     };
-    setNative("WM/Year", metadata.year);
-    setNative("DATE", metadata.standaloneDate);
-    setNative("WM/OriginalReleaseYear", metadata.originalReleaseDate);
-    setNative("WM/ContentGroupDescription", metadata.contentGroup);
-    setNative("WM/EncodedBy", metadata.encodedBy);
-    setNative("WM/EncodingSettings", metadata.encoderSettings);
-    setNative("WM/ARTISTS", metadata.artists);
-    setNative("REPLAYGAIN_TRACK_PEAK", metadata.replayGainTrackPeak);
-    setNative("REPLAYGAIN_ALBUM_PEAK", metadata.replayGainAlbumPeak);
-    setNative("MusicBrainz/Album Type", metadata.releaseType);
-    setNative("MusicBrainz/Album Status", metadata.releaseStatus);
-    setNative("MusicBrainz/Album Release Country", metadata.releaseCountry);
-    setNative("MusicBrainz/Artist Id", metadata.musicBrainzArtistId);
-    setNative("MusicBrainz/Album Id", metadata.musicBrainzAlbumId);
-    setNative("MusicBrainz/Album Artist Id", metadata.musicBrainzAlbumArtistId);
-    setNative("MusicBrainz/Track Id", metadata.musicBrainzTrackId);
-    setNative("MusicBrainz/Release Group Id", metadata.musicBrainzReleaseGroupId);
-    setNative("MusicBrainz/Release Track Id", metadata.musicBrainzReleaseTrackId);
-    setNative("MusicBrainz/Work Id", metadata.musicBrainzWorkId);
-    setNative("Acoustid/Id", metadata.acoustId);
-    setNative("Acoustid/Fingerprint", metadata.acoustIdFingerprint);
-    setNative("MusicIP/PUID", metadata.musicIpPuid);
-    setNative("WM/Media", metadata.mediaType);
+    setNative("WM/Year", "YEAR", metadata.year);
+    setNative("DATE", "DATE", metadata.standaloneDate);
+    setNative("WM/OriginalReleaseYear", "ORIGINALDATE", metadata.originalReleaseDate);
+    setNative("WM/ContentGroupDescription", "CONTENTGROUP", metadata.contentGroup);
+    setNative("WM/EncodedBy", "ENCODEDBY", metadata.encodedBy);
+    setNative("WM/EncodingSettings", "ENCODING", metadata.encoderSettings);
+    setNative("WM/ARTISTS", "ARTISTS", metadata.artists);
+    setNative("REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_TRACK_PEAK", metadata.replayGainTrackPeak);
+    setNative("REPLAYGAIN_ALBUM_PEAK", "REPLAYGAIN_ALBUM_PEAK", metadata.replayGainAlbumPeak);
+    setNative("MusicBrainz/Album Type", "RELEASETYPE", metadata.releaseType);
+    setNative("MusicBrainz/Album Status", "RELEASESTATUS", metadata.releaseStatus);
+    setNative("MusicBrainz/Album Release Country", "RELEASECOUNTRY", metadata.releaseCountry);
+    setNative("MusicBrainz/Artist Id", "MUSICBRAINZ_ARTISTID", metadata.musicBrainzArtistId);
+    setNative("MusicBrainz/Album Id", "MUSICBRAINZ_ALBUMID", metadata.musicBrainzAlbumId);
+    setNative("MusicBrainz/Album Artist Id", "MUSICBRAINZ_ALBUMARTISTID", metadata.musicBrainzAlbumArtistId);
+    setNative("MusicBrainz/Track Id", "MUSICBRAINZ_TRACKID", metadata.musicBrainzTrackId);
+    setNative("MusicBrainz/Release Group Id", "MUSICBRAINZ_RELEASEGROUPID", metadata.musicBrainzReleaseGroupId);
+    setNative("MusicBrainz/Release Track Id", "MUSICBRAINZ_RELEASETRACKID", metadata.musicBrainzReleaseTrackId);
+    setNative("MusicBrainz/Work Id", "MUSICBRAINZ_WORKID", metadata.musicBrainzWorkId);
+    setNative("Acoustid/Id", "ACOUSTID_ID", metadata.acoustId);
+    setNative("Acoustid/Fingerprint", "ACOUSTID_FINGERPRINT", metadata.acoustIdFingerprint);
+    setNative("MusicIP/PUID", "MUSICIP_PUID", metadata.musicIpPuid);
+    setNative("WM/Media", "MEDIA", metadata.mediaType);
 
     const auto attributes = tag->attributeListMap();
     for (const auto &entry : attributes) {
@@ -1654,7 +1667,8 @@ static void ApplyASFCanonicalAttributes(TagLib::ASF::Tag *tag, TagLibAudioMetada
 }
 
 template <typename FileType>
-static void ApplyGenericPropertyMapToFile(FileType &file, TagLibAudioMetadata *metadata)
+static void ApplyGenericPropertyMapToFile(FileType &file, TagLibAudioMetadata *metadata,
+                                          TagLibAudioMetadata *previousASF = nil)
 {
     TagLib::PropertyMap existingProperties = file.properties();
     TagLib::PropertyMap properties = BuildGenericPropertyMap(metadata, &existingProperties);
@@ -1662,8 +1676,21 @@ static void ApplyGenericPropertyMapToFile(FileType &file, TagLibAudioMetadata *m
     if (nativeID3) {
         for (const char *key : { "YEAR", "DATE", "RELEASEDATE", "ORIGINALDATE" }) properties.erase(key);
     }
-    if (dynamic_cast<TagLib::ASF::File *>(&file)) {
+    const auto requestedASF = previousASF ? properties : TagLib::PropertyMap();
+    const auto previousASFProperties = previousASF ? BuildGenericPropertyMap(previousASF, &existingProperties) : TagLib::PropertyMap();
+    TagLib::ASF::AttributeListMap originalASF;
+    if (auto *asf = dynamic_cast<TagLib::ASF::File *>(&file)) {
+        originalASF = asf->tag()->attributeListMap();
         CombineASFNumberTotals(properties);
+        if (previousASF) {
+            auto previous = previousASFProperties;
+            CombineASFNumberTotals(previous);
+            for (const auto &[key, values] : existingProperties) {
+                if (values.size() > 1 && previous.value(key) == properties.value(key)) {
+                    properties.replace(key, values);
+                }
+            }
+        }
         // ASF's generic PropertyMap replay does not reliably replace existing
         // native attributes whose names differ from the PropertyMap keys.
         // Those fields are written below with setAttribute on the ASF tag.
@@ -1745,7 +1772,7 @@ static void ApplyGenericPropertyMapToFile(FileType &file, TagLibAudioMetadata *m
             ? [NSString stringWithFormat:@"%ld", (long)metadata.totalDiscs] : nil);
     }
     if (auto *asfFile = dynamic_cast<TagLib::ASF::File *>(&file)) {
-        ApplyASFCanonicalAttributes(asfFile->tag(), metadata);
+        ApplyASFCanonicalAttributes(asfFile->tag(), metadata, originalASF, previousASFProperties, requestedASF);
     }
     if (auto *id3 = nativeID3) {
         SetVersionedID3v2TextFrames(id3, metadata.year, @"TYER", @"TDRC");

@@ -369,6 +369,10 @@ A freeform key is `----:<mean>:<name>`. The mean and name are addressed exactly 
 
 ### ASF attributes
 
+ASF Content Description stores one value per field. For `TITLE`, `ARTIST` (Author), `COMMENT` (Description), and `COPYRIGHT`, the UTF-16 value including its terminator must fit the 16-bit byte length. Raw and Structured PropertyMap edits enforce these bounds before staging, including when readback verification is disabled.
+
+ASF saves preserve the order of repeated attributes, including artwork. The pinned writer places eligible small attributes and larger values in different header objects. A Structured artwork or attribute request that cannot retain its order and identities under that layout fails before staging.
+
 ASF attributes preserve key, type, language, and stream; they are upserts, not replace-all collections. `string`, `bool`, `int`, `int64`, and `binary` are writable. `guid` is inspection-only and rejected. An `int` update retains an unambiguous existing WORD/DWORD width; a new attribute uses DWORD. Ambiguous or overflowing WORD/DWORD updates reject. There is no individual structured deletion operation; use verified full erase only when deleting everything is intended.
 
 ### Structured artwork, lyrics, and comments

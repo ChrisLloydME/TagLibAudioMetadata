@@ -75,13 +75,85 @@ struct ASFOrderedTextTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func unrelatedSavesAndMixedArtworkPreserveAttributes(extensionFirst: Bool) throws {
+        try ContractFixture.withCopy("wma") { url in
+            let seed = ["A", "B", "B", "C"].map {
+                IndependentASF.Attribute(name: "WM/AlbumTitle", type: 0, language: 0, stream: 0,
+                                         value: IndependentASF.text($0))
+            }
+            try IndependentASF.seed(seed, at: url)
+            var state = try IndependentASF.headerState(Data(contentsOf: url))
+            let extended = try #require(state.children.firstIndex { $0.id == IndependentASF.extended })
+            let headerExtension = try #require(state.children.firstIndex { $0.id == IndependentASF.extensionID })
+            if (headerExtension < extended) != extensionFirst {
+                state.children.swapAt(extended, headerExtension)
+                let header = Data(try Data(contentsOf: url).prefix(30))
+                try (header + state.children.reduce(into: Data()) { $0 += $1.bytes } + state.tail).write(to: url)
+            }
+            let original = try Data(contentsOf: url)
+            let albums = try IndependentASF.attributes(original).filter { $0.name == "WM/AlbumTitle" }
+            #expect(albums.map(\.value) == seed.map(\.value))
+            func check() throws {
+                let bytes = try Data(contentsOf: url)
+                #expect(try IndependentASF.attributes(bytes).filter { $0.name == "WM/AlbumTitle" } == albums)
+                #expect(try IndependentASF.headerState(bytes).tail == state.tail)
+            }
+
+            try TagLibMetadataManager.updateBasicMetadata(at: url) { $0.title = "Basic title" }
+            try check()
+            let model = try TagLibMetadataExtractor.extractMetadata(from: url)
+            model.title = "Low-Level title"
+            try TagLibMetadataExtractor.writeMetadata(model, to: url)
+            try check()
+
+            for values in [["First", "Second"], ["Left", "Right"]] {
+                let attrs = values.map {
+                    StructuredASFAttribute(key: "X-REPEATED", type: "string", value: $0, language: 2, stream: 3)
+                }
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(.init(
+                    properties: [.init(key: "TITLE", values: ["Structured title"])], asfAttributes: attrs
+                ), to: url, includeProperties: true)
+                try check()
+                let reread = try TagLibMetadataManager.readStructuredMetadataResult(from: url)
+                #expect(reread.asfAttributes.filter { $0.key == "X-REPEATED" } == attrs)
+            }
+
+            let small = StructuredArtwork(container: "asf", mimeType: "image/jpeg", data: Data([1, 2, 3]))
+            let large = StructuredArtwork(container: "asf", mimeType: "image/jpeg", data: Data(repeating: 4, count: 65_536))
+            let images = extensionFirst ? [large, small] : [small, large]
+            try TagLibMetadataManager.writeStructuredMetadataWithVerification(.init(artwork: images), to: url)
+            try check()
+            #expect(try TagLibMetadataManager.readStructuredMetadataResult(from: url).artwork.map(\.data) == images.map(\.data))
+
+            let before = try Data(contentsOf: url)
+            let stage = StageFlag()
+            try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                do {
+                    try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(artwork: Array(images.reversed())), to: url, verifyAfterWrite: false
+                    )
+                    Issue.record("Unrepresentable ASF artwork order was accepted")
+                } catch TagLibManagerError.unsupportedWritePolicy {}
+            }
+            #expect(!stage.staged)
+            #expect(try Data(contentsOf: url) == before)
+        }
+    }
+
     @Test func contentDescriptionRejectsArraysBeforeStaging() throws {
         try ContractFixture.withCopy("wma") { url in
             let original = try Data(contentsOf: url)
             let stage = StageFlag()
             let values = ["First", "Second"]
             try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                let tooLong = String(repeating: "x", count: 32_767)
                 let edits: [() throws -> Void] = [
+                    { _ = try TagLibMetadataManager.writeRawMetadataPropertyMapWithVerification(
+                        ["TITLE": tooLong], to: url, verifyAfterWrite: false) },
+                    { _ = try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(properties: [.init(key: "ARTIST", values: values)]), to: url,
+                        includeProperties: true, verifyAfterWrite: false) },
                     { _ = try TagLibMetadataManager.applyMetadataPatch(.init(fields: [.artist: .values(values)]), to: url) },
                     { _ = try TagLibMetadataManager.applyRawMetadataPatch(.init(valuesToSet: ["COMMENT": values]), to: url) },
                     { _ = try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(

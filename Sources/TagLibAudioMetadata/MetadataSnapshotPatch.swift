@@ -856,6 +856,12 @@ extension TagLibMetadataManager {
             at: url,
             expectedVersion: expectedVersion,
             validateBeforeStaging: {
+                if formatIdentifier == "asf", case .replace(let artwork) = patch.artwork {
+                    try validateASFStructuredWrite(bridgePayload(
+                        from: StructuredMetadata(artwork: artwork), includeProperties: false,
+                        replacingCollections: [.artwork], riffPolicy: .preserveInfo
+                    ), at: url)
+                }
                 if formatIdentifier == "xm", let comment = validatedPatch.fields[.comment] {
                     xmCommentProjection = try XMCommentSlots.projectedComment(comment.propertyMapValues.first ?? "", at: url)
                 }

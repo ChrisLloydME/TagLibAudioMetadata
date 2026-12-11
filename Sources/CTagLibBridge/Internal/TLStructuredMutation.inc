@@ -1134,6 +1134,88 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
     return YES;
 }
 
+static BOOL StructuredPropertyValues(NSDictionary<NSString *, NSObject *> *metadata,
+                                     NSDictionary<NSString *, NSArray<NSString *> *> **result,
+                                     NSError **error)
+{
+    NSArray<NSDictionary<NSString *, NSObject *> *> *properties = StructuredArray(metadata, @"properties");
+    NSMutableDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (properties) {
+        propertyValues = [NSMutableDictionary dictionary];
+        NSMutableSet<NSString *> *seenNormalizedKeys = [NSMutableSet set];
+        for (NSDictionary<NSString *, NSObject *> *entry in properties) {
+            NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
+            if (!key) continue;
+            NSString *normalizedKey = key.uppercaseString;
+            if ([seenNormalizedKeys containsObject:normalizedKey]) {
+                return SetStructuredPayloadValidationError(
+                    error,
+                    [NSString stringWithFormat:@"Duplicate structured property key '%@'; pass multiple values in a single entry's values array", normalizedKey]
+                );
+            }
+            [seenNormalizedKeys addObject:normalizedKey];
+            if ([entry[@"values"] isKindOfClass:[NSArray class]]) {
+                propertyValues[key] = (NSArray<NSString *> *)entry[@"values"];
+            } else if ([entry[@"value"] isKindOfClass:[NSString class]]) {
+                propertyValues[key] = @[ (NSString *)entry[@"value"] ];
+            }
+        }
+    }
+    *result = propertyValues;
+    return YES;
+}
+
+static BOOL ApplyStructuredASFChanges(TagLib::ASF::File &file,
+                                      NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues,
+                                      NSArray<NSDictionary<NSString *, NSObject *> *> *asfAttributes,
+                                      NSArray<NSDictionary<NSString *, NSObject *> *> *artwork,
+                                      NSError **error)
+{
+    for (NSString *key in propertyValues) {
+        NSString *normalized = key.uppercaseString;
+        if ([normalized isEqualToString:@"YEAR"] || [normalized isEqualToString:@"DATE"]) {
+            return SetStructuredPayloadValidationError(error,
+                @"ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes");
+        }
+    }
+    if (propertyValues) {
+        ValidateASFTextWrite(file, BuildRawPropertyMapValues(propertyValues), false);
+        SetASFPropertiesPreservingUntouchedAttributes(*file.tag(),
+            MergedRawPropertyMapValues(file.properties(), propertyValues));
+    }
+    if (!ApplyStructuredASFAttributes(file.tag(), asfAttributes, error)) return NO;
+    ReplaceStructuredASFArtwork(file.tag(), artwork);
+    return YES;
+}
+
+static BOOL ValidateStructuredASFWrite(NSURL *fileURL,
+                                       NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues,
+                                       NSDictionary<NSString *, NSObject *> *metadata,
+                                       NSError **error)
+{
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::ASF::File file(fileURL.path.fileSystemRepresentation, false);
+    if (!file.isValid() || !file.tag()) {
+        return SetStructuredPayloadValidationError(error, @"Unable to inspect ASF for structured metadata editing");
+    }
+    if (!ApplyStructuredASFChanges(file, propertyValues, StructuredArray(metadata, @"asfAttributes"),
+                                   StructuredArray(metadata, @"artwork"), error)) return NO;
+    PrepareASFAttributeOrder(file, false);
+    return YES;
+}
+
++ (BOOL)validateASFStructuredWrite:(NSDictionary<NSString *, NSObject *> *)metadata
+                              atURL:(NSURL *)fileURL
+                              error:(NSError **)error
+{
+    try {
+    if (!ValidateMetadataObjectStrings(metadata, error) || !ValidateStructuredMetadataPayload(metadata, error)) return NO;
+    NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (!StructuredPropertyValues(metadata, &propertyValues, error)) return NO;
+    return ValidateStructuredASFWrite(fileURL, propertyValues, metadata, error);
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"ASF structured preflight", NO)
+}
+
 + (BOOL)writeStructuredMetadata:(NSDictionary<NSString *, NSObject *> *)metadata
                           toURL:(NSURL *)fileURL
                           error:(NSError **)error
@@ -1177,29 +1259,8 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         return NO;
     }
 
-    NSArray<NSDictionary<NSString *, NSObject *> *> *properties = StructuredArray(metadata, @"properties");
-    NSMutableDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
-    if (properties) {
-        propertyValues = [NSMutableDictionary dictionary];
-        NSMutableSet<NSString *> *seenNormalizedKeys = [NSMutableSet set];
-        for (NSDictionary<NSString *, NSObject *> *entry in properties) {
-            NSString *key = TrimmedStringOrNil((NSString *)entry[@"key"]);
-            if (!key) continue;
-            NSString *normalizedKey = key.uppercaseString;
-            if ([seenNormalizedKeys containsObject:normalizedKey]) {
-                return SetStructuredPayloadValidationError(
-                    error,
-                    [NSString stringWithFormat:@"Duplicate structured property key '%@'; pass multiple values in a single entry's values array", normalizedKey]
-                );
-            }
-            [seenNormalizedKeys addObject:normalizedKey];
-            if ([entry[@"values"] isKindOfClass:[NSArray class]]) {
-                propertyValues[key] = (NSArray<NSString *> *)entry[@"values"];
-            } else if ([entry[@"value"] isKindOfClass:[NSString class]]) {
-                propertyValues[key] = @[ (NSString *)entry[@"value"] ];
-            }
-        }
-    }
+    NSDictionary<NSString *, NSArray<NSString *> *> *propertyValues = nil;
+    if (!StructuredPropertyValues(metadata, &propertyValues, error)) return NO;
     if (format == TLTagFileFormatMP4 && propertyValues &&
         ![self validateMP4PropertyValues:propertyValues error:error]) return NO;
 
@@ -1208,6 +1269,8 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ValidateStructuredAPEArtwork(artwork);
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (format == TLTagFileFormatASF &&
+            !ValidateStructuredASFWrite(fileURL, propertyValues, metadata, error)) return NO;
         const bool ape = format == TLTagFileFormatAPE || format == TLTagFileFormatWavPack || format == TLTagFileFormatMPC;
         if ((ape || format == TLTagFileFormatFLAC) && artwork.count == 0) {
             NSMutableArray<NSString *> *removed = [NSMutableArray array];
@@ -1475,25 +1538,8 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:240 userInfo:@{ NSLocalizedDescriptionKey : @"Unable to open ASF/WMA file for structured metadata editing" }];
             return NO;
         }
-        if (propertyValues) {
-            for (NSString *key in propertyValues) {
-                NSString *normalized = key.uppercaseString;
-                if ([normalized isEqualToString:@"YEAR"] || [normalized isEqualToString:@"DATE"]) {
-                    return SetStructuredPayloadValidationError(
-                        error,
-                        @"ASF structured YEAR and DATE properties are not safely representable; use typed date fields or asfAttributes"
-                    );
-                }
-            }
-            SetPropertiesPreservingNativeDates(&file, MergedRawPropertyMapValues(file.properties(), propertyValues));
-        }
-        if (!ApplyStructuredASFAttributes(file.tag(), asfAttributes, error)) return NO;
-        ReplaceStructuredASFArtwork(file.tag(), artwork);
-        if (artwork.count > 0 && file.tag()->attribute("WM/Picture").isEmpty()) {
-            if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:299 userInfo:@{ NSLocalizedDescriptionKey : @"ASF picture attribute was not added" }];
-            return NO;
-        }
-        if (!file.save()) {
+        if (!ApplyStructuredASFChanges(file, propertyValues, asfAttributes, artwork, error)) return NO;
+        if (!SaveASFWithOrderedAttributes(file)) {
             if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:241 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured ASF/WMA metadata" }];
             return NO;
         }

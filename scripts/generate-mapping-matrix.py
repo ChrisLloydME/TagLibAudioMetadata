@@ -64,10 +64,12 @@ def parse_catalog() -> tuple[str, str, list[dict[str, object]]]:
             re.S,
         ):
             family, storage, identity, tail = target_match.groups()
+            native_shape = re.search(r"shape: \.(\w+)", tail)
             component_match = re.search(r"numberComponent: \.(\w+)", tail)
             targets.setdefault(family, []).append(
                 {
                     "storage": storage,
+                    "shape": native_shape.group(1) if native_shape else "",
                     "identity": unescape(identity),
                     "component": component_match.group(1) if component_match else "",
                     "preferred": "preferredWrite: true" in tail,
@@ -145,7 +147,11 @@ def render_matrix(profiles: list[dict[str, object]]) -> str:
         for family, _ in FAMILIES:
             family_targets = targets.get(family, [])  # type: ignore[union-attr]
             cells.append(
-                "<br>".join(render_target(target) for target in family_targets)
+                "<br>".join(
+                    render_target(target)
+                    + (" (single value)" if target["shape"] == "text" and profile["shape"] == "textArray" else "")
+                    for target in family_targets
+                )
                 if family_targets
                 else "—"
             )

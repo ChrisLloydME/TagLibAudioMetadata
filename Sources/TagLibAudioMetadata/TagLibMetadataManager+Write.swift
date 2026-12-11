@@ -355,8 +355,10 @@ extension TagLibMetadataManager {
         guard !ext.isEmpty, TagLibMetadataExtractor.isWritableFormat(ext) else {
             throw TagLibManagerError.unsupportedFormat
         }
-        if capability(forExtension: ext)?.identifier == "mp4" {
-            try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
+        switch capability(forExtension: ext)?.identifier {
+        case "mp4": try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
+        case "asf": try validateASFTextWrite(properties.mapValues { [$0] }, at: url)
+        default: break
         }
 
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(

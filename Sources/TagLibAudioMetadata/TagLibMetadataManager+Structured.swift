@@ -255,6 +255,14 @@ extension TagLibMetadataManager {
         }
     }
 
+    nonisolated static func validateASFStructuredWrite(_ payload: [String: NSObject], at url: URL) throws {
+        do {
+            try TagLibMetadataExtractor.validateASFStructuredWrite(payload, at: url)
+        } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9291 {
+            throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
+        }
+    }
+
     nonisolated static func structuredArtworkMatches(
         _ expected: StructuredArtwork,
         _ actual: StructuredArtwork
@@ -760,9 +768,19 @@ extension TagLibMetadataManager {
             }
         }
 
+        let payload = bridgePayload(
+            from: effectiveMetadata,
+            includeProperties: includeProperties,
+            replacingCollections: replacingCollections,
+            riffPolicy: riffPolicy
+        )
+
         return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
             at: url, expectedVersion: expectedVersion ?? observedVersion,
             validateBeforeStaging: {
+                if family == "asf" {
+                    try validateASFStructuredWrite(payload, at: url)
+                }
                 if hasNativeTextPrimary(family), effectiveMetadata.artwork.isEmpty,
                    effectiveMetadata.properties.allSatisfy({ $0.values.isEmpty }) {
                     let removesArtwork = family != "flac" && replacingCollections.contains(.artwork)
@@ -780,12 +798,6 @@ extension TagLibMetadataManager {
             var warnings: [String] = []
             var verificationFailures: [String] = []
 
-            let payload = bridgePayload(
-                from: effectiveMetadata,
-                includeProperties: includeProperties,
-                replacingCollections: replacingCollections,
-                riffPolicy: riffPolicy
-            )
             try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
 
             if isID3v23 {

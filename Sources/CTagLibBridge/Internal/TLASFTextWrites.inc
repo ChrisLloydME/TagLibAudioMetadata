@@ -115,7 +115,8 @@ public:
 
 static bool IsASFContentDescriptionKey(const TagLib::String &key)
 {
-    return key == "TITLE" || key == "ARTIST" || key == "COMMENT" || key == "COPYRIGHT";
+    return key == "TITLE" || key == "ARTIST" || key == "COMMENT" || key == "COPYRIGHT" ||
+        key == "AUTHOR" || key == "DESCRIPTION";
 }
 
 static TagLib::ASF::AttributeList ASFUnicodeAttributes(const TagLib::StringList &values)
@@ -152,15 +153,21 @@ static void ValidateASFTextWrite(TagLib::ASF::File &file, const TagLib::Property
     }
 }
 
-static bool SaveASFWithOrderedAttributes(TagLib::ASF::File &file)
+static void PrepareASFAttributeOrder(TagLib::ASF::File &file, bool reorder)
 {
     std::unique_ptr<ASFAttributeOrder> order;
     auto &attributes = file.tag()->attributeListMap();
     for (auto &[key, values] : attributes) {
         if (values.size() <= 1) continue;
         if (!order) order = std::make_unique<ASFAttributeOrder>(file);
-        values = order->forWrite(values);
+        auto ordered = order->forWrite(values);
+        if (reorder) values = std::move(ordered);
     }
+}
+
+static bool SaveASFWithOrderedAttributes(TagLib::ASF::File &file)
+{
+    PrepareASFAttributeOrder(file, true);
     return file.save();
 }
 
