@@ -131,7 +131,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     TagLib::PropertyMap commonProperties;
     auto applyCommon = [&](TagLib::File *file) {
         // Preserve full extraction order; unrequested views skip their work.
-        if (wantsBasic) ApplyBasicTagMetadata(file->tag(), basic);
+        if (wantsBasic) ApplyBasicTagMetadata(AuthoritativeReadTag(file), basic);
         commonUsesBaseFile = file == baseFile;
         if (wantsBasic || wantsPropertyMap) {
             commonProperties = VisibleMetadataProperties(file);
@@ -145,49 +145,18 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         if (auto *file = dynamic_cast<TagLib::MPEG::File *>(baseFile)) {
             openedExpectedType = true;
-            if (format == TLTagFileFormatMPEGID3) {
-                const bool hasNonEmptyID3v2 = file->hasID3v2Tag() && file->ID3v2Tag(false) && !file->ID3v2Tag(false)->isEmpty();
-                const bool hasNonEmptyAPE = file->hasAPETag() && file->APETag(false) && !file->APETag(false)->isEmpty();
-                // Precedence for MPEG containers: ID3v2 > APEv2 > ID3v1.
-                // Read only the single authoritative tag so secondary tags
-                // cannot overwrite canonical ID3v2 values or leak absent fields
-                // while remaining preserved on disk.
-                TagLib::Tag *authoritativeTag = hasNonEmptyID3v2
-                    ? static_cast<TagLib::Tag *>(file->ID3v2Tag(false))
-                    : (hasNonEmptyAPE
-                       ? static_cast<TagLib::Tag *>(file->APETag(false))
-                       : static_cast<TagLib::Tag *>(file->ID3v1Tag(false)));
-                if (wantsBasic) ApplyBasicTagMetadata(authoritativeTag, basic);
-                commonUsesBaseFile = true;
-                if (wantsBasic || wantsPropertyMap) {
-                    commonProperties = VisibleMetadataProperties(file);
-                }
-                if (wantsBasic) ApplyGenericPropertyMapMetadata(commonProperties, basic);
-                ApplyAudioPropertiesMetadata(file->audioProperties(), basic);
-                if (wantsPropertyMap) AppendRawPropertyEntries(propertiesOut, commonProperties);
-                basic.codec = [extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3";
-                if (wantsBasic) {
-                    if (hasNonEmptyID3v2) {
-                        ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
-                    } else if (hasNonEmptyAPE) {
-                        ExtractAPEMetadata(file->APETag(false), basic);
-                    } else if (file->hasID3v1Tag()) {
-                        ApplyBasicTagMetadata(file->ID3v1Tag(false), basic);
-                    }
-                }
-                if (wantsRawFrames && file->hasID3v2Tag()) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
-                if (wantsStructured && file->hasID3v2Tag()) {
+            applyCommon(file);
+            basic.codec = format == TLTagFileFormatMPEGAAC ? @"AAC"
+                : ([extension isEqualToString:@"mp2"] ? @"MP2" : @"MP3");
+            if (wantsBasic) {
+                auto *authority = AuthoritativeReadTag(file);
+                if (auto *id3 = dynamic_cast<TagLib::ID3v2::Tag *>(authority)) ExtractID3v2Metadata(id3, basic);
+                else if (auto *ape = dynamic_cast<TagLib::APE::Tag *>(authority)) ExtractAPEMetadata(ape, basic);
+            }
+            if (file->hasID3v2Tag()) {
+                if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
+                if (wantsStructured) {
                     AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
-                }
-            } else {
-                applyCommon(file);
-                basic.codec = @"AAC";
-                if (file->hasID3v2Tag()) {
-                    // Raw AAC carries ID3v2 metadata through TagLib's MPEG parser.
-                    if (wantsBasic) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
-                    if (wantsStructured) {
-                        AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
-                    }
                 }
             }
         }
@@ -331,24 +300,9 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     } else if (format == TLTagFileFormatTTA) {
         if (auto *file = dynamic_cast<TagLib::TrueAudio::File *>(baseFile)) {
             openedExpectedType = true;
-            const bool hasNonEmptyID3v2 = file->hasID3v2Tag() && file->ID3v2Tag(false) && !file->ID3v2Tag(false)->isEmpty();
-            // Precedence for TrueAudio containers: ID3v2 > ID3v1.
-            // Read only the single authoritative tag so a secondary ID3v1 tag
-            // cannot leak absent fields or resurrect deleted values while
-            // remaining preserved on disk.
-            TagLib::Tag *authoritativeTag = hasNonEmptyID3v2
-                ? static_cast<TagLib::Tag *>(file->ID3v2Tag(false))
-                : static_cast<TagLib::Tag *>(file->ID3v1Tag(false));
-            if (wantsBasic) ApplyBasicTagMetadata(authoritativeTag, basic);
-            commonUsesBaseFile = true;
-            if (wantsBasic || wantsPropertyMap) {
-                commonProperties = VisibleMetadataProperties(file);
-            }
-            if (wantsBasic) ApplyGenericPropertyMapMetadata(commonProperties, basic);
-            ApplyAudioPropertiesMetadata(file->audioProperties(), basic);
-            if (wantsPropertyMap) AppendRawPropertyEntries(propertiesOut, commonProperties);
+            applyCommon(file);
             basic.codec = @"TrueAudio";
-            if (wantsBasic && hasNonEmptyID3v2) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
+            if (wantsBasic && NonEmptyTag(file->ID3v2Tag(false))) ExtractID3v2Metadata(file->ID3v2Tag(false), basic);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
             if (wantsRawFrames) AppendUnifiedRawID3v2Frames(file->ID3v2Tag(false), rawFramesOut);
             if (wantsStructured) AppendStructuredID3v2(file->ID3v2Tag(false), structuredFramesOut, artworkOut, lyricsOut, commentsOut);
@@ -423,7 +377,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
         }
     }
 
-    if (wantsBasic && (NativeXiphComment(baseFile) || NativeAPETag(baseFile))) {
+    if (wantsBasic && (NonEmptyTag(NativeXiphComment(baseFile)) || NonEmptyTag(NativeAPETag(baseFile)))) {
         // Tag::year() may derive a four-digit year from native DATE. The
         // low-level model must expose the independent native owners instead.
         // Reuse only evidence from this exact open file. Explicitly selected

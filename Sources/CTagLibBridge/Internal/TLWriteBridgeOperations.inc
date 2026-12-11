@@ -556,7 +556,7 @@
             return NO;
         }
 
-        if (!apeFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&apeFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:135
@@ -590,7 +590,7 @@
             return NO;
         }
 
-        if (!wavPackFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&wavPackFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:139
@@ -624,7 +624,7 @@
             return NO;
         }
 
-        if (!mpcFile.save()) {
+        if (!SaveMetadataPreservingOtherTagSurfaces(&mpcFile)) {
             if (error) {
                 *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                              code:143

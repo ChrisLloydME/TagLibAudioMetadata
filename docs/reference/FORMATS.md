@@ -144,7 +144,7 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 - `APIC`, `COMM`, and `USLT` are not exposed as editable entries in `id3v2Frames`. Use the dedicated artwork, comments, and lyrics collections.
 - Typed Patch edits to `.comment` and `.lyrics` own the complete represented scalar collection, including qualified descriptions and languages. Raw patches remain key-specific.
 - Creating the first preferred ID3v2 tag on an ID3v1-only or APEv2-only MPEG file, or an ID3v1-only TrueAudio file, promotes the visible legacy fields before saving. Secondary on-disk tags remain intact.
-- On MPEG (`ID3v2 > APEv2 > ID3v1`) and TrueAudio (`ID3v2 > ID3v1`), a non-empty ID3v2 tag is authoritative over secondary APEv2 and ID3v1 tags. Removing the last remaining ID3v2 field while a non-empty secondary tag exists rejects before staging/commit rather than silently exposing or stripping the secondary tag; keep at least one ID3v2 field or call `eraseAllMetadataWithVerification`.
+- On MPEG audio and raw AAC (`ID3v2 > APEv2 > ID3v1`) and TrueAudio (`ID3v2 > ID3v1`), a non-empty ID3v2 tag is authoritative over secondary APEv2 and ID3v1 tags. Removing the last remaining ID3v2 field while a non-empty secondary tag exists rejects before staging/commit rather than silently exposing or stripping the secondary tag; keep at least one ID3v2 field or call `eraseAllMetadataWithVerification`.
 - A mixed TrueAudio file with unmodeled APEv2 fields rejects before commit because the pinned handler cannot reconcile both surfaces. Encoder-only APEv2 provenance is preserved. Reconcile the secondary tag with an APE-aware tool before editing.
 - Opaque/unknown ID3 frames are inspection-only. Omit them from structured writes; omitted frames remain on disk.
 
@@ -172,6 +172,12 @@ For DSD, the descriptor reports `container` structured write support: native ID3
 - AIFF/AIFF-C structured writes use ID3v2. They have no RIFF INFO surface and do not advertise `riffInfo`; `.id3v2Only` has no additional effect there, and `.syncBasicFieldsToInfo` still rejects as unsupported.
 - `RIFFMetadataWritePolicy` is ignored by formats other than WAV and AIFF/AIFF-C. Passing `.syncBasicFieldsToInfo` to MP4, ASF, or Xiph does not throw, but it also does not synchronize anything.
 - AIFF/AIFF-C have a generated PCM fixture and focused tests, but the family label remains `upstreamSupported`.
+
+### Native FLAC and APE-family tags
+
+- A non-empty FLAC XiphComment is authoritative. With no non-empty XiphComment, FLAC falls back to ID3v2 and then ID3v1. Xiph writes preserve both secondary ID3 tags byte for byte.
+- Non-empty APEv2 is authoritative on Monkey’s Audio, WavPack and Musepack. ID3v1 supplies the legacy projection when APEv2 is absent or empty. Ordinary APEv2 writes preserve the ID3v1 footer byte for byte.
+- Clearing the last primary field while a non-empty secondary tag remains fails with `unsupportedWritePolicy`. Typed exact text removals that determine this outcome reject before staging. Use explicit erase when both surfaces should be cleared.
 
 ### APE-family (APE, WavPack, Musepack)
 

@@ -1301,7 +1301,7 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:250 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to apply structured APE-family artwork" }];
                 return NO;
             }
-            if (!file.save()) {
+            if (!SaveMetadataPreservingOtherTagSurfaces(&file)) {
                 if (error) *error = [NSError errorWithDomain:@"TagLibMetadataExtractor" code:251 userInfo:@{ NSLocalizedDescriptionKey : @"TagLib failed to save structured APE-family metadata" }];
                 return NO;
             }
@@ -1494,7 +1494,16 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
                 propertyValues
             );
         }
-        if (!ReplaceStructuredComplexArtwork(file, artwork) || !SaveMetadataPreservingOtherTagSurfaces(file)) {
+        if (!ReplaceStructuredComplexArtwork(file, artwork)) {
+            return SetStructuredPayloadValidationError(error, @"TagLib could not apply structured artwork");
+        }
+        auto *flac = dynamic_cast<TagLib::FLAC::File *>(file);
+        // FLAC artwork lives in separate blocks. An artwork-only write leaves
+        // any existing legacy text fallback in place.
+        const bool saved = flac && propertyValues.count == 0
+            ? SaveFLACPreservingSecondaryTags(*flac)
+            : SaveMetadataPreservingOtherTagSurfaces(file);
+        if (!saved) {
             return SetStructuredPayloadValidationError(error, @"TagLib could not save structured artwork");
         }
         return YES;

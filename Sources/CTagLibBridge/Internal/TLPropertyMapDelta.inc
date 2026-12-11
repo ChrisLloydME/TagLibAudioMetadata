@@ -122,8 +122,18 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
         return NO;
     }
 
+    auto *xiph = NativeXiphComment(file);
+    auto *ape = NativeAPETag(file, true);
+    if (HasNonEmptySecondaryXiphOrAPETag(file) && !NonEmptyTag(xiph) && !NonEmptyTag(ape)) {
+        // An exact native edit can be the first write to the preferred tag.
+        // Carry forward the effective legacy fields before applying the delta.
+        auto *primary = xiph ? static_cast<TagLib::Tag *>(xiph) : static_cast<TagLib::Tag *>(ape);
+        if (!primary->setProperties(file->properties()).isEmpty()) {
+            throw TagLibUnsupportedWritePolicy("Cannot faithfully promote legacy metadata to the primary tag");
+        }
+    }
     bool changed = false;
-    if (auto *xiph = NativeXiphComment(file)) {
+    if (xiph) {
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);
             if (trimmed) { xiph->removeFields(NSStringToTagString(trimmed)); changed = true; }
@@ -138,7 +148,7 @@ static void ApplyCanonicalMP4Advisory(TagLib::MP4::Tag *tag,
             }
             changed = true;
         }
-    } else if (auto *ape = NativeAPETag(file)) {
+    } else if (ape) {
         for (NSString *key in keysToRemove ?: @[]) {
             NSString *trimmed = TrimmedStringOrNil(key);
             if (trimmed) { ape->removeItem(NSStringToTagString(trimmed)); changed = true; }
@@ -612,12 +622,40 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO property lookup", nil)
 }
 
+// This preflight handles deletion-only typed operations which address exact
+// native text keys. Inspect the complete native key set, including opaque items
+// that are absent from PropertyMap. More complex edits use the save guard.
++ (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
+                                       removingKeys:(NSArray<NSString *> *)keys
+                                              error:(NSError **)error
+{
+    try {
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FileRef reference(fileURL.path.fileSystemRepresentation, false);
+    auto *file = reference.file();
+    if (!file || !file->isValid()) {
+        if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect primary tag");
+        return nil;
+    }
+    if (!HasNonEmptySecondaryXiphOrAPETag(file)) return @NO;
+    NSSet<NSString *> *removed = [NSSet setWithArray:keys];
+    const auto removesAll = [&](const auto &entries) {
+        return std::all_of(entries.begin(), entries.end(), [&](const auto &entry) {
+            return [removed containsObject:(TagStringToNSString(entry.first).uppercaseString ?: @"")];
+        });
+    };
+    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) return @(removesAll(xiph->fieldListMap()));
+    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) return @(removesAll(ape->itemListMap()));
+    return @NO;
+    TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Primary tag removal preflight", nil)
+}
+
 + (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL error:(NSError **)error
 {
     try {
     TAGLIB_BRIDGE_SERIAL_GUARD();
     const TLTagFileFormat format = DetectTagFileFormat(fileURL);
-    if (format == TLTagFileFormatMPEGID3) {
+    if (format == TLTagFileFormatMPEGID3 || format == TLTagFileFormatMPEGAAC) {
         TagLib::MPEG::File mpeg(fileURL.path.fileSystemRepresentation, false);
         if (!mpeg.isValid()) {
             if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect MPEG secondary tags");

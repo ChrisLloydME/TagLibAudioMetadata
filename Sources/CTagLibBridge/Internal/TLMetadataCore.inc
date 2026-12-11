@@ -16,12 +16,54 @@ static TagLib::Ogg::XiphComment *NativeXiphComment(TagLib::File *file)
     return nullptr;
 }
 
-static TagLib::APE::Tag *NativeAPETag(TagLib::File *file)
+static TagLib::APE::Tag *NativeAPETag(TagLib::File *file, bool create = false)
 {
-    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->APETag(false);
-    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->APETag(false);
-    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->APETag(false);
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->APETag(create);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->APETag(create);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->APETag(create);
     return nullptr;
+}
+
+static bool NonEmptyTag(const TagLib::Tag *tag)
+{
+    return tag && !tag->isEmpty();
+}
+
+static TagLib::ID3v1::Tag *APEFamilyID3v1Tag(TagLib::File *file)
+{
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return ape->ID3v1Tag(false);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return wavPack->ID3v1Tag(false);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return mpc->ID3v1Tag(false);
+    return nullptr;
+}
+
+static TagLib::Tag *AuthoritativeReadTag(TagLib::File *file)
+{
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(file)) {
+        if (NonEmptyTag(mpeg->ID3v2Tag(false))) return mpeg->ID3v2Tag(false);
+        if (NonEmptyTag(mpeg->APETag(false))) return mpeg->APETag(false);
+        return mpeg->ID3v1Tag(false);
+    }
+    if (auto *tta = dynamic_cast<TagLib::TrueAudio::File *>(file)) {
+        if (NonEmptyTag(tta->ID3v2Tag(false))) return tta->ID3v2Tag(false);
+        return tta->ID3v1Tag(false);
+    }
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        if (NonEmptyTag(flac->xiphComment(false))) return flac->xiphComment(false);
+        if (NonEmptyTag(flac->ID3v2Tag(false))) return flac->ID3v2Tag(false);
+        return flac->ID3v1Tag(false);
+    }
+    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) return ape;
+    if (auto *id3v1 = APEFamilyID3v1Tag(file)) return id3v1;
+    return file->tag();
+}
+
+static bool HasNonEmptySecondaryXiphOrAPETag(TagLib::File *file)
+{
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        return NonEmptyTag(flac->ID3v2Tag(false)) || NonEmptyTag(flac->ID3v1Tag(false));
+    }
+    return NonEmptyTag(APEFamilyID3v1Tag(file));
 }
 
 // Add exact native Xiph/APE keys that the engine PropertyMap dialect does not
@@ -108,13 +150,13 @@ static TagLib::PropertyMap VisibleMetadataProperties(TagLib::File *file)
             }
         }
     };
-    if (auto *xiph = NativeXiphComment(file)) {
+    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) {
         properties.erase("YEAR");
         properties.erase("DATE");
         for (const auto &[key, values] : xiph->fieldListMap()) {
             appendIfWanted(key, values);
         }
-    } else if (auto *ape = NativeAPETag(file)) {
+    } else if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) {
         // TagLib projects native Year as DATE. Replace that collision with
         // exact native owners, including absence, rather than synthesize DATE.
         properties.erase("YEAR");
@@ -681,32 +723,76 @@ static bool HasNonEmptySecondaryTrueAudioTag(TagLib::TrueAudio::File *tta)
     return tta->hasID3v1Tag() && tta->ID3v1Tag(false) && !tta->ID3v1Tag(false)->isEmpty();
 }
 
-static bool SaveFLACPreservingSecondaryID3v2(TagLib::FLAC::File &file)
+static TagLib::ByteVector ReadID3v1Footer(TagLib::File &file)
 {
-    if (!file.hasID3v2Tag()) return file.save();
+    file.seek(-128, TagLib::File::End);
+    auto bytes = file.readBlock(128);
+    if (bytes.size() != 128 || !bytes.startsWith("TAG")) {
+        throw std::runtime_error("Could not capture the secondary ID3v1 footer");
+    }
+    return bytes;
+}
 
-    // TagLib locates a FLAC ID3v2 tag at byte zero and re-renders it on
-    // save(). Let it remove that prefix while saving Xiph, then restore the
-    // exact original bytes on the staged file, including unparsed frames.
-    const auto size = file.ID3v2Tag(false)->header()->completeTagSize();
-    file.seek(0);
-    const auto original = file.readBlock(size);
-    if (original.size() != size || !original.startsWith("ID3")) return false;
-    file.strip(TagLib::FLAC::File::ID3v2);
+static bool AppendID3v1Footer(TagLib::File &file, const TagLib::ByteVector &original)
+{
+    const auto end = file.length();
+    file.seek(end);
+    file.writeBlock(original);
+    file.seek(end);
+    return file.readBlock(128) == original;
+}
+
+static bool SaveFLACPreservingSecondaryTags(TagLib::FLAC::File &file)
+{
+    if (!file.hasID3v2Tag() && !file.hasID3v1Tag()) return file.save();
+
+    TagLib::ByteVector prefix;
+    TagLib::ByteVector footer;
+    if (file.hasID3v2Tag()) {
+        // TagLib re-renders a leading FLAC ID3v2 tag on save. Let it remove
+        // the prefix and restore the exact bytes after saving Xiph.
+        const auto size = file.ID3v2Tag(false)->header()->completeTagSize();
+        file.seek(0);
+        prefix = file.readBlock(size);
+        if (prefix.size() != size || !prefix.startsWith("ID3")) return false;
+    }
+    if (file.hasID3v1Tag()) footer = ReadID3v1Footer(file);
+    file.strip(TagLib::FLAC::File::ID3v2 | TagLib::FLAC::File::ID3v1);
     if (!file.save()) return false;
 
-    const auto length = file.length();
-    file.insert(original, 0, 0);
-    file.seek(0);
-    return file.length() == length + size && file.readBlock(size) == original;
+    if (!prefix.isEmpty()) {
+        const auto length = file.length();
+        file.insert(prefix, 0, 0);
+        file.seek(0);
+        if (file.length() != length + prefix.size() || file.readBlock(prefix.size()) != prefix) return false;
+    }
+    return footer.isEmpty() || AppendID3v1Footer(file, footer);
+}
+
+template <typename FileType>
+static bool SaveAPEPreservingSecondaryID3v1(FileType &file)
+{
+    if (!file.hasID3v1Tag()) return file.save();
+    const auto footer = ReadID3v1Footer(file);
+    file.strip(FileType::ID3v1);
+    return file.save() && AppendID3v1Footer(file, footer);
 }
 
 static bool SaveMetadataPreservingOtherTagSurfaces(TagLib::File *file)
 {
     ValidateWritablePrimaryTagSurface(file);
-    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
-        return SaveFLACPreservingSecondaryID3v2(*flac);
+    if (HasNonEmptySecondaryXiphOrAPETag(file) &&
+        !NonEmptyTag(NativeXiphComment(file)) && !NonEmptyTag(NativeAPETag(file))) {
+        throw TagLibUnsupportedWritePolicy(
+            "Cannot leave the primary Xiph or APEv2 tag empty while preserving non-empty secondary ID3 metadata"
+        );
     }
+    if (auto *flac = dynamic_cast<TagLib::FLAC::File *>(file)) {
+        return SaveFLACPreservingSecondaryTags(*flac);
+    }
+    if (auto *ape = dynamic_cast<TagLib::APE::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*ape);
+    if (auto *wavPack = dynamic_cast<TagLib::WavPack::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*wavPack);
+    if (auto *mpc = dynamic_cast<TagLib::MPC::File *>(file)) return SaveAPEPreservingSecondaryID3v1(*mpc);
     if (auto *wav = dynamic_cast<TagLib::RIFF::WAV::File *>(file)) {
         // WAV's default save may strip INFO while writing ID3v2, and its
         // default ID3 version is v2.4.

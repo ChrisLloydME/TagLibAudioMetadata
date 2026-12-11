@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Use one authoritative tag in FLAC, APE-family files and raw AAC, and keep secondary tags intact during ordinary edits. Reject writes that would expose a preserved legacy tag by emptying the primary.
 - Reject ordinary writes to primary ID3v2.2 tags before staging and preserve the original secondary ID3v2 bytes during FLAC Xiph writes.
 - Pin the r3 TagLib XCFramework with deployment version and supported-platform keys in both iOS framework slices.
 - Preserve ID3v2.3 dates and tag versions across supported embedded containers. Reject ordinary TrueAudio writes that would upgrade an existing ID3v2.3 tag.

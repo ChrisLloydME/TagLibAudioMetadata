@@ -1503,7 +1503,7 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
         }
         return;
     }
-    auto *ape = NativeAPETag(file);
+    auto *ape = NativeAPETag(file, true);
     auto *xiph = NativeXiphComment(file);
     if (!ape && !xiph) {
         if (auto *id3 = NativeID3v2TagForWrite(file)) SetID3PropertiesPreservingNativeDates(id3, properties);
@@ -1515,7 +1515,9 @@ static void SetPropertiesPreservingNativeDates(TagLib::File *file, const TagLib:
     auto engineValues = properties;
     engineValues.erase("YEAR");
     engineValues.erase("DATE");
-    file->setProperties(engineValues);
+    // The APE-family File setter also edits ID3v1. Address APEv2 directly.
+    if (ape) ape->setProperties(engineValues);
+    else xiph->setProperties(engineValues);
     if (exactDateReplacement) { SetExactNativeDateKeys(file, properties); return; }
     // Preserve exact spellings, value arrays and native item types, including
     // absence, when a different semantic field is being edited.

@@ -619,6 +619,28 @@ extension TagLibMetadataManager {
         )
     }
 
+    nonisolated private static func validateNativeTextRemovalsKeepPrimaryTag(
+        patch: MetadataPatch,
+        validatedPatch: ValidatedMetadataPatch,
+        fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        at url: URL
+    ) throws {
+        guard patch.numberText == nil, patch.explicitAdvisory == nil, patch.artwork == .unchanged,
+              validatedPatch.customFields.isEmpty, !validatedPatch.fields.isEmpty else { return }
+        var removals: Set<String> = []
+        for (field, value) in validatedPatch.fields {
+            guard value == .remove, let storage = fieldStorage[field],
+                  case .nativeTextKey(let target) = storage.mechanism else { return }
+            removals.insert(target.uppercased())
+            removals.formUnion(storage.keysToRemove)
+        }
+        if try TagLibMetadataExtractor.wouldEmptyPrimaryTextTag(at: url, removingKeys: Array(removals)).boolValue {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "Removing the last primary Xiph or APEv2 field would expose preserved secondary ID3 metadata."
+            )
+        }
+    }
+
     internal nonisolated static func rejectWAVTrackClear(infoKeys: Set<String>) throws {
         guard infoKeys.contains("TRACKNUMBER") else { return }
         throw TagLibManagerError.unsupportedWritePolicy(
@@ -782,7 +804,12 @@ extension TagLibMetadataManager {
                         at: url
                     )
                 }
-                if (formatIdentifier == "mpeg-id3" || formatIdentifier == "trueaudio"),
+                if ["flac", "ape", "wavpack", "musepack"].contains(formatIdentifier) {
+                    try validateNativeTextRemovalsKeepPrimaryTag(
+                        patch: patch, validatedPatch: validatedPatch, fieldStorage: fieldStorage, at: url
+                    )
+                }
+                if ["mpeg-id3", "mpeg-aac", "trueaudio"].contains(formatIdentifier),
                    try TagLibMetadataExtractor.hasSecondaryLegacyTag(at: url).boolValue {
                     try validatePatchDoesNotEmptyPrimaryID3v2(
                         patch: patch,
