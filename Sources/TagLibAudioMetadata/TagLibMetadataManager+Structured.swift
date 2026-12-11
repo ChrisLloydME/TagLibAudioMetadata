@@ -760,7 +760,23 @@ extension TagLibMetadataManager {
             }
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion ?? observedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion ?? observedVersion,
+            validateBeforeStaging: {
+                if hasNativeTextPrimary(family), effectiveMetadata.artwork.isEmpty,
+                   effectiveMetadata.properties.allSatisfy({ $0.values.isEmpty }) {
+                    let removesArtwork = family != "flac" && replacingCollections.contains(.artwork)
+                    try validatePrimaryTextRemoval(
+                        format: family,
+                        nativeKeys: removesArtwork ? ["COVER ART (FRONT)", "COVER ART (BACK)"] : [],
+                        propertyKeys: Set(effectiveMetadata.properties.map {
+                            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        }),
+                        at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             var warnings: [String] = []
             var verificationFailures: [String] = []
 

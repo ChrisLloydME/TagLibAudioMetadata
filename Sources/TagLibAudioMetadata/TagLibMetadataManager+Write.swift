@@ -243,6 +243,11 @@ extension TagLibMetadataManager {
                     try rejectWAVTrackClear(infoKeys: TagLibMetadataExtractor.wavInfoPropertyKeys(at: url))
                 }
                 try validateNumberTextDoesNotEmptyPrimaryID3v2(numberText, at: url)
+                if let cleared = clearedNumberTextProperties(numberText) {
+                    try validatePrimaryTextRemoval(
+                        format: capability(forExtension: ext)?.identifier, propertyKeys: cleared, at: url
+                    )
+                }
             }
         ) { mutationURL in
             let before = try readSnapshot(from: mutationURL)
@@ -354,7 +359,16 @@ extension TagLibMetadataManager {
             try TagLibMetadataExtractor.validateMP4PropertyValues(properties.mapValues { [$0] })
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if mode == .replace, properties.isEmpty {
+                    try validatePrimaryTextRemoval(
+                        format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             switch mode {
             case .replace:
                 do {
@@ -425,7 +439,16 @@ extension TagLibMetadataManager {
         default: break
         }
 
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { mutationURL in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if mode == .replace, properties.isEmpty {
+                    try validatePrimaryTextRemoval(
+                        format: capability(forExtension: ext)?.identifier, replacingProperties: true, at: url
+                    )
+                }
+            }
+        ) { mutationURL in
             switch mode {
             case .replace:
                 do {

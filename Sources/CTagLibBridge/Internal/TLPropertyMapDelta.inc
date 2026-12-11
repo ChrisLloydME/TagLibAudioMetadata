@@ -631,11 +631,74 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"RIFF INFO property lookup", nil)
 }
 
-// This preflight handles deletion-only typed operations which address exact
-// native text keys. Inspect the complete native key set, including opaque items
-// that are absent from PropertyMap. More complex edits use the save guard.
+// Prove that every currently authoritative item is removed. Opaque items
+// only count when explicitly removed by native identity. The save guard
+// handles cases that cannot be decided from this inventory.
+static bool PrimaryTextTagWouldEmpty(TagLib::File *file, NSSet<NSString *> *nativeKeys,
+                                    NSSet<NSString *> *propertyKeys, bool replaceProperties)
+{
+    if (!HasNonEmptySecondaryXiphOrAPETag(file)) return false;
+    auto contains = [](NSSet<NSString *> *keys, const TagLib::String &key) {
+        NSString *name = TagStringToNSString(key);
+        return name && [keys containsObject:name.uppercaseString];
+    };
+    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) {
+        const auto &fields = xiph->fieldListMap();
+        return std::all_of(fields.begin(), fields.end(), [&](const auto &entry) {
+            return entry.second.isEmpty() || replaceProperties ||
+                contains(nativeKeys, entry.first) || contains(propertyKeys, entry.first);
+        });
+    }
+    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) {
+        const auto &items = ape->itemListMap();
+        return std::all_of(items.begin(), items.end(), [&](const auto &entry) {
+            const auto &[key, item] = entry;
+            if (contains(nativeKeys, key)) return true;
+            if (item.type() != TagLib::APE::Item::Text || (propertyKeys.count == 0 && !replaceProperties)) return false;
+            if (key.upper() == "YEAR" || key.upper() == "DATE") {
+                return replaceProperties || contains(propertyKeys, key);
+            }
+            // Read the exact engine key the existing item contributes. APE
+            // can project a native name under a different PropertyMap key.
+            TagLib::APE::Tag owner;
+            owner.setItem(key, item);
+            const auto projection = owner.properties();
+            return projection.size() == 1 &&
+                (replaceProperties || contains(propertyKeys, projection.begin()->first));
+        });
+    }
+    return false;
+}
+
+static NSArray<NSString *> *ClearNumberTextPropertyKeys(NSString *track, NSString *disc)
+{
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    if (track && !TrimmedStringOrNil(track)) {
+        [keys addObjectsFromArray:@[@"TRACKNUMBER", @"TRACKTOTAL", @"TOTALTRACKS"]];
+    }
+    if (disc && !TrimmedStringOrNil(disc)) {
+        [keys addObjectsFromArray:@[@"DISCNUMBER", @"DISCTOTAL", @"TOTALDISCS"]];
+    }
+    return keys;
+}
+
+static void RejectCertainPrimaryTextRemoval(NSURL *url, NSArray<NSString *> *nativeKeys,
+                                             NSArray<NSString *> *propertyKeys, bool replaceProperties)
+{
+    if (!replaceProperties && nativeKeys.count == 0 && propertyKeys.count == 0) return;
+    TAGLIB_BRIDGE_SERIAL_GUARD();
+    TagLib::FileRef reference(url.path.fileSystemRepresentation, false);
+    auto *file = reference.file();
+    if (file && file->isValid() &&
+        PrimaryTextTagWouldEmpty(file, [NSSet setWithArray:nativeKeys], [NSSet setWithArray:propertyKeys], replaceProperties)) {
+        throw TagLibUnsupportedWritePolicy("Removing the last primary Xiph or APEv2 item would expose preserved secondary ID3 metadata");
+    }
+}
+
 + (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
                                        removingKeys:(NSArray<NSString *> *)keys
+                                 removingProperties:(NSArray<NSString *> *)properties
+                                  replaceProperties:(BOOL)replaceProperties
                                               error:(NSError **)error
 {
     try {
@@ -646,16 +709,7 @@ static BOOL ApplyWAVPropertyMapDelta(TagLib::RIFF::WAV::File &wav,
         if (error) *error = PropertyMapDeltaError(9281, @"Unable to inspect primary tag");
         return nil;
     }
-    if (!HasNonEmptySecondaryXiphOrAPETag(file)) return @NO;
-    NSSet<NSString *> *removed = [NSSet setWithArray:keys];
-    const auto removesAll = [&](const auto &entries) {
-        return std::all_of(entries.begin(), entries.end(), [&](const auto &entry) {
-            return [removed containsObject:(TagStringToNSString(entry.first).uppercaseString ?: @"")];
-        });
-    };
-    if (auto *xiph = NativeXiphComment(file); NonEmptyTag(xiph)) return @(removesAll(xiph->fieldListMap()));
-    if (auto *ape = NativeAPETag(file); NonEmptyTag(ape)) return @(removesAll(ape->itemListMap()));
-    return @NO;
+    return @(PrimaryTextTagWouldEmpty(file, [NSSet setWithArray:keys], [NSSet setWithArray:properties], replaceProperties));
     TAGLIB_BRIDGE_CATCH_WITH_ERROR(error, @"Primary tag removal preflight", nil)
 }
 

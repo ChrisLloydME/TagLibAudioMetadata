@@ -43,6 +43,9 @@
             TAGLIB_BRIDGE_SERIAL_GUARD();
             if (!ValidateMP4RequestedProperties(BuildRawPropertyMap(properties), error)) return NO;
         }
+        if (fileURL.isFileURL && properties.count == 0) {
+            RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
+        }
         if (!ValidateDirectID3Write(fileURL, @"raw PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw PropertyMap", mutationError)) return NO;
@@ -358,6 +361,9 @@
             ![self validateMP4PropertyValues:properties error:error]) return NO;
         if (fileURL.isFileURL && DetectTagFileFormat(fileURL) == TLTagFileFormatASF &&
             ![self validateASFTextValues:properties native:NO atURL:fileURL error:error]) return NO;
+        if (fileURL.isFileURL && properties.count == 0) {
+            RejectCertainPrimaryTextRemoval(fileURL, @[], @[], true);
+        }
         if (!ValidateDirectID3Write(fileURL, @"raw multi-value PropertyMap", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Raw multi-value property-map write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"raw multi-value PropertyMap", mutationError)) return NO;
@@ -592,6 +598,10 @@ static BOOL ValidateNumberPairTextForWrite(NSString *text,
         }
     }
     if (TagLibAtomicMutationDepth == 0) {
+        if (fileURL.isFileURL && (!trackNumberText || !TrimmedStringOrNil(trackNumberText)) &&
+            (!discNumberText || !TrimmedStringOrNil(discNumberText))) {
+            RejectCertainPrimaryTextRemoval(fileURL, @[], ClearNumberTextPropertyKeys(trackNumberText, discNumberText), false);
+        }
         if (!ValidateDirectID3Write(fileURL, @"track/disc-number", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Track/disc-number write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"track/disc-number", mutationError)) return NO;

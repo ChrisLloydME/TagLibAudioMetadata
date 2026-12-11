@@ -99,9 +99,11 @@ NS_SWIFT_NAME(primaryID3v2Version(at:));
                                                    error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(wavInfoPropertyKeys(at:));
 + (nullable NSNumber *)wouldEmptyPrimaryTextTagAtURL:(NSURL *)fileURL
-                                        removingKeys:(NSArray<NSString *> *)keys
-                                               error:(NSError *_Nullable *_Nullable)error
-NS_SWIFT_NAME(wouldEmptyPrimaryTextTag(at:removingKeys:));
+                                       removingKeys:(NSArray<NSString *> *)keys
+                                 removingProperties:(NSArray<NSString *> *)properties
+                                  replaceProperties:(BOOL)replaceProperties
+                                              error:(NSError **)error
+NS_SWIFT_NAME(wouldEmptyPrimaryTextTag(at:removingKeys:removingProperties:replaceProperties:));
 + (nullable NSNumber *)hasSecondaryLegacyTagAtURL:(NSURL *)fileURL
                                             error:(NSError *_Nullable *_Nullable)error
 NS_SWIFT_NAME(hasSecondaryLegacyTag(at:));

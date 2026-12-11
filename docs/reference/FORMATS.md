@@ -182,7 +182,7 @@ ASF Content Description stores one value each for Title, Author, Description, an
 - A non-empty FLAC XiphComment is authoritative. With no non-empty XiphComment, FLAC falls back to ID3v2 and then ID3v1. Xiph writes preserve both secondary ID3 tags byte for byte.
 - Non-empty APEv2 is authoritative on Monkey’s Audio, WavPack and Musepack. ID3v1 supplies the legacy projection when APEv2 is absent or empty. Ordinary APEv2 writes preserve the ID3v1 footer byte for byte.
 - When ID3v1 supplies the visible metadata on native FLAC or an APE-family file, its year is exposed as `YEAR` and carried forward into the first preferred text tag during a delta. The independent native `DATE` key retains its own value and identity.
-- Clearing the last primary field while a non-empty secondary tag remains fails with `unsupportedWritePolicy`. Typed exact text removals that determine this outcome reject before staging. Use explicit erase when both surfaces should be cleared.
+- Clearing the last primary item while a non-empty secondary tag remains fails with `unsupportedWritePolicy`. Exact removals, including known custom, number-text, and APE cover clears, reject before staging when the complete request leaves no primary item. Other cases retain the bridge’s atomic save guard. A FLAC picture block is independent of the Xiph text tag. Use explicit erase when both tag surfaces should be cleared.
 
 ### APE-family (APE, WavPack, Musepack)
 

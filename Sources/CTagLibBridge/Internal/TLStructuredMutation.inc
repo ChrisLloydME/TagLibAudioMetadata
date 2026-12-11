@@ -1208,6 +1208,18 @@ static BOOL ValidateStructuredCollectionsForFormat(TLTagFileFormat format,
         ValidateStructuredAPEArtwork(artwork);
     }
     if (TagLibAtomicMutationDepth == 0) {
+        const bool ape = format == TLTagFileFormatAPE || format == TLTagFileFormatWavPack || format == TLTagFileFormatMPC;
+        if ((ape || format == TLTagFileFormatFLAC) && artwork.count == 0) {
+            NSMutableArray<NSString *> *removed = [NSMutableArray array];
+            for (NSString *key in propertyValues) {
+                if (propertyValues[key].count > 0) { [removed removeAllObjects]; break; }
+                [removed addObject:key.uppercaseString];
+            }
+            if (removed.count == propertyValues.count) {
+                RejectCertainPrimaryTextRemoval(fileURL,
+                    ape && artwork ? @[@"COVER ART (FRONT)", @"COVER ART (BACK)"] : @[], removed, false);
+            }
+        }
         if (!ValidateDirectID3Write(fileURL, @"structured metadata", error)) return NO;
         return PerformAtomicTagLibMutation(fileURL, error, @"Structured metadata write", ^BOOL(NSURL *temporaryURL, NSError **mutationError) {
             if (!ValidateDirectID3Write(temporaryURL, @"structured metadata", mutationError)) return NO;

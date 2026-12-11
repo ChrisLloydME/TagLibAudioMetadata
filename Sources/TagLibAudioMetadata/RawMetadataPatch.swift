@@ -154,7 +154,17 @@ extension TagLibMetadataManager {
         case "asf": try validateASFTextWrite(normalized.valuesToSet, at: url)
         default: break
         }
-        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(at: url, expectedVersion: expectedVersion) { temporary in
+        return try MetadataFileTransaction.withAtomicMetadataWriteMutation(
+            at: url, expectedVersion: expectedVersion,
+            validateBeforeStaging: {
+                if normalized.valuesToSet.isEmpty {
+                    try validatePrimaryTextRemoval(
+                        format: capability(forExtension: url.pathExtension)?.identifier,
+                        propertyKeys: normalized.removingKeys, at: url
+                    )
+                }
+            }
+        ) { temporary in
             if let expectedAudioContent {
                 try requireAudioContent(at: temporary, matching: expectedAudioContent)
             }

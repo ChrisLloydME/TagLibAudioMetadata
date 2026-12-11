@@ -278,6 +278,119 @@ struct MultiTagAuthorityTests {
         }
     }
 
+    @Test(arguments: [Layout.flac, .wv, .mpc, .ape])
+    func certainClearUsesTheFinalNativePrimaryState(_ layout: Layout) throws {
+        try ContractFixture.withCopy(layout.rawValue, name: layout.fixtureName) { url in
+            let sample = try Sample.make(layout, at: url)
+            func rejectsBeforeStage(_ edit: () throws -> Void) throws {
+                let before = try Data(contentsOf: url)
+                let stage = StageFlag()
+                try MetadataFileTransaction.$willStageForTesting.withValue({ _ in stage.staged = true }) {
+                    do {
+                        try edit()
+                        Issue.record("The edit exposed a secondary tag")
+                    } catch TagLibManagerError.unsupportedWritePolicy {}
+                }
+                #expect(!stage.staged)
+                #expect(try Data(contentsOf: url) == before)
+            }
+            func check(_ title: String?) throws {
+                let bytes = try Data(contentsOf: url)
+                #expect(bytes.suffix(128) == sample.footer)
+                if layout == .flac {
+                    let parts = try Self.splitID3(Data(bytes.dropLast(128)))
+                    #expect(parts.tag == sample.secondary)
+                    let state = try IndependentFLACProbe.read(parts.body)
+                    #expect(state.audio == (try IndependentFLACProbe.read(sample.source)).audio)
+                    #expect(state.comments["TITLE"] == title.map { [$0] })
+                } else {
+                    let state = try HardeningFixture.apeState(bytes)
+                    #expect(state.audio == sample.source)
+                    #expect(state.items["TITLE"]?.value == title.map { Data($0.utf8) })
+                }
+                #expect(try TagLibMetadataManager.readMetadataResult(from: url).album.isEmpty)
+            }
+
+            try sample.seed(["KEEP_CUSTOM": "sole"], at: url)
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.applyMetadataPatch(.init(customFields: ["KEEP_CUSTOM": .remove]), to: url)
+            }
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.applyRawMetadataPatch(.init(removingKeys: ["KEEP_CUSTOM"]), to: url)
+            }
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification([:], to: url, verifyAfterWrite: false)
+            }
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(properties: [.init(key: "KEEP_CUSTOM", values: [])]),
+                    to: url, includeProperties: true, verifyAfterWrite: false
+                )
+            }
+
+            try sample.seed(["KEEP_CUSTOM": "sole", "TITLE": "Retained"], at: url)
+            try TagLibMetadataManager.applyMetadataPatch(.init(customFields: ["KEEP_CUSTOM": .remove]), to: url)
+            try check("Retained")
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .remove], customFields: ["NEW_CUSTOM": .text("new")]), to: url
+            )
+            try check(nil)
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).customFields["NEW_CUSTOM"] == "new")
+
+            let trackKey = layout == .flac ? "TRACKNUMBER" : "TRACK"
+            try sample.seed([trackKey: "03"], at: url)
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.writeTrackNumberText("", discNumberText: nil, to: url, verifyAfterWrite: false)
+            }
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.applyMetadataPatch(
+                    .init(numberText: .init(trackNumberText: "")), to: url
+                )
+            }
+            let original = try Data(contentsOf: url)
+            #expect(throws: (any Error).self) {
+                try TagLibMetadataExtractor.writeTrackNumberText("", discNumberText: nil, to: url)
+            }
+            #expect(try Data(contentsOf: url) == original)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .text("New title")], numberText: .init(trackNumberText: "")), to: url
+            )
+            try check("New title")
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).track == 0)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .remove], numberText: .init(trackNumberText: "07")), to: url
+            )
+            try check(nil)
+            #expect(try TagLibMetadataManager.readMetadataResult(from: url).trackNumberText == "07")
+
+            guard layout != .flac else { return }
+            let cover = try Data(contentsOf: HardeningFixture.url("jpg", name: "testCover"))
+            let artwork = StructuredArtwork(mimeType: "image/jpeg", data: cover)
+            let item = HardeningFixture.APEItem(flags: 2, value: Data([0]) + cover)
+            try HardeningFixture.writeAPE(audio: sample.source, items: ["COVER ART (FRONT)": item], to: url)
+            try (Data(contentsOf: url) + sample.footer).write(to: url)
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.applyMetadataPatch(.init(artwork: .removeAll), to: url)
+            }
+            try rejectsBeforeStage {
+                try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                    .init(), to: url, replacingCollections: [.artwork], verifyAfterWrite: false
+                )
+            }
+
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .text("New title")], artwork: .removeAll), to: url
+            )
+            try check("New title")
+            #expect(try HardeningFixture.apeState(Data(contentsOf: url)).items["COVER ART (FRONT)"] == nil)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .remove], artwork: .replace([artwork])), to: url
+            )
+            try check(nil)
+            #expect(try HardeningFixture.apeState(Data(contentsOf: url)).items["COVER ART (FRONT)"] == item)
+        }
+    }
+
     @Test(arguments: [3, 4])
     func scalarCreditsKeepTheirTXXXOwners(version: Int) throws {
         try ContractFixture.withCopy("mp3") { url in

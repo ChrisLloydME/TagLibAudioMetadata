@@ -619,26 +619,68 @@ extension TagLibMetadataManager {
         )
     }
 
+    nonisolated static func hasNativeTextPrimary(_ identifier: String?) -> Bool {
+        ["flac", "ape", "wavpack", "musepack"].contains(identifier ?? "")
+    }
+
+    nonisolated static func validatePrimaryTextRemoval(
+        format: String?,
+        nativeKeys: Set<String> = [],
+        propertyKeys: Set<String> = [],
+        replacingProperties: Bool = false,
+        at url: URL
+    ) throws {
+        guard hasNativeTextPrimary(format),
+              replacingProperties || !nativeKeys.isEmpty || !propertyKeys.isEmpty else { return }
+        if try TagLibMetadataExtractor.wouldEmptyPrimaryTextTag(
+            at: url, removingKeys: Array(nativeKeys), removingProperties: Array(propertyKeys),
+            replaceProperties: replacingProperties
+        ).boolValue {
+            throw TagLibManagerError.unsupportedWritePolicy(
+                "Removing the last primary Xiph or APEv2 item would expose preserved secondary ID3 metadata."
+            )
+        }
+    }
+
+    nonisolated static func clearedNumberTextProperties(_ numberText: MetadataNumberTextPatch?) -> Set<String>? {
+        var keys: Set<String> = []
+        if let track = numberText?.trackNumberText {
+            guard normalizedTrimmed(track).isEmpty else { return nil }
+            keys.formUnion(["TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS"])
+        }
+        if let disc = numberText?.discNumberText {
+            guard normalizedTrimmed(disc).isEmpty else { return nil }
+            keys.formUnion(["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"])
+        }
+        return keys
+    }
+
     nonisolated private static func validateNativeTextRemovalsKeepPrimaryTag(
         patch: MetadataPatch,
         validatedPatch: ValidatedMetadataPatch,
         fieldStorage: [MetadataFieldKey: SemanticPropertyStorage],
+        format: String,
         at url: URL
     ) throws {
-        guard patch.numberText == nil, patch.explicitAdvisory == nil, patch.artwork == .unchanged,
-              validatedPatch.customFields.isEmpty, !validatedPatch.fields.isEmpty else { return }
-        var removals: Set<String> = []
+        guard patch.explicitAdvisory == nil,
+              validatedPatch.customFields.values.allSatisfy({ $0 == .remove }),
+              var propertyKeys = clearedNumberTextProperties(patch.numberText) else { return }
+        var nativeKeys: Set<String> = []
         for (field, value) in validatedPatch.fields {
             guard value == .remove, let storage = fieldStorage[field],
                   case .nativeTextKey(let target) = storage.mechanism else { return }
-            removals.insert(target.uppercased())
-            removals.formUnion(storage.keysToRemove)
+            nativeKeys.insert(target.uppercased())
+            nativeKeys.formUnion(storage.keysToRemove)
         }
-        if try TagLibMetadataExtractor.wouldEmptyPrimaryTextTag(at: url, removingKeys: Array(removals)).boolValue {
-            throw TagLibManagerError.unsupportedWritePolicy(
-                "Removing the last primary Xiph or APEv2 field would expose preserved secondary ID3 metadata."
-            )
+        if format != "flac" {
+            switch patch.artwork {
+            case .unchanged: break
+            case .replace(let artwork) where !artwork.isEmpty: return
+            case .replace, .removeAll: nativeKeys.formUnion(["COVER ART (FRONT)", "COVER ART (BACK)"])
+            }
         }
+        propertyKeys.formUnion(validatedPatch.customFields.keys)
+        try validatePrimaryTextRemoval(format: format, nativeKeys: nativeKeys, propertyKeys: propertyKeys, at: url)
     }
 
     internal nonisolated static func rejectWAVTrackClear(infoKeys: Set<String>) throws {
@@ -825,9 +867,10 @@ extension TagLibMetadataManager {
                         at: url
                     )
                 }
-                if ["flac", "ape", "wavpack", "musepack"].contains(formatIdentifier) {
+                if hasNativeTextPrimary(formatIdentifier) {
                     try validateNativeTextRemovalsKeepPrimaryTag(
-                        patch: patch, validatedPatch: validatedPatch, fieldStorage: fieldStorage, at: url
+                        patch: patch, validatedPatch: validatedPatch, fieldStorage: fieldStorage,
+                        format: formatIdentifier, at: url
                     )
                 }
                 if ["mpeg-id3", "mpeg-aac", "trueaudio"].contains(formatIdentifier),
@@ -1058,22 +1101,66 @@ extension TagLibMetadataManager {
                 )
             }
 
-            if !nativeTextValues.isEmpty || !nativeTextRemovals.isEmpty {
-                try TagLibMetadataExtractor.applyNativeTextKeyValuesInPlace(
-                    nativeTextValues,
-                    removingKeys: Array(nativeTextRemovals),
-                    to: mutationURL
-                )
+            func mutateNativeText() throws {
+                if !nativeTextValues.isEmpty || !nativeTextRemovals.isEmpty {
+                    try TagLibMetadataExtractor.applyNativeTextKeyValuesInPlace(
+                        nativeTextValues,
+                        removingKeys: Array(nativeTextRemovals),
+                        to: mutationURL
+                    )
+                }
+            }
+            func mutateProperties() throws {
+                if !propertyValues.isEmpty || !keysToRemove.isEmpty {
+                    if ext == "wav" {
+                        try TagLibMetadataExtractor.applyPropertyMapValuesPreservingInfoSurfaceInPlace(
+                            propertyValues, removingKeys: Array(keysToRemove), preserveInfoOnlyValues: false, to: mutationURL)
+                    } else {
+                        try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                            propertyValues, removingKeys: Array(keysToRemove), to: mutationURL)
+                    }
+                }
             }
 
-            if !propertyValues.isEmpty || !keysToRemove.isEmpty {
-                if ext == "wav" {
-                    try TagLibMetadataExtractor.applyPropertyMapValuesPreservingInfoSurfaceInPlace(
-                        propertyValues, removingKeys: Array(keysToRemove), preserveInfoOnlyValues: false, to: mutationURL)
-                } else {
-                    try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
-                        propertyValues, removingKeys: Array(keysToRemove), to: mutationURL)
+            // A save checks primary authority after each bridge operation.
+            // When a different surface supplies the surviving item, write
+            // that item before a deletion can temporarily empty the tag.
+            let nativePrimary = hasNativeTextPrimary(formatIdentifier)
+            func mutateArtwork() throws {
+                let images: [StructuredArtwork]
+                switch patch.artwork {
+                case .unchanged: return
+                case .replace(let replacements): images = replacements
+                case .removeAll: images = []
                 }
+                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(
+                    bridgePayload(
+                        from: StructuredMetadata(artwork: images),
+                        includeProperties: false,
+                        replacingCollections: [.artwork],
+                        riffPolicy: .preserveInfo
+                    ), to: mutationURL
+                )
+            }
+            let writesPrimaryArtwork: Bool
+            if nativePrimary, formatIdentifier != "flac", case .replace(let images) = patch.artwork {
+                writesPrimaryArtwork = !images.isEmpty
+            } else {
+                writesPrimaryArtwork = false
+            }
+            let writesNumberItem = nativePrimary && propertyValues.isEmpty && nativeTextValues.isEmpty
+                && !writesPrimaryArtwork && expectedNumberPairs.values.contains(where: { $0 > 0 })
+                && (!nativeTextRemovals.isEmpty || !keysToRemove.isEmpty || patch.artwork != .unchanged)
+            if writesNumberItem {
+                for mutation in numberMutations { try mutation() }
+            }
+            if writesPrimaryArtwork { try mutateArtwork() }
+            if nativePrimary, nativeTextValues.isEmpty, !propertyValues.isEmpty {
+                try mutateProperties()
+                try mutateNativeText()
+            } else {
+                try mutateNativeText()
+                try mutateProperties()
             }
 
             let numberingGroups = numberInventory.map { [
@@ -1106,26 +1193,7 @@ extension TagLibMetadataManager {
                 )
             }
 
-            switch patch.artwork {
-            case .unchanged:
-                break
-            case .replace(let artwork):
-                let payload = bridgePayload(
-                    from: StructuredMetadata(artwork: artwork),
-                    includeProperties: false,
-                    replacingCollections: [.artwork],
-                    riffPolicy: .preserveInfo
-                )
-                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
-            case .removeAll:
-                let payload = bridgePayload(
-                    from: StructuredMetadata(),
-                    includeProperties: false,
-                    replacingCollections: [.artwork],
-                    riffPolicy: .preserveInfo
-                )
-                try TagLibMetadataExtractor.writeStructuredMetadataInPlace(payload, to: mutationURL)
-            }
+            if !writesPrimaryArtwork { try mutateArtwork() }
 
             // PropertyMap replay can normalize native number pairs. Emit their
             // exact requested representation after other mutation surfaces.
