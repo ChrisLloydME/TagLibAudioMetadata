@@ -3,7 +3,9 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.5] - 2026-12-11
+
+Released from source `14e8d7c`, the last code and test commit; later commits and the release preparation change documentation only. The release moves the pinned binary to TagLib 2.3.1-r3, makes tag ownership and read precedence authoritative, preserves legacy owners on promotion, tightens write boundaries, MP4 integer widths, structured container writes and erase, and hardens reader and staging paths. It keeps mapping contract 2.2 and removes no public signature, but adds `MetadataValidationError.unsupportedVerificationTextField`. No full acceptance campaign is recorded for this source; the latest complete package campaign accepted `a84e23d`. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5).
 
 ### Added
 
@@ -46,11 +48,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Testing
 
-- The current source declares 472 Swift Testing tests in 91 suites, 182 XCTest declarations and 100 Python policy regressions. The complete post-`0.8.4` package campaign accepted `a84e23d` with Debug and Release (449 Swift Testing in 87 suites), 92/92 scenarios, 45/45 calibration, ASan, TSan, both consumers, five minimum-platform builds and the privilege regression. No canonical campaign is recorded for the current `14e8d7c` source; its bare strict Debug run has one sandbox privilege-precondition failure.
+- The `0.8.5` source declares 472 Swift Testing tests in 91 suites, 182 XCTest declarations and 100 Python policy regressions. No canonical `validate-contracts.sh` campaign is recorded for the release source `14e8d7c`; its bare strict Debug run passed 471 of 472 Swift Testing declarations in 91 suites, with the sole failure the sandbox setuid/setgid precondition in `CleanRoomPrivilegeTests`. The latest complete package campaign accepted `a84e23d` with Debug and Release (449 Swift Testing in 87 suites), 92/92 scenarios, 45/45 calibration, ASan, TSan, both consumers, five minimum-platform builds and the privilege regression, but does not cover the later commits through `14e8d7c`.
 
 ### Documentation
 
-- Align the current documentation with the post-`0.8.4` source, the r3 binary and the latest recorded evidence; add the post-`0.8.4` acceptance and documentation records and correct stale release, binary, count and calibration claims.
+- Finalize the changelog, README, hub, migration, installation, status, testing, development and reference pages for the `0.8.5` release boundary, including the r3 binary, authoritative tag ownership, the post-`0.8.4` write corrections and the release source's evidence scope.
 
 ## [0.8.4] - 2026-11-30
 

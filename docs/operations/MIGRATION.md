@@ -1,14 +1,16 @@
 # Compatibility and migration
 
-This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases and from the latest release to the current unreleased source. Version `0.8.4` (2026-11-30) is the latest published release; `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
+This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.5` (2026-12-11) is the latest published release; `0.8.4` (tag `ff49c1f`, 2026-11-30), `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
-The current `main` branch is unreleased post-`0.8.4` work ending at `14e8d7c` for code and tests. It pins `taglib-binary-2.3.1-r3`, adds no public API removal, and changes read ownership, write validation, preservation, erase and reader behavior. The last complete package campaign accepted `a84e23d`; current `14e8d7c` is not fully accepted. Use `0.8.4` for production.
+Version `0.8.5` is a feature and behavior update over `0.8.4`. It pins `taglib-binary-2.3.1-r3`, adds `MetadataValidationError.unsupportedVerificationTextField`, removes no public signature, and changes read ownership, write validation, preservation, erase and reader behavior. No full acceptance campaign is recorded for the release source `14e8d7c`; the latest complete package campaign accepted `a84e23d`, which does not cover the later commits. Use `0.8.5` for production and see [Status](STATUS.md) for the evidence limits.
 
-## Unreleased changes after 0.8.4
+## Migrating from 0.8.4 to 0.8.5
+
+Version `0.8.5` keeps mapping contract 2.2 and the same semantic field identities while moving the binary to r3 and applying the corrections below. The table summarizes the consumer-visible changes; the sections after it own the detail and the migration actions.
 
 | Area | Consumer-visible change |
 | --- | --- |
-| Binary identity | Current source pins TagLib 2.3.1-r3; `0.8.4` and earlier releases use r2. The r3 iOS slices carry deployment and supported-platform metadata. |
+| Binary identity | Version `0.8.5` pins TagLib 2.3.1-r3; `0.8.4` and earlier releases use r2. The r3 iOS slices carry deployment and supported-platform metadata. |
 | Read ownership | MPEG follows `ID3v2 > APEv2 > ID3v1`; TrueAudio follows `ID3v2 > ID3v1`; canonical ID3v2 frames outrank `TXXX`; MP4 native atoms outrank freeforms; WAV uses RIFF INFO `ICRD` only when ID3v2 has no year; AIFF/AIFF-C have no RIFF INFO surface. |
 | Legacy promotion | First MPEG and FLAC edits promote legacy date owners without discarding the original secondary tag bytes. FLAC erase does not promote legacy dates. |
 | Tag boundaries | Ordinary writes reject a primary ID3v2.2 tag, an existing ID3v2.3 TrueAudio tag, and a clear that would leave a primary ID3, Xiph or APEv2 tag empty while a secondary tag remains. WAV clears that would expose retained RIFF INFO values reject before staging. |
@@ -88,7 +90,7 @@ S3M and IT comments address fixed instrument/sample name slots; IT uses the rema
 
 ### Binary r3 and reader hardening
 
-The current source pins `taglib-binary-2.3.1-r3` with checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`. The r3 iOS framework slices add `MinimumOSVersion` and `CFBundleSupportedPlatforms`; the macOS slice adds `LSMinimumSystemVersion` and its platform key. The public API and mapping contract are unchanged, but the resolved binary differs from the `0.8.4` release.
+Version `0.8.5` pins `taglib-binary-2.3.1-r3` with checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`. The r3 iOS framework slices add `MinimumOSVersion` and `CFBundleSupportedPlatforms`; the macOS slice adds `LSMinimumSystemVersion` and its platform key. The public API and mapping contract are unchanged, but the resolved binary differs from the `0.8.4` release.
 
 Nonregular paths (FIFOs, sockets, devices) are rejected before parser selection and before the process-wide TagLib lock. Format probes do not follow a final symlink. File URLs without a filesystem path reject, and staging filenames no longer embed the source basename, so a long valid filename cannot overflow the sibling name. The low-level `expectedTextFields` verifier rejects unknown, raw or Basic-only MP4 keys with `MetadataValidationError.unsupportedVerificationTextField` before staging.
 
@@ -120,14 +122,14 @@ Version `0.8.3` (2026-11-25) is a patch release over `0.8.2`. It removes no publ
 
 ### Store ID ranges
 
-This section describes the `0.8.3` release. The post-0.8.4 repair above supersedes the MP4 `atID`/`geID` limit and adds the composer, country and TV limits.
+This section describes the `0.8.3` release. The `0.8.5` repair above supersedes the MP4 `atID`/`geID` limit and adds the composer, country and TV limits.
 
 `MetadataFieldSchema.integerConstraint` reports `0...Int.max` for `.itunesAlbumID`, `.itunesArtistID`, `.itunesCatalogID` and `.itunesGenreID`. That is a format-independent schema bound; a concrete destination can be narrower. On MP4, `plID` and `cnID` use 64-bit signed integer atoms with nonnegative inputs, so Album and Catalog IDs through `Int.max` round-trip. `atID` and `geID` use unsigned 32-bit atoms and reject above `UInt32.max` before staging. ID3, Xiph and APE destinations store the IDs as decimal text and accept the full nonnegative `Int` range. The direct bridge full-model writer applies the same MP4 atom widths.
 
 ### Migration actions
 
 1. Remove any shared `UInt32` cap on Album, Artist, Catalog or Genre Store ID inputs. Accept nonnegative `Int` at the shared schema or UI layer and surface `MetadataPatchValidationError.integerOutOfRange` for a concrete destination that is narrower.
-2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms. This historical `0.8.3` statement left MP4 Artist and Genre at `0...UInt32.max`; the post-0.8.4 repair above narrows them to `0...Int32.max`.
+2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms. This historical `0.8.3` statement left MP4 Artist and Genre at `0...UInt32.max`; the `0.8.5` repair above narrows them to `0...Int32.max`.
 3. Continue to use `MetadataPatch` with `.integer(Int)`; the direct bridge uses decimal strings and the same native widths.
 4. Pin production dependencies to a tagged release; use `0.8.3` or later rather than an untagged branch state.
 
@@ -318,7 +320,7 @@ These changes implement the package-side `AM-TLAM-MAPPING-2.2` target described 
 - Removing a first track/disc component with a retained total remains supported on MP4 (`0/total`) and ID3-backed formats (`/total`). ASF is the format that rejects a number-zero-plus-total request; earlier documentation that listed most formats was incorrect.
 - `replaceBasicMetadata` and `updateBasicMetadata` validate YEAR text and throw `MetadataValidationError.invalidYearText` for non-date text. The typed `.year` patch path does not run this Basic-specific validator.
 - Basic replacement is diff-based: an unchanged advisory preserves its native code and recognized MP4 freeform aliases, while an explicit advisory change retires the aliases. Use the typed advisory field when alias retirement must be scoped.
-- `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary. The post-0.8.4 F-02 repair supersedes the original collision behavior: reads filter reserved/typed keys, writes ignore reserved keys in `fields`, and typed properties always win. `versionedText` is a supported ID3 write type alongside `text`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`.
+- `StructuredID3v2Frame.fields` is merged into the bridge payload dictionary. The `0.8.5` F-02 repair supersedes the original collision behavior: reads filter reserved/typed keys, writes ignore reserved keys in `fields`, and typed properties always win. `versionedText` is a supported ID3 write type alongside `text`, `userText`, `url`, `ufid`, `chapter`, `tableOfContents`, and `podcast`.
 - Structured comments/lyrics replace-all is limited to ID3-backed formats and TrueAudio. MP4 ignores structured comments/lyrics; APE-family and FLAC/Ogg reject them.
 
 ### New APIs
@@ -429,7 +431,7 @@ The dependency artifact changed from TagLib 2.1.1 to 2.3.1 during the migration.
 ## Migration checklist
 
 - [ ] Resolve the package at a tag or an explicit revision; do not rely on an unnamed branch state.
-- [ ] Pin production dependencies to `0.8.4` or an earlier tagged release; do not rely on an untagged `main` state.
+- [ ] Pin production dependencies to `0.8.5` or an earlier tagged release; do not rely on an untagged `main` state.
 - [ ] Add the low-level product only if you directly use bridge declarations.
 - [ ] Replace deprecated reads/writes with the named alternatives.
 - [ ] Remove `failurePolicy:` arguments and handle thrown verification failures.

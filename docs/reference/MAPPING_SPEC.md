@@ -1,6 +1,6 @@
 # Native mapping contract
 
-Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation. The current unreleased source keeps the contract ID while correcting the ASF Content Description shape, the RIFF INFO track target and the AIFF RIFF INFO surface, narrowing MP4 integer widths and treating flagged ID3v2.3 date frames as read-only. See [Migration](../operations/MIGRATION.md) for release-specific and unreleased changes.
+Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation; `0.8.5` moves the binary to TagLib 2.3.1-r3 and keeps the contract ID while correcting the ASF Content Description shape, the RIFF INFO track target and the AIFF RIFF INFO surface, narrowing MP4 integer widths and treating flagged ID3v2.3 date frames as read-only. See [Migration](../operations/MIGRATION.md) for release-specific changes.
 
 The package-side source of truth is code:
 
@@ -151,6 +151,7 @@ Implemented in the current source tree:
 - four-state advisory storage with raw unknown-code preservation;
 - the MP4-exclusive typed fields, with `.rate` read-only;
 - the `0.8.4` MP4 metadata editor for the 15 writable non-PropertyMap atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous outcomes, and projected-key freeform reconciliation;
+- the `0.8.5` correction set: authoritative tag ownership and read precedence, legacy-preserving promotion, primary-tag write boundaries, narrowed MP4 integer widths, ASF/RIFF target descriptors and flagged ID3v2.3 date read-only behavior;
 - gated Matroska target registrations with no advertised write support;
 - native-owner preservation across PropertyMap replay on MP4 and ID3-backed files, independent low-level YEAR/DATE reads, exact untouched MP4 custom-field spelling/arrays, and native ASF custom attributes (added in `0.7.3`).
 
@@ -195,19 +196,23 @@ Version `0.8.2` keeps contract 2.2 and every native target registration. It chan
 
 ### 0.8.3 release
 
-Version `0.8.3` keeps contract 2.2 and every native target registration. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 `plID` and `cnID` use 64-bit signed atoms, and MP4 `atID` and `geID` retain the then-advertised unsigned 32-bit bound. The post-0.8.4 repair below supersedes that MP4 `atID`/`geID` limit. The typed schema exposes the format-independent range and the patch writer applies the concrete MP4 limit. There is no new public API, mapping identity or binary dependency. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and the [changelog](../../CHANGELOG.md).
+Version `0.8.3` keeps contract 2.2 and every native target registration. It corrects Store ID validation and preservation: text-backed tags retain the full nonnegative `Int` range, MP4 `plID` and `cnID` use 64-bit signed atoms, and MP4 `atID` and `geID` retain the then-advertised unsigned 32-bit bound. The `0.8.5` repair below supersedes that MP4 `atID`/`geID` limit. The typed schema exposes the format-independent range and the patch writer applies the concrete MP4 limit. There is no new public API, mapping identity or binary dependency. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) and the [changelog](../../CHANGELOG.md).
 
 ### 0.8.4 release
 
 Version `0.8.4` keeps contract 2.2 and every native target registration. It adds the public `MP4MetadataEditorField` projection and `applyMP4MetadataEditorPatch` transaction for the 15 writable non-PropertyMap atoms, replays untouched `ilst` atoms byte-for-byte in original order or rejects before mutation, reconciles non-shadowed freeforms by TagLib's projected `PropertyMap` key, and rejects non-canonical native-alias synthesis on raw and structured MP4 writes. It removes no public signature and changes no mapping identity or binary dependency. No full acceptance campaign is recorded for this source; see [Migration](../operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Preservation](../explanation/PRESERVATION.md#mp4-ilst-byte-preservation) and the [remediation record](../records/remediation/REM-2026-11-29-mp4-editor-preservation.md).
 
-### Post-0.8.4 MP4 integer repair
+### 0.8.5 release
+
+Version `0.8.5` keeps contract 2.2 and every native target registration. It moves the dependency to `taglib-binary-2.3.1-r3`, makes read ownership authoritative, preserves legacy owners during first promotion, rejects unsupported primary-tag writes before staging, completes native ID3/FLAC/XM erase, and applies the target, integer-width and read-only corrections below. It adds `MetadataValidationError.unsupportedVerificationTextField` and removes no public signature. No full acceptance campaign is recorded for source `14e8d7c`; see [Migration](../operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5), [Status](../operations/STATUS.md) and the [MP4 integer evidence](../records/verification/VER-2026-12-08-mp4-integer-evidence.md).
+
+### 0.8.5 MP4 integer repair
 
 The F-10 repair on `fix-and-rework` narrows the MP4 destinations for `atID`, `geID`, `cmID`, `sfID`, `tves` and `tvsn` from the prior `UInt32.max` advertisement to `0...Int32.max`. The pinned TagLib codec renders these owners as four-byte QuickTime signed type-21 integers; the package's own unsigned readback was masking the external negative interpretation. `plID` and `cnID` remain eight-byte type-21 owners through `Int.max`. The repair applies to typed patches, Basic through the typed planner, the MP4 editor for its exposed IDs, direct structured atoms and the low-level full-model writer for `atID`/`geID`. The one-byte `stik` signed-wire finding is explicitly deferred; see [the repair record](../records/remediation/REM-2026-12-08-mp4-integer-repair.md) and [the evidence record](../records/verification/VER-2026-12-08-mp4-integer-evidence.md).
 
-### Post-0.8.4 ownership and target corrections
+### 0.8.5 ownership and target corrections
 
-The current unreleased source keeps contract 2.2 and the same semantic field identities, but corrects target descriptors that did not match the pinned codecs:
+Version `0.8.5` keeps contract 2.2 and the same semantic field identities, but corrects target descriptors that did not match the pinned codecs:
 
 - ASF `Author` (`ARTIST`) and `Description` (`COMMENT`) register as single-valued Content Description attributes instead of text arrays. Repeatable ASF attributes remain available through typed custom fields, raw arrays and `StructuredMetadata.asfAttributes`.
 - The RIFF INFO track target is `IPRT`, not the nonstandard `ITRK` reading.
@@ -217,7 +222,7 @@ The current unreleased source keeps contract 2.2 and the same semantic field ide
 - ID3v2.3 date frames carrying status, format or grouping flags are read-only and report `read_only_reject`, not `supported`.
 - The dependency pin moved to `taglib-binary-2.3.1-r3`. This changes the resolved binary, not the mapping contract or native target set.
 
-These are corrections to the existing contract, not a new contract ID or native target namespace. The generated [mapping matrix](MAPPING_MATRIX.md) and [field reference](FIELDS.md) are the exact current targets. Read ownership is also stricter: MPEG uses `ID3v2 > APEv2 > ID3v1`, TrueAudio uses `ID3v2 > ID3v1`, canonical ID3v2 frames outrank `TXXX` aliases, and MP4 native atoms outrank registered freeform aliases. See [Migration](../operations/MIGRATION.md#unreleased-changes-after-0-8-4) for consumer actions.
+These are corrections to the existing contract, not a new contract ID or native target namespace. The generated [mapping matrix](MAPPING_MATRIX.md) and [field reference](FIELDS.md) are the exact current targets. Read ownership is also stricter: MPEG uses `ID3v2 > APEv2 > ID3v1`, TrueAudio uses `ID3v2 > ID3v1`, canonical ID3v2 frames outrank `TXXX` aliases, and MP4 native atoms outrank registered freeform aliases. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) for consumer actions.
 
 ## Related references
 

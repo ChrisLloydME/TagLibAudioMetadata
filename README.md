@@ -4,11 +4,11 @@
 
 The package exposes normalized common tags, container-aware ID3v2, MP4, ASF, Xiph, APE, FLAC, and RIFF metadata, artwork, MusicBrainz and AcoustID identifiers, ReplayGain, exact multi-value `PropertyMap` data, structured frames/atoms/attributes, automatic track/disc number resolution, and an explicit number-normalization API. It is a semantic metadata editor, not a lossless native-tag archive: metadata the package does not expose may still survive because TagLib saves the native tag, but byte-for-byte reconstruction is not promised. MP4 `ilst` atoms are the bounded exception: captured untouched atoms are replayed byte-for-byte, and a save that cannot preserve them fails closed.
 
-> **Release status.** Version `0.8.4` (2026-11-30) is the latest published release. It is a feature update: it adds the native MP4 editor API and byte-preserving `ilst` writes without removing any public signature, and mapping contract `AM-TLAM-MAPPING-2.2` and the TagLib 2.3.1-r2 binary are unchanged. MP4 saves preserve untouched atoms or reject before commit; read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) before upgrading from `0.8.3`. The current `main` branch is unreleased post-`0.8.4` work: it pins the TagLib 2.3.1-r3 binary and changes tag ownership, legacy promotion, write validation, preservation and erase behavior. Do not treat those changes as part of `0.8.4`.
+> **Release status.** Version `0.8.5` (2026-12-11) is the latest published release. It is a feature and behavior update: it moves the pinned binary to TagLib 2.3.1-r3 and changes tag ownership, legacy promotion, write validation, preservation, erase and reader behavior without removing any public signature; mapping contract `AM-TLAM-MAPPING-2.2` is unchanged. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) before upgrading from `0.8.4`.
 
-> **Documentation scope.** Current pages describe the unreleased post-`0.8.4` source (`14e8d7c` for code and tests; later commits are documentation only), not the `0.8.4` release source `5ec8ab9`. The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrected Store ID validation and preservation; `0.8.4` adds the native MP4 editor and byte-preserving `ilst` replay. Work after `0.8.4` is listed under [Unreleased](CHANGELOG.md#unreleased) and in [Migration](docs/operations/MIGRATION.md#unreleased-changes-after-0-8-4). Mapping contract 2.2 and its native target layouts are unchanged.
+> **Documentation scope.** Current pages describe the `0.8.5` release source (`14e8d7c`, the last code and test commit; later commits are documentation only). The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrected Store ID validation and preservation; `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay; `0.8.5` adds the r3 binary, authoritative tag ownership and the post-`0.8.4` write, erase and reader corrections. Mapping contract 2.2 and its native target layouts are unchanged.
 
-The latest complete package campaign accepted the post-`0.8.4` source `a84e23d` in Debug and Release, with 45/45 calibration, ASan, TSan, both consumers, five platform builds and the privilege regression. The current source `14e8d7c` has 18 later commits (16 code/test and 2 documentation) and only a bare strict Debug run plus focused checks; it is not fully accepted. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the post-`0.8.4` acceptance record is in [VER-2026-12-11](docs/records/verification/VER-2026-12-11-post-0.8.4-gate.md).
+The latest complete package campaign accepted the post-`0.8.4` source `a84e23d` in Debug and Release, with 45/45 calibration, ASan, TSan, both consumers, five platform builds and the privilege regression. The `0.8.5` release source `14e8d7c` has only a bare strict Debug run plus focused checks and no canonical campaign; it is not fully accepted. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the post-`0.8.4` acceptance record is in [VER-2026-12-11](docs/records/verification/VER-2026-12-11-post-0.8.4-gate.md).
 
 ## At a glance
 
@@ -21,9 +21,9 @@ The latest complete package campaign accepted the post-`0.8.4` source `a84e23d` 
 | Writes | Typed patches, Basic replacement/update, raw deltas, whole-map replacement/merge, the native MP4 editor, structured writes, automatic number resolution, explicit number normalization, and verified erase |
 | Commit model | Sibling staging copy, atomic rename, file and parent-directory sync; process-local coordination only |
 
-## Unreleased changes after 0.8.4
+## What changed in 0.8.5
 
-The current branch is not a release. It pins `taglib-binary-2.3.1-r3` and contains consumer-visible behavior changes; read [Migration](docs/operations/MIGRATION.md#unreleased-changes-after-0-8-4) before depending on `main`.
+Version `0.8.5` is a feature and behavior update over `0.8.4`. It removes no public signature and keeps mapping contract 2.2, while pinning TagLib 2.3.1-r3 and changing read ownership, promotion, write validation, erase and reader behavior.
 
 - **Tag ownership is authoritative.** MPEG reads follow `ID3v2 > APEv2 > ID3v1`; TrueAudio follows `ID3v2 > ID3v1`; canonical ID3v2 frames outrank synonymous `TXXX` aliases; MP4 native atoms outrank freeform aliases. WAV reads RIFF INFO `ICRD` only when ID3v2 has no year, and AIFF/AIFF-C no longer advertise a RIFF INFO surface.
 - **Legacy promotion preserves the original tags.** First MPEG and FLAC edits promote date owners without dropping the original ID3v1, APEv2 or ID3 bytes. FLAC erase does not promote legacy dates. See [Preservation](docs/explanation/PRESERVATION.md#native-owner-preservation-across-propertymap-replay).
@@ -31,7 +31,7 @@ The current branch is not a release. It pins `taglib-binary-2.3.1-r3` and contai
 - **Native widths and structured payloads are stricter.** MP4 `atID`/`geID`/`cmID`/`sfID`/`tves`/`tvsn` are capped at `Int32.max`; MP4 BPM and movement at 32767. Structured writes reject duplicate normalized property keys, enforce ID3 frame grammar, treat empty text as removal, and keep typed fields authoritative over auxiliary `fields`.
 - **Container writes preserve more structure.** S3M/IT comments use fixed slots and the IT song message; repeated ASF attributes and artwork retain request order where the layout permits; XM comments use the same slot rules; native ID3, FLAC PICTURE and XM erase paths remove the corresponding records. The r3 framework adds deployment and supported-platform metadata to its iOS slices.
 - **Readers and staging are hardened.** Nonregular files are rejected before the TagLib lock, final symlinks are not followed during format probes, pathless file URLs reject, and staging filenames no longer embed the source basename. `MetadataValidationError` gains `unsupportedVerificationTextField`; use a supported camel-case Basic field or the facade.
-- **Evidence.** The last complete package campaign accepted `a84e23d`; the current source `14e8d7c` has a bare strict Debug run with one sandbox precondition failure and no full canonical gate. See [Status](docs/operations/STATUS.md) and [VER-2026-12-11](docs/records/verification/VER-2026-12-11-post-0.8.4-gate.md).
+- **Evidence.** The last complete package campaign accepted `a84e23d`; the `0.8.5` release source `14e8d7c` has a bare strict Debug run with one sandbox precondition failure and no full canonical gate. See [Status](docs/operations/STATUS.md) and [VER-2026-12-11](docs/records/verification/VER-2026-12-11-post-0.8.4-gate.md).
 
 ## What changed in 0.8.4
 
@@ -82,7 +82,7 @@ The TagLib binary is unchanged from `0.7.3` (2.3.1-r2). Recorded package-only ac
 
 ## Earlier releases
 
-Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
+Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
 
 ## Requirements
 
@@ -98,7 +98,7 @@ Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` 
 dependencies: [
     .package(
         url: "https://github.com/ChrisLloydME/TagLibAudioMetadata.git",
-        from: "0.8.4"
+        from: "0.8.5"
     )
 ]
 ```
