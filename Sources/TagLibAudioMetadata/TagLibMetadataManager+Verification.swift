@@ -412,7 +412,7 @@ extension TagLibMetadataManager {
     nonisolated static func rawPropertyMapReplacementWarnings(
         expectedProperties: [String: [String]],
         for url: URL,
-        verifyPromotedMPEGDates: Bool = false,
+        verifyPromotedMPEGProperties: Bool = false,
         trackerCommentProjection: String? = nil
     ) -> [String] {
         guard let rawDump = bestEffortRawMetadata(from: url) else {
@@ -432,6 +432,9 @@ extension TagLibMetadataManager {
             let propertyKey = uppercased.hasPrefix(prefix)
                 ? String(uppercased.dropFirst(prefix.count))
                 : uppercased
+            if verifyPromotedMPEGProperties && mpegPromotionPropertyKeys.contains(propertyKey) {
+                return propertyKey
+            }
             if isMP4 {
                 // MP4 PropertyMap keys are exact (e.g. RELEASETYPE and
                 // "MUSICBRAINZ ALBUM TYPE" are separate visible keys); never
@@ -473,13 +476,13 @@ extension TagLibMetadataManager {
             guard !key.isEmpty, !values.isEmpty else { return }
             result[key, default: []].append(contentsOf: values)
         }
-        if verifyPromotedMPEGDates {
+        if verifyPromotedMPEGProperties {
             guard let after = try? readStructuredMetadataResult(from: url), after.id3v2MajorVersion != nil else {
-                return ["Could not verify native date fields after legacy MPEG replacement."]
+                return ["Could not verify native fields after legacy MPEG replacement."]
             }
-            let dates = promotedMPEGNativeValues(after)
-            for key in mpegDatePropertyKeys {
-                actual[key] = dates[key].map(normalizedValues)
+            let values = promotedMPEGNativeValues(after)
+            for key in mpegPromotionPropertyKeys {
+                actual[key] = values[key].map(normalizedValues)
             }
         }
 

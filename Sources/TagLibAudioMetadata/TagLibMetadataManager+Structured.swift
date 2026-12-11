@@ -318,7 +318,7 @@ extension TagLibMetadataManager {
         includeProperties: Bool,
         replacingCollections: Set<StructuredMetadataReplaceableCollection>,
         for url: URL,
-        verifyPromotedMPEGDates: Bool = false,
+        verifyPromotedMPEGProperties: Bool = false,
         trackerCommentProjection: String? = nil
     ) -> (failures: [String], advisories: [String]) {
         guard let after = try? readStructuredMetadataResult(from: url) else {
@@ -326,12 +326,12 @@ extension TagLibMetadataManager {
         }
 
         var warnings: [String] = []
-        let promotedValues = verifyPromotedMPEGDates ? promotedMPEGNativeValues(after) : [:]
+        let promotedValues = verifyPromotedMPEGProperties ? promotedMPEGNativeValues(after) : [:]
 
         if includeProperties {
             for property in expected.properties {
                 let key = property.key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                let actualValues = verifyPromotedMPEGDates && mpegDatePropertyKeys.contains(key)
+                let actualValues = verifyPromotedMPEGProperties && mpegPromotionPropertyKeys.contains(key)
                     ? promotedValues[key] : after.properties.first {
                     $0.key.caseInsensitiveCompare(property.key) == .orderedSame
                 }?.values
@@ -816,7 +816,7 @@ extension TagLibMetadataManager {
         ) { mutationURL in
             var warnings: [String] = []
             var verificationFailures: [String] = []
-            let verifyMPEGDates = try verifyAfterWrite && includeProperties && verifiesMPEGDatePromotion(
+            let verifyMPEGPromotion = try verifyAfterWrite && includeProperties && verifiesMPEGPropertyPromotion(
                 keys: effectiveMetadata.properties.map(\.key), format: family, at: mutationURL
             )
 
@@ -838,7 +838,7 @@ extension TagLibMetadataManager {
                     includeProperties: includeProperties,
                     replacingCollections: replacingCollections,
                     for: mutationURL,
-                    verifyPromotedMPEGDates: verifyMPEGDates,
+                    verifyPromotedMPEGProperties: verifyMPEGPromotion,
                     trackerCommentProjection: trackerCommentProjection
                 )
                 verificationFailures.append(contentsOf: verification.failures)

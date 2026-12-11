@@ -73,10 +73,9 @@ extension TagLibMetadataManager {
         var actual = exactPropertyValues(after)
         if let promotedMPEG {
             let values = promotedMPEGNativeValues(promotedMPEG)
-            actual["YEAR"] = values["YEAR"]
-            actual["DATE"] = values["DATE"]
-            actual["WORK"] = values["WORK"]
-            actual["CONTENTGROUP"] = values["CONTENTGROUP"]
+            for key in mpegPromotionPropertyKeys {
+                actual[key] = values[key]
+            }
         }
         let mismatches = Set(expected.keys).union(actual.keys).sorted().filter { expected[$0] != actual[$0] }
         guard mismatches.isEmpty else {
@@ -91,13 +90,14 @@ extension TagLibMetadataManager {
         .encodedBy, .encoderSettings, .contentGroup, .grouping, .work,
     ]
 
-    nonisolated static let mpegDatePropertyKeys: Set<String> = ["YEAR", "DATE"]
+    // TagLib's MPEG PropertyMap aliases TDRC to DATE and TIT1 to WORK.
+    nonisolated static let mpegPromotionPropertyKeys: Set<String> = ["YEAR", "DATE", "WORK", "CONTENTGROUP"]
 
-    nonisolated static func verifiesMPEGDatePromotion(
+    nonisolated static func verifiesMPEGPropertyPromotion(
         keys: some Sequence<String>, format: String?, at url: URL
     ) throws -> Bool {
         guard ["mpeg-id3", "mpeg-aac"].contains(format ?? ""),
-              !mpegDatePropertyKeys.isDisjoint(with: keys.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() })) else {
+              !mpegPromotionPropertyKeys.isDisjoint(with: keys.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() })) else {
             return false
         }
         return try readStructuredMetadataResult(from: url).id3v2MajorVersion == nil

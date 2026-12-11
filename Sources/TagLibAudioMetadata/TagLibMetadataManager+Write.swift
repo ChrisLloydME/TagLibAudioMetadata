@@ -375,8 +375,8 @@ extension TagLibMetadataManager {
         ) { mutationURL in
             switch mode {
             case .replace:
-                let verifyMPEGDates = try verifyAfterWrite
-                    && verifiesMPEGDatePromotion(keys: properties.keys, format: format, at: mutationURL)
+                let verifyMPEGPromotion = try verifyAfterWrite
+                    && verifiesMPEGPropertyPromotion(keys: properties.keys, format: format, at: mutationURL)
                 do {
                     try TagLibMetadataExtractor.writeRawPropertyMapInPlace(properties, to: mutationURL)
                 } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9285 {
@@ -386,7 +386,7 @@ extension TagLibMetadataManager {
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties.mapValues { [$0] },
                         for: mutationURL,
-                        verifyPromotedMPEGDates: verifyMPEGDates,
+                        verifyPromotedMPEGProperties: verifyMPEGPromotion,
                         trackerCommentProjection: trackerProjection
                     )
                     : []
@@ -461,8 +461,8 @@ extension TagLibMetadataManager {
         ) { mutationURL in
             switch mode {
             case .replace:
-                let verifyMPEGDates = try verifyAfterWrite
-                    && verifiesMPEGDatePromotion(keys: properties.keys, format: format, at: mutationURL)
+                let verifyMPEGPromotion = try verifyAfterWrite
+                    && verifiesMPEGPropertyPromotion(keys: properties.keys, format: format, at: mutationURL)
                 do {
                     try TagLibMetadataExtractor.writeRawPropertyMapValuesInPlace(properties, to: mutationURL)
                 } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && error.code == 9285 {
@@ -472,7 +472,7 @@ extension TagLibMetadataManager {
                     ? rawPropertyMapReplacementWarnings(
                         expectedProperties: properties,
                         for: mutationURL,
-                        verifyPromotedMPEGDates: verifyMPEGDates,
+                        verifyPromotedMPEGProperties: verifyMPEGPromotion,
                         trackerCommentProjection: trackerProjection
                     )
                     : []

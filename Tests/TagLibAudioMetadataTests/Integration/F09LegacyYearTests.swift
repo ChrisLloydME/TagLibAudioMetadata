@@ -10,6 +10,10 @@ struct F09LegacyYearTests {
     enum RawSurface: CaseIterable {
         case bridgeScalar, bridgeValues, merge, replaceScalar, replaceValues, structured
     }
+
+    enum LegacyTag: CaseIterable {
+        case id3v1, apev2
+    }
     private static func littleEndian(_ value: Int) -> Data {
         Data((0..<4).map { UInt8((value >> ($0 * 8)) & 0xFF) })
     }
@@ -222,6 +226,50 @@ struct F09LegacyYearTests {
                 #expect(result.year == year)
                 #expect(result.date == date)
                 #expect(try Data(contentsOf: url).suffix(128) == legacy)
+            }
+        }
+    }
+
+    @Test(arguments: [RawSurface.replaceScalar, .replaceValues, .structured], LegacyTag.allCases)
+    func firstMPEGWriteVerifiesContentGroupAndWorkSeparately(_ surface: RawSurface, _ source: LegacyTag) throws {
+        try HardeningFixture.withCopy("mp3", name: "testAudioFile") { url in
+            let audio = try Self.mp3WithoutTags(url)
+            let original: Data
+            switch source {
+            case .id3v1:
+                original = audio + Self.legacyTag(year: "1987")
+            case .apev2:
+                try HardeningFixture.writeAPE(
+                    audio: audio, items: ["TITLE": .init(flags: 0, value: Data("Legacy title".utf8))], to: url
+                )
+                original = try Data(contentsOf: url)
+            }
+            for includesWork in [false, true] {
+                try original.write(to: url)
+                var input = ["TITLE": "Edited", "CONTENTGROUP": "Content group"]
+                if includesWork { input["WORK"] = "Work" }
+                let values = input.mapValues { [$0] }
+                switch surface {
+                case .replaceScalar:
+                    try TagLibMetadataManager.writeRawMetadataPropertyMapWithVerification(input, to: url)
+                case .replaceValues:
+                    try TagLibMetadataManager.writeRawMetadataPropertyMapValuesWithVerification(values, to: url)
+                case .structured:
+                    try TagLibMetadataManager.writeStructuredMetadataWithVerification(
+                        .init(properties: values.map { .init(key: $0.key, values: $0.value) }),
+                        to: url, includeProperties: true
+                    )
+                default:
+                    Issue.record("Unexpected write surface")
+                    return
+                }
+                let bytes = try Data(contentsOf: url)
+                let frames = try HardeningFixture.frames(bytes)
+                let workPrefix = Data([3]) + Data("WORK\0".utf8)
+                #expect(frames["TIT1"] == [Data([3]) + Data("Content group".utf8)])
+                #expect((frames["TXXX"] ?? []).filter { $0.starts(with: workPrefix) }
+                        == (includesWork ? [workPrefix + Data("Work".utf8)] : []))
+                #expect(bytes.suffix(original.count) == original)
             }
         }
     }
