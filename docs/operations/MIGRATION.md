@@ -307,7 +307,7 @@ Deprecated declarations remain callable where source compatibility is practical.
 
 ### Behavior changes to account for
 
-1. **Basic replacement vs. update.** `replaceBasicMetadata` replaces the complete modeled Basic projection; empty/default fields clear values. `updateBasicMetadata` captures a version and is the safe read/modify/write form. Do not treat `BasicMetadata.empty` as a partial patch.
+1. **Basic replacement vs. update.** `replaceBasicMetadata` replaces the complete modeled Basic projection; empty/default fields clear values. `updateBasicMetadata` captures a version and is the safe read/modify/write form. An omitted `customFields` key keeps its stored value. Calling `removeValue(forKey:)` on the dictionary or passing `BasicMetadata.empty` therefore leaves stored custom fields in place. To delete a custom field, supply an explicit empty string for its Basic value, set `MetadataPatch.customFields[key] = .remove`, or remove the key through the appropriate Raw write surface.
 2. **Verification always throws.** A mismatch aborts before commit. `warnings` on a successful result are residual container advisories.
 3. **Low-level product.** Starting in 0.5, the facade does not re-export `CTagLibBridge`. Add `.product(name: "TagLibAudioMetadataLowLevel", ...)` and `import CTagLibBridge` if you name bridge types.
 4. **Raw native keys.** Raw APIs accept prefixless TagLib `PropertyMap` keys. `----:` native MP4 atom keys reject; use `StructuredMetadata.mp4Atoms`.

@@ -849,6 +849,8 @@ The matrix is split into one table per registry category so that each table rema
 
 *1 key · 8 rows*
 
+Basic writes preserve stored custom fields whose keys are omitted from `customFields`. Both `removeValue(forKey:)` and `BasicMetadata.empty` omit keys. Supply an explicit empty string for the Basic value, set `MetadataPatch.customFields[key] = .remove`, or use an appropriate Raw removal to delete the stored field.
+
 | Semantic key | Surface and formats | Native destination | Accepted input | Constraints | Encoding and normalization | Removal and zero | Rejection: layer → outcome | API behavior | Basis and evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `custom` | ID3v2.3 · ID3 containers | `TXXX:<normalized key>` | `.customFields` | key trimmed and uppercased; non-empty; schema-known key rejected; duplicate normalized key rejected | TXXX description; case-insensitive identity | `.remove` deletes the key; empty Basic value removes | empty key → `invalidCustomFieldKey`; NUL → `embeddedNull`; known key → `knownFieldRequiresTypedAPI`/`conflictingFieldRepresentations`; duplicate → `duplicateCustomField` | P/B: customFields; S: properties; R: key | B4, B6 · R:E-ID3; R* |
