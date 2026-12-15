@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -211,6 +212,57 @@ class CalibrationPolicy(unittest.TestCase):
         ignore = (ROOT / '.gitignore').read_text()
         self.assertIn('.build/', ignore)
         self.assertFalse((ROOT / '.git').joinpath('calibration').exists())
+
+    def test_calibration_removes_builds_and_preserves_evidence(self):
+        spec = importlib.util.spec_from_file_location('calibration_runner', ROOT / 'scripts/calibrate-test-system.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+            source = repo / 'example.swift'
+            source.write_text('let value = 1\n')
+            dependency = repo / '.build/artifacts/TagLib'
+            dependency.parent.mkdir(parents=True)
+            dependency.write_bytes(b'dependency')
+            definitions = repo / 'mutants.json'
+            definitions.write_text(json.dumps({'mutants': [{
+                'id': 'example', 'test_filter': 'target', 'witness': 'mutant witnessed',
+                'patches': [{'file': source.name, 'find': '= 1', 'replace': '= 2'}],
+            }]}))
+
+            for control_status, expected_status, acceptance in ((0, 0, 'accepted'), (1, 2, 'failed')):
+                with self.subTest(control_status=control_status):
+                    def run(command, package, log, timeout=900):
+                        build = package / '.build'
+                        self.assertEqual((build / 'artifacts/TagLib').read_bytes(), b'dependency')
+                        (build / 'test.o').write_bytes(b'compiled')
+                        if log.name == 'control-build.log':
+                            code, output = control_status, 'control build output'
+                        elif log.name == 'example-test.log':
+                            self.assertEqual((package / source.name).read_text(), 'let value = 2\n')
+                            code, output = 1, 'Test target() failed\nTest run with 1 test in 1 suite failed\nmutant witnessed'
+                        else:
+                            code, output = 0, 'Test target() passed'
+                        log.write_text(output)
+                        return code, output
+
+                    run_id = f'cleanup-{control_status}'
+                    with patch.object(runner, 'ROOT', repo), patch.object(runner, 'MUTANTS', definitions), \
+                            patch.object(runner, 'run', side_effect=run), \
+                            patch.object(runner.test_manifest, 'current_source_hash', return_value='source'), \
+                            patch.object(runner.test_manifest, '_git', return_value='head'), \
+                            patch.object(sys, 'argv', ['calibrate', '--run-id', run_id]), \
+                            patch('builtins.print'):
+                        self.assertEqual(runner.main(), expected_status)
+
+                    evidence = repo / '.build/test-calibration' / run_id
+                    self.assertEqual({entry.name for entry in evidence.iterdir()}, {'calibration.json', 'logs'})
+                    self.assertEqual(json.loads((evidence / 'calibration.json').read_text())['acceptance'], acceptance)
+                    self.assertEqual((evidence / 'logs/control-build.log').read_text(), 'control build output')
+                    if control_status == 0:
+                        self.assertTrue((evidence / 'logs/example-test.log').is_file())
+                    self.assertEqual(source.read_text(), 'let value = 1\n')
+                    self.assertEqual(dependency.read_bytes(), b'dependency')
 
 
     def test_require_all_killed_rejects_subsets_and_allow_failures(self):
