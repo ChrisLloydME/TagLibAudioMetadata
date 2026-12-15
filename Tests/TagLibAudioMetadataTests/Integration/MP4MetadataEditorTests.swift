@@ -2413,7 +2413,7 @@ struct MP4MetadataEditorTests {
             try ContractFixture.withCopy("flac") { flacURL in
                 let baseline = try TagLibMetadataManager.readSnapshot(from: flacURL, includingAudioContent: true)
                 let audioIdentity = try #require(baseline.audioContentIdentity)
-                #expect(throws: MetadataAudioContentError.unavailable) {
+                #expect(throws: MetadataAudioContentError.changed) {
                     try TagLibMetadataManager.applyMP4MetadataEditorPatch(
                         [:],
                         to: url,
@@ -2478,6 +2478,29 @@ struct MP4MetadataEditorTests {
             #expect(try edited.integer("rtng") == 0)
             #expect(edited.values["rtng"]?.first?.count == 1)
             #expect(edited.items[legacy] == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func audioGuardRejectsUnsupportedMP4Layout(empty: Bool) throws {
+        try ContractFixture.withCopy("m4a") { url in
+            let baseline = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
+            let identity = try #require(baseline.audioContentIdentity)
+            // TagLib can read a file with a second, empty mdat. This layout
+            // falls outside the single-media-box identity contract.
+            let unsupported = try ContractFixture.bytes(url) + Data([0, 0, 0, 8]) + Data("mdat".utf8)
+            try unsupported.write(to: url)
+            let current = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
+            let version = try #require(current.fileVersion)
+            #expect(current.audioContentIdentity == nil)
+            let fields: [MetadataFieldKey: MetadataPatchValue] = empty ? [:] : [.itunesAlbumID: .integer(1)]
+            #expect(throws: MetadataAudioContentError.unavailable) {
+                try TagLibMetadataManager.applyMP4MetadataEditorPatch(
+                    fields, to: url, expectedVersion: version, expectedAudioContent: identity
+                )
+            }
+            #expect(try ContractFixture.bytes(url) == unsupported)
+            #expect(try TagLibMetadataManager.fileVersion(at: url) == version)
         }
     }
 
@@ -2565,7 +2588,7 @@ struct MP4MetadataEditorTests {
             try ContractFixture.withCopy("flac") { flacURL in
                 let baseline = try TagLibMetadataManager.readSnapshot(from: flacURL, includingAudioContent: true)
                 let audioIdentity = try #require(baseline.audioContentIdentity)
-                #expect(throws: MetadataAudioContentError.unavailable) {
+                #expect(throws: MetadataAudioContentError.changed) {
                     try TagLibMetadataManager.applyMP4MetadataEditorPatch(
                         [.itunesAlbumID: .integer(1)], raw: raw, to: url,
                         expectedVersion: version, expectedAudioContent: audioIdentity
