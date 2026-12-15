@@ -271,6 +271,39 @@ struct MP4MetadataEditorTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func semanticGroupingRemovalVerifiesCanonicalAtom(withSiblings: Bool) throws {
+        let canonical = "----:com.apple.iTunes:GROUPING"
+        let mixedCase = "----:com.apple.iTunes:Grouping"
+        try ContractFixture.withCopy("m4a") { url in
+            var items: [ContractMP4Item] = [.init(key: canonical, value: .text("Canonical grouping"))]
+            if withSiblings {
+                items += [
+                    .init(key: mixedCase, value: .text("Mixed-case grouping")),
+                    .init(key: "©grp", value: .text("Native content group")),
+                ]
+            }
+            try ContractMP4Seed.seed(items, to: url)
+            let before = try ContractMP4Oracle.read(url)
+            #expect(try before.text(canonical) == "Canonical grouping")
+            if withSiblings {
+                #expect(try before.text(mixedCase) == "Mixed-case grouping")
+                #expect(try before.text("©grp") == "Native content group")
+            }
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.grouping: .remove]), to: url, expectedVersion: try #require(snapshot.fileVersion)
+            )
+            let after = try ContractMP4Oracle.read(url, allowingAbsentMetadata: true)
+            #expect(after.items[canonical] == nil)
+            #expect(after.items[mixedCase] == before.items[mixedCase])
+            #expect(after.items["©grp"] == before.items["©grp"])
+            #expect(after.audio == before.audio)
+            let display = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(display.basic.grouping == (withSiblings ? "Mixed-case grouping" : ""))
+        }
+    }
+
     @Test func rawGroupingAndDatePreserveSingleOwnerWithoutDuplication() throws {
         let cases: [(rawKey: String, nativeAtom: String, freeformKey: String, initialNative: String, initialFreeform: String, updated: String)] = [
             ("GROUPING", "©grp", "----:com.apple.iTunes:GROUPING", "Native Group", "Freeform Group", "Edited Group"),

@@ -1369,13 +1369,16 @@ extension TagLibMetadataManager {
             }
             for (field, value) in validatedPatch.fields where expectedNumberPairs[field] == nil {
                 guard let storage = fieldStorage[field] else { continue }
+                // Grouping's display can still read a case-distinct freeform
+                // after the exact canonical MP4 item has been removed.
+                let verifiesExactGroupingRemoval = isMP4 && field == .grouping && value == .remove
                 let actual: [String]
                 switch storage.mechanism {
                 case .mp4Atom(let key, let type):
                     let atom = afterStructured.mp4Atoms.first { $0.key == key }
                     if value == .remove {
                         actual = atom == nil ? [] : (atom?.values ?? [atom?.value ?? ""])
-                        if let atom, !atom.values.isEmpty || !atom.value.isEmpty {
+                        if let atom, verifiesExactGroupingRemoval || !atom.values.isEmpty || !atom.value.isEmpty {
                             warnings.append("Patched field \(field.rawValue) remains after removal.")
                         }
                     } else if type == "stringList" {
@@ -1449,7 +1452,8 @@ extension TagLibMetadataManager {
                     }
                     continue
                 }
-                if MetadataFieldRegistry.schema(for: field)?.acceptedPatchValueKinds.contains(.text) == true,
+                if !verifiesExactGroupingRemoval,
+                   MetadataFieldRegistry.schema(for: field)?.acceptedPatchValueKinds.contains(.text) == true,
                    let semantic = basicProjectionValue(for: field, metadata: afterBasic) {
                     switch value {
                     case .text(let expected) where semantic != expected:

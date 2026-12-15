@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - Read and edit native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count.
+- Remove canonical MP4 Grouping while retaining case-distinct freeforms and the native Content Group atom.
 
 ## [0.8.5] - 2026-12-11
 
