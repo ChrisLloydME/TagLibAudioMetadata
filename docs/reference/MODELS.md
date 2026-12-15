@@ -508,8 +508,8 @@ struct MetadataAudioContentIdentity: Hashable, Sendable
 > perceptual fingerprint, a filesystem revision, or a cross-format recording identifier.
 >
 > Request it with `readSnapshot(from:includingAudioContent:)` or
-> `readBasicSnapshot(from:includingAudioContent:)`. Availability is deliberately
-> limited to native FLAC and single-data-chunk RIFF WAVE / AIFF / AIFF-C layouts.
+> `readBasicSnapshot(from:includingAudioContent:)`. Supported layouts include
+> FLAC, MPEG audio, MP4, Ogg Vorbis/Opus, WAVE and AIFF.
 > Do not infer continuity from two missing identities. Tokens are for in-memory
 > comparison within this package version, not persistent identifiers.
 
