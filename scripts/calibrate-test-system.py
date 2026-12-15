@@ -2,6 +2,7 @@
 """Compile-and-activate mutations against the actual required package tests."""
 from __future__ import annotations
 import argparse
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 import uuid
 import test_manifest
@@ -39,11 +41,17 @@ def run(command, cwd, log, timeout=900):
                                    stderr=subprocess.STDOUT, start_new_session=True)
         try:
             code = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
-            try: process.wait(timeout=5)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL); process.wait()
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            if isinstance(error, KeyboardInterrupt):
+                raise
             return 124, log.read_text(errors='replace')
     return code, log.read_text(errors='replace')
 
@@ -97,7 +105,12 @@ def main():
     source_hash = test_manifest.current_source_hash()
     workspace = ROOT / '.build/test-calibration' / run_id
     workspace.mkdir(parents=True, exist_ok=False)
-    package = workspace / 'package'
+    with TemporaryDirectory(prefix='work-', dir=workspace) as work:
+        package = Path(work) / 'package'
+        return calibrate(workspace, package, rows, selected, args, source_hash)
+
+
+def calibrate(workspace, package, rows, selected, args, source_hash):
     shutil.copytree(ROOT, package, ignore=lambda _, names: set(names) & IGNORED, symlinks=True)
     artifacts = ROOT / '.build/artifacts'
     if artifacts.exists():
