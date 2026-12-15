@@ -122,6 +122,8 @@ print(plan.removals, plan.privateRemovals)
 try TagLibMetadataManager.applyNumberNormalization(plan, to: url)
 ```
 
+When you already have a full `MetadataSnapshot`, use `snapshot.numberingInventory` to derive the same inventory in memory, with the snapshot's captured file version.
+
 `planNumberNormalization` requires a headless policy; there is no implicit application preference. `.useNative` keeps actual native components, `.useLegacy` selects an unambiguous legacy candidate, and `.replace(number:total:)` supplies an explicit pair for each selected group. Neither policy resolves or modifies unselected groups.
 
 `.useLegacy` falls back to a native component only when there are no legacy candidates. If legacy candidates exist but are ambiguous, the call throws `MetadataPatchValidationError.ambiguousNumberRecovery`; resolve it with `.replace` instead of guessing. A stale plan must be rebuilt; passing a newer `expectedVersion` cannot override the captured token. The apply step writes the native pair first, retires only the selected aliases in the same transaction, and verifies persistence and removal.

@@ -12176,6 +12176,19 @@
       "rationale": "Verified mixed native and raw MP4 editor delta."
     },
     {
+      "id": "swift.MetadataSnapshot.var.numberingInventory",
+      "module": "swift",
+      "kind": "var",
+      "owner": "MetadataSnapshot",
+      "signature_key": "swift:MetadataSnapshot:var:var numberingInventory: MetadataNumberingInventory",
+      "signature": "var numberingInventory: MetadataNumberingInventory",
+      "source": "Models/MetadataSnapshot.swift:55",
+      "decision": "model",
+      "adapters": [],
+      "catalog_contracts": [],
+      "rationale": "In-memory value projection exercised by numbering inventory parity and file-removal tests."
+    },
+    {
       "id": "swift.MetadataSnapshot.var.editableMP4Fields",
       "module": "swift",
       "kind": "var",

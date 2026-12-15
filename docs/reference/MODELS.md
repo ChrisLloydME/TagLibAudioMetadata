@@ -252,7 +252,7 @@ static let empty
 
 ## `BasicMetadataSnapshot`
 
-Source: [Models/MetadataSnapshot.swift:87](../../Sources/TagLibAudioMetadata/Models/MetadataSnapshot.swift#L87)
+Source: [Models/MetadataSnapshot.swift:94](../../Sources/TagLibAudioMetadata/Models/MetadataSnapshot.swift#L94)
 
 ```swift
 struct BasicMetadataSnapshot: Sendable
@@ -1625,6 +1625,11 @@ let fileVersion: MetadataFileVersion?
 
 /// Nil unless explicitly requested and supported. Two nil values do not prove continuity.
 let audioContentIdentity: MetadataAudioContentIdentity?
+
+/// Derives track/disc numbering and legacy provenance from this snapshot's
+/// raw and structured metadata without reopening or inspecting the file.
+/// The inventory carries this snapshot's captured file version, if available.
+var numberingInventory: MetadataNumberingInventory
 
 /// Writable native non-PropertyMap MP4 fields (iTunes Store/account atoms,
 /// Explicit advisory, and native text atoms) for a snapshot read from an

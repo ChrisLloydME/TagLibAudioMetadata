@@ -296,7 +296,7 @@ extension TagLibMetadataManager {
     }
 
     public nonisolated static func numberingInventory(at url: URL) throws -> MetadataNumberingInventory {
-        numberingInventory(from: try readSnapshot(from: url))
+        try readSnapshot(from: url).numberingInventory
     }
 
     nonisolated static func numberingInventory(from snapshot: MetadataSnapshot) -> MetadataNumberingInventory {
