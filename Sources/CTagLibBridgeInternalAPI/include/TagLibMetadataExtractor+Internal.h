@@ -4,6 +4,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Make an exclusive sibling copy from an open source, preserving file metadata.
+FOUNDATION_EXPORT int TagLibCopyTransactionFileAt(int sourceDescriptor, int directoryDescriptor,
+                                                  const char *temporaryName);
+
 typedef BOOL (^TagLibFileMutationCoordinationBlock)(NSError *_Nullable *_Nullable error);
 
 /// Package-only primitives used to keep multi-step Swift verification inside

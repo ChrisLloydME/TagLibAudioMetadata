@@ -32,11 +32,26 @@ nonisolated struct MetadataFileIdentity: Equatable {
 
     nonisolated static func read(at url: URL) -> MetadataFileIdentity? {
         var information = stat()
-        let status = url.path.withCString { path in
-            Darwin.lstat(path, &information)
+        guard Darwin.lstat(url.path, &information) == 0 else { return nil }
+        return regularFile(information)
+    }
+
+    static func read(inDirectory descriptor: Int32, name: String) -> MetadataFileIdentity? {
+        var information = stat()
+        guard fstatat(descriptor, name, &information, AT_SYMLINK_NOFOLLOW) == 0 else { return nil }
+        return regularFile(information)
+    }
+
+    static func read(descriptor: Int32) -> MetadataFileIdentity? {
+        var information = stat()
+        guard fstat(descriptor, &information) == 0 else { return nil }
+        return regularFile(information)
+    }
+
+    private static func regularFile(_ information: stat) -> MetadataFileIdentity? {
+        guard information.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            return nil
         }
-        let fileType = information.st_mode & mode_t(S_IFMT)
-        guard status == 0, fileType == mode_t(S_IFREG) else { return nil }
         return MetadataFileIdentity(
             device: information.st_dev,
             mode: information.st_mode,

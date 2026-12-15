@@ -291,8 +291,9 @@ struct MP4MetadataEditorTests {
                 #expect(try before.text("©grp") == "Native content group")
             }
             let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            let version = try #require(snapshot.fileVersion)
             try TagLibMetadataManager.applyMetadataPatch(
-                .init(fields: [.grouping: .remove]), to: url, expectedVersion: try #require(snapshot.fileVersion)
+                .init(fields: [.grouping: .remove]), to: url, expectedVersion: version
             )
             let after = try ContractMP4Oracle.read(url, allowingAbsentMetadata: true)
             #expect(after.items[canonical] == nil)

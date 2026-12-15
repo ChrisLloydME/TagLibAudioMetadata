@@ -13,24 +13,22 @@ The short version: a write stages a sibling copy, mutates and (for verified faca
 1. **Coordinate.** Acquire the same-entry mutation coordinator for the destination (`TagLibMetadataExtractor.coordinateMutation(at:)`).
 2. **Validate the destination.**
    - Require a file URL.
-   - `lstat` the URL; require a regular file and reject a final symbolic link.
+   - Pin the parent directory with `O_RDONLY | O_DIRECTORY | O_CLOEXEC`. Read the destination with `fstatat(AT_SYMLINK_NOFOLLOW)` relative to that descriptor and require a regular file.
    - Reject setuid/setgid permission bits.
    - Reject hard-linked files (`st_nlink != 1`).
    - If `expectedVersion` was supplied, compare it to the current identity and throw `fileChanged` on mismatch.
    - Confirm `isRegularFile == true` and `isSymbolicLink != true` through `URLResourceValues`.
    - Open the file with the selected parser and the unchanged Accurate/credible-audio policy; an unreadable or invalid audio file fails before staging. Readability checks request zero metadata views, retaining the same concrete parser and Accurate audio-credibility checks without building discarded Basic/raw/structured projections. This does not replace the full semantic/native verification after mutation.
    - For a concrete ID3v2.3 tag, inspect the existing date owners before staging. TrueAudio with ID3v2.3 supports reads and explicit erase. Ordinary writes reject because the native TrueAudio writer would upgrade the tag.
-3. **Stage.** Create one sibling temporary file in the same directory with `copyfile(COPYFILE_CLONE | COPYFILE_ACL)`. The staging basename is a fixed-length `.taglib-<UUID>` plus the source extension; it does not embed the source basename, so a valid long source filename cannot push the sibling past `NAME_MAX`. The extension is retained for parser selection.
-   - `COPYFILE_CLONE` requests a copy-on-write clone and falls back to an ordinary copy when cloning is unavailable.
-   - `COPYFILE_ACL` requests ACL preservation.
+3. **Stage.** Create one sibling temporary file in the same directory from a validated open source descriptor. The staging basename is a fixed-length `.taglib-<UUID>` plus the source extension; it does not embed the source basename, so a valid long source filename cannot push the sibling past `NAME_MAX`. The extension is retained for parser selection.
+   - `fclonefileat(CLONE_ACL)` requests a copy-on-write clone with ACLs. The fallback uses an exclusive `openat` and `fcopyfile(COPYFILE_ALL)` to copy data and file metadata.
    - The temporary file must be a regular file.
 4. **Mutate.** Run the write operation on the temporary file. Nested in-place bridge operations detect the active transaction depth and do not create a second staging copy.
 5. **Verify.** Every facade metadata transaction checks that a surviving concrete ID3v2.3 tag retains its version and that its date owners are unchanged on the staged copy, except explicit erase-all. Removing the last frame of a tag with no protected dates may remove the empty tag. This invariant remains active when optional semantic verification is disabled. Structured preservation plans carry the version observed by their preflight read. Verified facade APIs compare requested metadata and preservation expectations on the temporary file. Direct bridge mutators validate that the staged file remains readable.
-6. **Flush the staged file.** Open the temporary file and request `F_FULLFSYNC`; on `EINVAL`, `ENOTSUP`, or `ENOTTY`, fall back to `fsync`. Other failures abort before rename.
-7. **Open the parent directory.** Open it with `O_RDONLY | O_DIRECTORY` before the final identity check. A failure here aborts before commit.
-8. **Final identity check.** Compare the destination identity to the captured identity. A change throws `fileChanged` and leaves the staged copy unpublished.
-9. **Rename.** Atomically rename the temporary file over the destination.
-10. **Directory sync.** Flush the already-open parent-directory descriptor. A failure here means the rename already committed and durability is uncertain.
+6. **Flush the staged file.** Open the verified temporary file relative to the pinned directory and request `F_FULLFSYNC`; on `EINVAL`, `ENOTSUP`, or `ENOTTY`, fall back to `fsync`. Other failures abort before rename.
+7. **Final identity check.** Confirm the parent path still resolves to the pinned directory and the staged entry still matches the flushed file. Revalidate the destination version with `fstatat` relative to the pinned directory immediately before replacement. A change throws `fileChanged` and leaves the staged copy unpublished.
+8. **Rename.** Use `renameat` with the pinned directory for both names.
+9. **Directory sync.** Flush the already-open parent-directory descriptor. A failure here means the rename already committed and durability is uncertain.
 
 The transaction returns a `MetadataWriteResult` with `commitStatus`:
 
@@ -125,8 +123,8 @@ The second audio scan occurs while the same-entry coordinator is held, so concur
 This is the most important limitation:
 
 - The mutex and coordinator exist inside one process.
-- Another process can change the file between the final identity check and rename.
-- Another process can replace or rename the parent directory; that is not protected.
+- POSIX provides separate `fstatat` and `renameat` calls. Another process can change a directory entry or file between them.
+- The commit and directory flush stay bound to the pinned directory if its path moves after final validation. A replacement directory at the original path cannot redirect the rename.
 - The package does not create lock files, advisory file locks, or distributed coordination.
 
 Callers that need cross-process exclusion must add it at the application or filesystem layer. The package does not claim that two processes editing the same path are serialized.

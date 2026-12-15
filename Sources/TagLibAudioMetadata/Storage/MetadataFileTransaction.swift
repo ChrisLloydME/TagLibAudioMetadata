@@ -187,7 +187,32 @@ internal enum MetadataFileTransaction {
             throw mutationError(code: 1001, description: "Metadata mutations require a file URL.")
         }
 
-        guard let originalIdentity = MetadataFileIdentity.read(at: url) else {
+        let directory = url.deletingLastPathComponent()
+        let destinationName = url.lastPathComponent
+        let directoryDescriptor = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directoryDescriptor >= 0 else {
+            let openErrorCode = errno
+            // Preserve the missing-path error for a nonexistent parent.
+            let missingPath = openErrorCode == ENOENT || openErrorCode == ENOTDIR
+            throw mutationError(
+                code: missingPath ? 1003 : 1005,
+                description: "Could not open the metadata destination directory.",
+                underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(openErrorCode))
+            )
+        }
+        defer { Darwin.close(directoryDescriptor) }
+
+        var pinnedDirectory = stat()
+        guard fstat(directoryDescriptor, &pinnedDirectory) == 0 else {
+            throw TagLibManagerError.fileChanged
+        }
+        func directoryMatchesPath() -> Bool {
+            var current = stat()
+            return fstatat(AT_FDCWD, directory.path, &current, 0) == 0
+                && current.st_dev == pinnedDirectory.st_dev && current.st_ino == pinnedDirectory.st_ino
+        }
+
+        guard let originalIdentity = MetadataFileIdentity.read(inDirectory: directoryDescriptor, name: destinationName) else {
             throw mutationError(
                 code: 1003,
                 description: "Metadata mutations require an existing regular file and do not follow symbolic links."
@@ -233,8 +258,6 @@ internal enum MetadataFileTransaction {
 
         try preflight()
         willStageForTesting?(url)
-        let fileManager = FileManager.default
-        let directory = url.deletingLastPathComponent()
         let ext = url.pathExtension
         // Keep the staging name independent of the source basename so a valid
         // long source filename cannot push the sibling past NAME_MAX. Preserve
@@ -243,25 +266,19 @@ internal enum MetadataFileTransaction {
             ? ".taglib-\(UUID().uuidString)"
             : ".taglib-\(UUID().uuidString).\(ext)"
         let temporaryURL = directory.appendingPathComponent(temporaryName)
-        var shouldRemoveTemporaryFile = true
-
-        defer {
-            if shouldRemoveTemporaryFile {
-                try? fileManager.removeItem(at: temporaryURL)
+        let sourceDescriptor = openat(directoryDescriptor, destinationName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard sourceDescriptor >= 0 else {
+            guard originalIdentity == MetadataFileIdentity.read(inDirectory: directoryDescriptor, name: destinationName) else {
+                throw TagLibManagerError.fileChanged
             }
+            throw mutationError(code: 1004, description: "Could not open the metadata destination for staging.")
+        }
+        defer { Darwin.close(sourceDescriptor) }
+        guard originalIdentity == MetadataFileIdentity.read(descriptor: sourceDescriptor), directoryMatchesPath() else {
+            throw TagLibManagerError.fileChanged
         }
 
-        let copyResult = url.path.withCString { sourcePath in
-            temporaryURL.path.withCString { destinationPath in
-                copyfile(
-                    sourcePath,
-                    destinationPath,
-                    nil,
-                    copyfile_flags_t(COPYFILE_CLONE | COPYFILE_ACL)
-                )
-            }
-        }
-        guard copyResult == 0 else {
+        guard TagLibCopyTransactionFileAt(sourceDescriptor, directoryDescriptor, temporaryName) == 0 else {
             let copyErrorCode = errno
             throw mutationError(
                 code: 1004,
@@ -269,12 +286,14 @@ internal enum MetadataFileTransaction {
                 underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(copyErrorCode))
             )
         }
+        var shouldRemoveTemporaryFile = true
+        defer {
+            if shouldRemoveTemporaryFile { unlinkat(directoryDescriptor, temporaryName, 0) }
+        }
 
-        guard MetadataFileIdentity.read(at: temporaryURL) != nil else {
-            throw mutationError(
-                code: 1004,
-                description: "The transactional metadata copy is not a regular file."
-            )
+        guard let stagedIdentity = MetadataFileIdentity.read(inDirectory: directoryDescriptor, name: temporaryName),
+              stagedIdentity == MetadataFileIdentity.read(at: temporaryURL) else {
+            throw TagLibManagerError.fileChanged
         }
 
         let result: Result
@@ -283,10 +302,11 @@ internal enum MetadataFileTransaction {
         } catch let error as NSError where error.domain == "TagLibMetadataExtractor" && [9285, 9286, 9291].contains(error.code) {
             throw TagLibManagerError.unsupportedWritePolicy(error.localizedDescription)
         }
-        try MetadataProjectionReader.validateReadableAudioFile(at: temporaryURL)
-        let temporaryDescriptor = temporaryURL.path.withCString { temporaryPath in
-            Darwin.open(temporaryPath, O_RDONLY)
+        guard let verifiedIdentity = MetadataFileIdentity.read(at: temporaryURL) else {
+            throw TagLibManagerError.fileChanged
         }
+        try MetadataProjectionReader.validateReadableAudioFile(at: temporaryURL)
+        let temporaryDescriptor = openat(directoryDescriptor, temporaryName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard temporaryDescriptor >= 0 else {
             let openErrorCode = errno
             throw mutationError(
@@ -295,19 +315,24 @@ internal enum MetadataFileTransaction {
                 underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(openErrorCode))
             )
         }
+        defer { Darwin.close(temporaryDescriptor) }
+        guard verifiedIdentity == MetadataFileIdentity.read(descriptor: temporaryDescriptor),
+              verifiedIdentity.linkCount == 1 else {
+            throw TagLibManagerError.fileChanged
+        }
 
         guard fullSync(temporaryDescriptor) == 0 else {
             let syncErrorCode = errno
-            Darwin.close(temporaryDescriptor)
             throw mutationError(
                 code: 1005,
                 description: "Could not flush the verified metadata mutation before commit.",
                 underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(syncErrorCode))
             )
         }
-        Darwin.close(temporaryDescriptor)
 
-        guard MetadataFileIdentity.read(at: url) == originalIdentity else {
+        guard directoryMatchesPath(),
+              verifiedIdentity == MetadataFileIdentity.read(inDirectory: directoryDescriptor, name: temporaryName),
+              originalIdentity == MetadataFileIdentity.read(inDirectory: directoryDescriptor, name: destinationName) else {
             throw TagLibManagerError.fileChanged
         }
 
@@ -315,24 +340,7 @@ internal enum MetadataFileTransaction {
         // never supply work here; same-entry coordination still owns the lock.
         try afterFinalValidation()
 
-        let directoryDescriptor = directory.path.withCString { directoryPath in
-            Darwin.open(directoryPath, O_RDONLY | O_DIRECTORY)
-        }
-        guard directoryDescriptor >= 0 else {
-            let openErrorCode = errno
-            throw mutationError(
-                code: 1005,
-                description: "Could not open the metadata destination directory for flushing.",
-                underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(openErrorCode))
-            )
-        }
-        defer { Darwin.close(directoryDescriptor) }
-
-        let renameResult = temporaryURL.path.withCString { temporaryPath in
-            url.path.withCString { destinationPath in
-                Darwin.rename(temporaryPath, destinationPath)
-            }
-        }
+        let renameResult = renameat(directoryDescriptor, temporaryName, directoryDescriptor, destinationName)
         let renameErrorCode = errno
 
         guard renameResult == 0 else {

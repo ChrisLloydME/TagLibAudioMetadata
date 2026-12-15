@@ -1,3 +1,4 @@
+import Darwin
 import Dispatch
 import Foundation
 import XCTest
@@ -6,6 +7,61 @@ import CTagLibBridge
 import CTagLibBridgeInternalAPI
 
 final class SameFileTransactionTests: XCTestCase {
+    func testCommitAndFlushUsePinnedParentWhenPathMovesAfterValidation() throws {
+        let url = try copyFixture("flac")
+        let directory = url.deletingLastPathComponent()
+        let moved = directory.appendingPathExtension("moved")
+        let movedURL = moved.appendingPathComponent(url.lastPathComponent)
+        defer { try? FileManager.default.removeItem(at: moved) }
+        let originalBytes = try Data(contentsOf: url)
+        try MetadataFileTransaction.withAtomicFileMutation(at: url, directorySync: { descriptor in
+            var flushed = stat()
+            var committed = stat()
+            XCTAssertEqual(fstat(descriptor, &flushed), 0)
+            XCTAssertEqual(lstat(moved.path, &committed), 0)
+            XCTAssertEqual(flushed.st_ino, committed.st_ino)
+            XCTAssertEqual(flushed.st_dev, committed.st_dev)
+            return MetadataFileTransaction.fullSync(descriptor)
+        }, afterFinalValidation: {
+            try FileManager.default.moveItem(at: directory, to: moved)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try originalBytes.write(to: url)
+        }) { staged in
+            try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                ["TITLE": ["Pinned parent"]], removingKeys: [], to: staged
+            )
+        }
+        XCTAssertEqual(try Data(contentsOf: url), originalBytes)
+        XCTAssertEqual(try TagLibMetadataManager.readMetadataResult(from: movedURL).title, "Pinned parent")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: moved.path), [url.lastPathComponent])
+    }
+
+    func testDestinationReplacementBeforeFinalValidationPreservesBothFiles() throws {
+        let url = try copyFixture("flac")
+        let parent = url.deletingLastPathComponent()
+        let displaced = parent.appendingPathComponent("original.flac")
+        let originalBytes = try Data(contentsOf: url)
+        let replacementBytes = originalBytes + Data("External replacement".utf8)
+        let version = try TagLibMetadataManager.fileVersion(at: url)
+        XCTAssertThrowsError(
+            try MetadataFileTransaction.withAtomicFileMutation(at: url, expectedVersion: version) { staged in
+                try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                    ["TITLE": ["Must not commit"]], removingKeys: [], to: staged
+                )
+                try FileManager.default.moveItem(at: url, to: displaced)
+                try replacementBytes.write(to: url)
+            }
+        ) { error in
+            guard case TagLibManagerError.fileChanged = error else {
+                return XCTFail("Expected fileChanged, got \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: displaced), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: url), replacementBytes)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: parent.path)),
+                       Set([url.lastPathComponent, displaced.lastPathComponent]))
+    }
+
     func testHardLinkCreatedDuringMutationPreventsCommit() throws {
         let url = try copyFixture("flac")
         let linkedURL = url.deletingLastPathComponent().appendingPathComponent("linked.flac")

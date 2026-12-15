@@ -10,8 +10,45 @@
 #include <memory>
 #include <stdarg.h>
 #include <string>
+#include <sys/clonefile.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+namespace {
+struct ScopedDescriptor {
+    explicit ScopedDescriptor(int value) : value(value) {}
+    ~ScopedDescriptor() { if (value >= 0) close(value); }
+    ScopedDescriptor(const ScopedDescriptor &) = delete;
+    ScopedDescriptor &operator=(const ScopedDescriptor &) = delete;
+    int value;
+};
+
+struct ScopedTemporaryEntry {
+    ~ScopedTemporaryEntry() { if (active) unlinkat(directory, name, 0); }
+    int directory;
+    const char *name;
+    bool active = true;
+};
+}
+
+extern "C" int TagLibCopyTransactionFileAt(int sourceDescriptor, int directoryDescriptor,
+                                           const char *temporaryName)
+{
+    if (fclonefileat(sourceDescriptor, directoryDescriptor, temporaryName, CLONE_ACL) == 0) return 0;
+    if (errno == EEXIST) return -1;
+
+    const int destination = openat(directoryDescriptor, temporaryName,
+        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (destination < 0) return -1;
+    const int result = fcopyfile(sourceDescriptor, destination, nullptr, COPYFILE_ALL);
+    const int copyError = errno;
+    close(destination);
+    if (result != 0) {
+        unlinkat(directoryDescriptor, temporaryName, 0);
+        errno = copyError;
+    }
+    return result;
+}
 
 static int TLBridgeFullSync(int descriptor) {
     if (descriptor < 0) {
@@ -221,8 +258,37 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
     }
 
     NSURL *targetURL = fileURL.URLByStandardizingPath;
+    NSURL *parentURL = targetURL.URLByDeletingLastPathComponent;
+    const std::string targetName(targetURL.lastPathComponent.fileSystemRepresentation);
+    const ScopedDescriptor parent(open(parentURL.path.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (parent.value < 0) {
+        const int openError = errno;
+        if (error) {
+            *error = [NSError errorWithDomain:TagLibMetadataErrorDomain
+                                         code:(openError == ENOENT || openError == ENOTDIR ? 9101 : 9109)
+                                     userInfo:@{
+                                         NSLocalizedDescriptionKey : @"Could not open the metadata destination directory",
+                                         NSUnderlyingErrorKey : [NSError errorWithDomain:NSPOSIXErrorDomain code:openError userInfo:nil],
+                                     }];
+        }
+        return NO;
+    }
+    auto changed = [&]() -> BOOL {
+        if (error) {
+            *error = [NSError errorWithDomain:TagLibMetadataErrorDomain code:9108
+                userInfo:@{ NSLocalizedDescriptionKey : @"The metadata destination or staged file changed before commit" }];
+        }
+        return NO;
+    };
+    struct stat pinnedDirectory = {};
+    if (fstat(parent.value, &pinnedDirectory) != 0) return changed();
+    auto directoryMatchesPath = [&]() {
+        struct stat currentDirectory = {};
+        return stat(parentURL.path.fileSystemRepresentation, &currentDirectory) == 0 &&
+            currentDirectory.st_dev == pinnedDirectory.st_dev && currentDirectory.st_ino == pinnedDirectory.st_ino;
+    };
     struct stat originalIdentity = {};
-    if (lstat(targetURL.path.fileSystemRepresentation, &originalIdentity) != 0 ||
+    if (fstatat(parent.value, targetName.c_str(), &originalIdentity, AT_SYMLINK_NOFOLLOW) != 0 ||
         !S_ISREG(originalIdentity.st_mode)) {
         if (error) {
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
@@ -287,18 +353,17 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
     NSString *temporaryName = extension.length > 0
         ? [NSString stringWithFormat:@".taglib-%@.%@", NSUUID.UUID.UUIDString, extension]
         : [NSString stringWithFormat:@".taglib-%@", NSUUID.UUID.UUIDString];
-    NSURL *temporaryURL = [targetURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:temporaryName];
+    NSURL *temporaryURL = [parentURL URLByAppendingPathComponent:temporaryName];
+    const std::string stagedName(temporaryName.fileSystemRepresentation);
+    const ScopedDescriptor source(openat(parent.value, targetName.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    struct stat sourceIdentity = {};
+    if (source.value < 0 || fstat(source.value, &sourceIdentity) != 0 ||
+        !SameTagLibFileVersion(sourceIdentity, originalIdentity) || !directoryMatchesPath()) return changed();
 
-    NSFileManager *fileManager = NSFileManager.defaultManager;
-    copyfile_flags_t copyFlags = COPYFILE_CLONE | COPYFILE_ACL;
-    if (copyfile(targetURL.path.fileSystemRepresentation,
-                 temporaryURL.path.fileSystemRepresentation,
-                 nullptr,
-                 copyFlags) != 0) {
+    if (TagLibCopyTransactionFileAt(source.value, parent.value, stagedName.c_str()) != 0) {
         int copyErrorCode = errno;
-        [fileManager removeItemAtURL:temporaryURL error:nil];
         if (error) {
-            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
+            *error = [NSError errorWithDomain:TagLibMetadataErrorDomain
                                          code:9103
                                      userInfo:@{
                                          NSLocalizedDescriptionKey : @"Could not create a transactional copy of the metadata destination",
@@ -309,18 +374,12 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         }
         return NO;
     }
-
-    struct stat temporaryIdentity = {};
-    if (lstat(temporaryURL.path.fileSystemRepresentation, &temporaryIdentity) != 0 ||
-        !S_ISREG(temporaryIdentity.st_mode)) {
-        [fileManager removeItemAtURL:temporaryURL error:nil];
-        if (error) {
-            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                         code:9103
-                                     userInfo:@{ NSLocalizedDescriptionKey : @"Transactional metadata copies must remain regular files" }];
-        }
-        return NO;
-    }
+    ScopedTemporaryEntry temporary{parent.value, stagedName.c_str()};
+    struct stat temporaryIdentity = {}, pathIdentity = {};
+    if (fstatat(parent.value, stagedName.c_str(), &temporaryIdentity, AT_SYMLINK_NOFOLLOW) != 0 ||
+        !S_ISREG(temporaryIdentity.st_mode) ||
+        lstat(temporaryURL.path.fileSystemRepresentation, &pathIdentity) != 0 ||
+        !SameTagLibFileVersion(temporaryIdentity, pathIdentity)) return changed();
 
     NSError *mutationError = nil;
     BOOL mutationSucceeded = NO;
@@ -330,7 +389,6 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
     }
 
     if (!mutationSucceeded) {
-        [fileManager removeItemAtURL:temporaryURL error:nil];
         if (error) {
             *error = mutationError ?: [NSError errorWithDomain:@"TagLibMetadataExtractor"
                                                            code:9104
@@ -339,9 +397,11 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         return NO;
     }
 
+    struct stat verifiedIdentity = {};
+    if (lstat(temporaryURL.path.fileSystemRepresentation, &verifiedIdentity) != 0 ||
+        !S_ISREG(verifiedIdentity.st_mode) || verifiedIdentity.st_nlink != 1) return changed();
     NSError *postMutationValidationError = nil;
     if (!ValidateTagLibAudioFile(temporaryURL, &postMutationValidationError)) {
-        [fileManager removeItemAtURL:temporaryURL error:nil];
         if (error) {
             NSMutableDictionary *userInfo = [@{
                 NSLocalizedDescriptionKey : @"The metadata mutation produced an unreadable audio file",
@@ -356,13 +416,12 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         return NO;
     }
 
-    int temporaryDescriptor = open(temporaryURL.path.fileSystemRepresentation, O_RDONLY);
-    if (temporaryDescriptor < 0 || TLBridgeFullSync(temporaryDescriptor) != 0) {
+    const ScopedDescriptor staged(openat(parent.value, stagedName.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    if (staged.value >= 0 &&
+        (fstat(staged.value, &temporaryIdentity) != 0 ||
+         !SameTagLibFileVersion(verifiedIdentity, temporaryIdentity))) return changed();
+    if (staged.value < 0 || TLBridgeFullSync(staged.value) != 0) {
         int syncErrorCode = errno;
-        if (temporaryDescriptor >= 0) {
-            close(temporaryDescriptor);
-        }
-        [fileManager removeItemAtURL:temporaryURL error:nil];
         if (error) {
             NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:syncErrorCode userInfo:nil];
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
@@ -374,43 +433,17 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         }
         return NO;
     }
-    close(temporaryDescriptor);
-
     struct stat currentIdentity = {};
-    if (lstat(targetURL.path.fileSystemRepresentation, &currentIdentity) != 0 ||
+    if (!directoryMatchesPath() ||
+        fstatat(parent.value, stagedName.c_str(), &temporaryIdentity, AT_SYMLINK_NOFOLLOW) != 0 ||
+        !SameTagLibFileVersion(verifiedIdentity, temporaryIdentity) ||
+        fstatat(parent.value, targetName.c_str(), &currentIdentity, AT_SYMLINK_NOFOLLOW) != 0 ||
         !S_ISREG(currentIdentity.st_mode) ||
         currentIdentity.st_nlink != 1 ||
-        !SameTagLibFileVersion(currentIdentity, originalIdentity)) {
-        [fileManager removeItemAtURL:temporaryURL error:nil];
-        if (error) {
-            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                         code:9108
-                                     userInfo:@{ NSLocalizedDescriptionKey : @"The metadata destination changed before the transaction could commit" }];
-        }
-        return NO;
-    }
+        !SameTagLibFileVersion(currentIdentity, originalIdentity)) return changed();
 
-    NSURL *parentURL = targetURL.URLByDeletingLastPathComponent;
-    int parentDescriptor = open(parentURL.path.fileSystemRepresentation, O_RDONLY | O_DIRECTORY);
-    if (parentDescriptor < 0) {
-        int openErrorCode = errno;
-        [fileManager removeItemAtURL:temporaryURL error:nil];
-        if (error) {
-            NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:openErrorCode userInfo:nil];
-            *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
-                                         code:9109
-                                     userInfo:@{
-                                         NSLocalizedDescriptionKey : @"Could not open the metadata destination directory for flushing",
-                                         NSUnderlyingErrorKey : underlying,
-                                     }];
-        }
-        return NO;
-    }
-
-    if (std::rename(temporaryURL.path.fileSystemRepresentation, targetURL.path.fileSystemRepresentation) != 0) {
+    if (renameat(parent.value, stagedName.c_str(), parent.value, targetName.c_str()) != 0) {
         int renameErrorCode = errno;
-        close(parentDescriptor);
-        [fileManager removeItemAtURL:temporaryURL error:nil];
         if (error) {
             NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:renameErrorCode userInfo:nil];
             *error = [NSError errorWithDomain:@"TagLibMetadataExtractor"
@@ -423,9 +456,9 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         return NO;
     }
 
-    if (TLBridgeFullSync(parentDescriptor) != 0) {
+    temporary.active = false;
+    if (TLBridgeFullSync(parent.value) != 0) {
         int syncErrorCode = errno;
-        close(parentDescriptor);
         if (error) {
             NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:syncErrorCode userInfo:nil];
             *error = [NSError errorWithDomain:TagLibMetadataErrorDomain
@@ -437,7 +470,6 @@ static BOOL PerformAtomicTagLibMutationUncoordinated(NSURL * _Nullable fileURL,
         }
         return NO;
     }
-    close(parentDescriptor);
 
     return YES;
 }
