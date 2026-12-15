@@ -3,6 +3,10 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Read and edit native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count.
+
 ## [0.8.5] - 2026-12-11
 
 Released from source `14e8d7c`, the last code and test commit; later commits and the release preparation change documentation only. The release moves the pinned binary to TagLib 2.3.1-r3, makes tag ownership and read precedence authoritative, preserves legacy owners on promotion, tightens write boundaries, MP4 integer widths, structured container writes and erase, and hardens reader and staging paths. It keeps mapping contract 2.2 and removes no public signature, but adds `MetadataValidationError.unsupportedVerificationTextField`. No full acceptance campaign is recorded for this source; the latest complete package campaign accepted `a84e23d`. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5).

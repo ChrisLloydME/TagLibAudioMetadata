@@ -197,3 +197,5 @@ Diagnostic and Low-Level readers require an existing regular file. FIFOs, socket
 - [Manager API](../reference/API.md) and [model reference](../reference/MODELS.md) — exact declarations.
 - [Transactions](../explanation/TRANSACTIONS.md) — version, staging, and concurrency semantics.
 - [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md) — independent readback matrices and coverage limits.
+
+Native FLAC and Ogg FLAC can declare an unknown sample count in STREAMINFO. These files can return a write-authoritative snapshot with a technical duration of zero when the parser and audio framing pass validation.

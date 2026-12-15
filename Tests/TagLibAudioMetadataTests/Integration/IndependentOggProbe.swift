@@ -7,8 +7,7 @@ struct IndependentOggProbe {
     let comments: [String: [String]]
     let audio: [Data]
 
-    static func read(_ url: URL) throws -> Self {
-        let bytes = try Data(contentsOf: url)
+    static func packets(in bytes: Data) throws -> [Data] {
         var offset = 0
         var pending = Data()
         var packets: [Data] = []
@@ -27,7 +26,13 @@ struct IndependentOggProbe {
             }
             offset = payload
         }
-        guard pending.isEmpty, packets.count >= 3 else { throw Invalid.packet }
+        guard pending.isEmpty else { throw Invalid.packet }
+        return packets
+    }
+
+    static func read(_ url: URL) throws -> Self {
+        let packets = try packets(in: Data(contentsOf: url))
+        guard packets.count >= 3 else { throw Invalid.packet }
         let opus = packets[0].starts(with: Data("OpusHead".utf8))
         let signature = opus ? Data("OpusTags".utf8) : Data([3]) + Data("vorbis".utf8)
         let packet = packets[1]
