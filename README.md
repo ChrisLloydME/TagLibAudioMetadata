@@ -4,11 +4,11 @@
 
 The package exposes normalized common tags, container-aware ID3v2, MP4, ASF, Xiph, APE, FLAC, and RIFF metadata, artwork, MusicBrainz and AcoustID identifiers, ReplayGain, exact multi-value `PropertyMap` data, structured frames/atoms/attributes, automatic track/disc number resolution, and an explicit number-normalization API. It is a semantic metadata editor, not a lossless native-tag archive: metadata the package does not expose may still survive because TagLib saves the native tag, but byte-for-byte reconstruction is not promised. MP4 `ilst` atoms are the bounded exception: captured untouched atoms are replayed byte-for-byte, and a save that cannot preserve them fails closed.
 
-> **Release status.** Version `0.8.5` (2026-12-11) is the latest published release. It is a feature and behavior update: it moves the pinned binary to TagLib 2.3.1-r3 and changes tag ownership, legacy promotion, write validation, preservation, erase and reader behavior without removing any public signature; mapping contract `AM-TLAM-MAPPING-2.2` is unchanged. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) before upgrading from `0.8.4`.
+> **Release status.** Version `0.8.6` (2026-12-16) is the latest published release. It is a behavior update: it adds `MetadataSnapshot.numberingInventory` and expands opt-in encoded audio-content identity while correcting FLAC unknown sample counts, exact MP4 semantic removals, tagged freeform precedence and pinned-directory commits; mapping contract `AM-TLAM-MAPPING-2.2` and the TagLib 2.3.1-r3 binary are unchanged. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) before upgrading from `0.8.5`.
 
-> **Documentation scope.** Current pages describe the `0.8.5` release source (`14e8d7c`, the last code and test commit; later commits are documentation only). The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrected Store ID validation and preservation; `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay; `0.8.5` adds the r3 binary, authoritative tag ownership and the post-`0.8.4` write, erase and reader corrections. Mapping contract 2.2 and its native target layouts are unchanged.
+> **Documentation scope.** Current pages describe the `0.8.6` release source (`6d5dbf3`, the last code and test commit; later release preparation changes documentation only). The package-side `AM-TLAM-MAPPING-2.2` contract was introduced in `0.7.0`; `0.7.1` added date/ownership corrections; `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.3` added sparse native-owner preservation; `0.8.0` added the breaking API cleanup, public write-contract repairs and independent contract test system; `0.8.1` added automatic numbering resolution, explicit-zero intent and fail-closed opaque recovery; `0.8.2` fixed MP4 diagnostic item formatting; `0.8.3` corrected Store ID validation and preservation; `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay; `0.8.5` moved to the r3 binary and added authoritative tag ownership and the post-`0.8.4` write, erase and reader corrections; `0.8.6` adds the snapshot numbering inventory, FLAC unknown sample counts, exact MP4 semantic removals, pinned-directory commits and expanded audio-content identity coverage. Mapping contract 2.2 and its native target layouts are unchanged.
 
-The latest complete package campaign accepted the post-`0.8.4` source `a84e23d` in Debug and Release, with 45/45 calibration, ASan, TSan, both consumers, five platform builds and the privilege regression. The `0.8.5` release source `14e8d7c` has only a bare strict Debug run plus focused checks and no canonical campaign; it is not fully accepted. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the post-`0.8.4` acceptance record is in [VER-2026-12-11](docs/records/verification/VER-2026-12-11-post-0.8.4-gate.md).
+The canonical Debug lane accepted source `91bf130`, whose tree and source hash match the `0.8.6` release source `6d5dbf3`, with 186 XCTest declarations (two reviewed skips), 491 Swift Testing declarations in 94 suites, 92/92 scenarios and 45/45 calibration mutants; no Release, ASan, TSan, consumer or platform campaign is recorded for that source. The last complete package campaign accepted `a84e23d` in Debug and Release, with 45/45 calibration, ASan, TSan, both consumers, five platform builds and the privilege regression; it does not cover later commits. The recorded gates, environment and limits are in [Status](docs/operations/STATUS.md), and the source-bound Debug acceptance record is in [VER-2026-12-16](docs/records/verification/VER-2026-12-16-debug-gate.md).
 
 ## At a glance
 
@@ -20,6 +20,17 @@ The latest complete package campaign accepted the post-`0.8.4` source `a84e23d` 
 | Reads | Basic, raw `PropertyMap`, structured container models, numbering inventory, and an optional audio-content identity |
 | Writes | Typed patches, Basic replacement/update, raw deltas, whole-map replacement/merge, the native MP4 editor, structured writes, automatic number resolution, explicit number normalization, and verified erase |
 | Commit model | Sibling staging copy, atomic rename, file and parent-directory sync; process-local coordination only |
+
+## What changed in 0.8.6
+
+Version `0.8.6` is a behavior update over `0.8.5`. It removes no public signature, adds `MetadataSnapshot.numberingInventory`, and keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary.
+
+- **FLAC unknown sample counts are supported.** Native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count read and edit with a technical duration of zero when audio framing validates; missing or corrupt audio still rejects, and edits preserve STREAMINFO and encoded frames. See [Reading metadata](docs/guide/READING.md#read-structured-metadata).
+- **MP4 removals and freeform precedence are exact.** Typed MP4 semantic removals verify the exact target and registered removal aliases, case-distinct freeform siblings retain their bytes and may still supply the Basic display fallback, and a present canonical freeform wins over case variants in Basic reads. See [Preservation](docs/explanation/PRESERVATION.md#content-group-encoder-and-mp4-ownership).
+- **Snapshot numbering evidence is in-memory.** `snapshot.numberingInventory` derives track/disc components and legacy provenance from raw and structured snapshot metadata with the snapshot's captured file version, without reopening the file. See [Writing metadata](docs/guide/WRITING.md#recover-legacy-totals-explicitly).
+- **Commits are bound to the pinned directory.** Transactions standardize the destination path, pin the parent directory, revalidate destination and staged-file versions with descriptor-relative checks immediately before `renameat`, and flush the pinned parent directory. A moved parent path cannot redirect the commit to a replacement directory. See [Transactions](docs/explanation/TRANSACTIONS.md).
+- **Encoded audio identity covers more containers.** Opt-in identities now support ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC, and Ogg Vorbis/Opus in addition to single-data-chunk WAVE/AIFF/AIFF-C. The readers hash encoded audio and interpretation parameters while excluding tags, comments, page boundaries, chunk offsets and unused media bytes; unsupported or ambiguous layouts return nil. See [Audio-content continuity](docs/explanation/AUDIO_CONTENT_CONTINUITY.md).
+- **Evidence.** Canonical Debug accepted `91bf130` (the tree matching release source `6d5dbf3`) with 186 XCTest declarations, 491 Swift Testing declarations in 94 suites, 92/92 scenarios and 45/45 calibration mutants; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. The last complete package campaign accepted `a84e23d`. See [Status](docs/operations/STATUS.md) and [VER-2026-12-16](docs/records/verification/VER-2026-12-16-debug-gate.md).
 
 ## What changed in 0.8.5
 
@@ -82,7 +93,7 @@ The TagLib binary is unchanged from `0.7.3` (2.3.1-r2). Recorded package-only ac
 
 ## Earlier releases
 
-Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
+Version `0.8.5` moved to TagLib 2.3.1-r3 and added authoritative tag ownership, legacy-preserving promotion, MP4 integer bounds and reader/staging hardening. Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic item formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, explicit-zero intent and fail-closed opaque recovery. Version `0.7.3` added sparse native-owner preservation across public write surfaces and low-level reads, including native MP4/ID3 date owners and ASF custom attributes. Version `0.7.2` finalized the audit, native-mapping, test-system and MP4 Content Group repairs; `0.7.1` corrected date/ownership and verification; `0.7.0` introduced mapping contract 2.2. Release notes are in the [changelog](CHANGELOG.md), and consumer-visible changes are in [Migration](docs/operations/MIGRATION.md).
 
 ## Requirements
 
@@ -98,7 +109,7 @@ Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. V
 dependencies: [
     .package(
         url: "https://github.com/ChrisLloydME/TagLibAudioMetadata.git",
-        from: "0.8.5"
+        from: "0.8.6"
     )
 ]
 ```
@@ -190,7 +201,7 @@ Verified facade writes:
 1. reject final symlinks, hard-linked files, setuid/setgid files, and non-regular paths;
 2. stage one sibling copy on the same volume, using a copy-on-write clone when available and an ordinary copy otherwise;
 3. mutate and, for verified APIs, compare the requested metadata on that copy;
-4. request `F_FULLFSYNC` on the copy (falling back to `fsync` where the filesystem rejects it), recheck the destination identity, atomically rename, and sync the parent directory.
+4. request `F_FULLFSYNC` on the pinned copy (falling back to `fsync` where the filesystem rejects it), revalidate the destination and staged versions immediately before descriptor-relative rename, and sync the pinned parent directory.
 
 A failure before rename leaves the original path and bytes unchanged and removes the temporary copy. If the final directory sync fails after rename, the write has already committed; high-level APIs report `MetadataWriteResult.commitStatus == .durabilityUncertain(...)`. `.durable` means the requested OS-level flush completed, not a hardware or power-loss guarantee.
 
@@ -233,7 +244,7 @@ try TagLibMetadataManager.applyMetadataPatch(
 )
 ```
 
-Availability is limited to WAV, AIFF/AIFF-C, and native FLAC. WAVE `bext` and `iXML` are excluded because TagLib may relocate them during a metadata save; other ancillary edits can change the token. Two missing identities never establish continuity. Other formats require an explicit reload. See [Audio-content continuity](docs/explanation/AUDIO_CONTENT_CONTINUITY.md).
+Availability covers verified layouts in FLAC (including ID3v2-prefixed files), MPEG audio, MP4 AAC/ALAC, Ogg Vorbis/Opus, and single-data-chunk WAVE/AIFF/AIFF-C. WAVE `bext` and `iXML` are excluded because TagLib may relocate them during a metadata save; MP3 comments, Ogg comment pages, MP4 tag atoms and chunk offsets are also excluded, while container structural checks must pass. Two missing identities never establish continuity. Unsupported or ambiguous layouts require an explicit reload. See [Audio-content continuity](docs/explanation/AUDIO_CONTENT_CONTINUITY.md).
 
 ## Documentation
 

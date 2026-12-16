@@ -3,13 +3,33 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.6] - 2026-12-16
 
-- Read and edit native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count.
-- Verify exact MP4 semantic atom removals and prefer canonical freeforms in Basic reads while preserving case-distinct siblings.
-- Derive track and disc numbering inventories from an existing metadata snapshot without reading the file again.
-- Pin the parent directory and revalidate destination versions immediately before descriptor-relative commit.
-- Extend opt-in encoded audio identities to ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC, and Ogg Vorbis/Opus.
+Released from source `6d5dbf3`, the merge commit whose tree matches the accepted campaign source `91bf130`; later release preparation changes documentation only. The release keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary, adds `MetadataSnapshot.numberingInventory`, and corrects FLAC unknown-sample-count handling, MP4 semantic atom removals, pinned-directory commits and encoded audio-content identity coverage. The canonical Debug lane accepted `91bf130` with 186 XCTest declarations (two reviewed skips), 491 Swift Testing declarations in 94 suites, 92/92 scenarios and 45/45 calibration mutants; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6).
+
+### Added
+
+- Add `MetadataSnapshot.numberingInventory` to derive track/disc components and legacy provenance from raw and structured snapshot metadata without reopening the file, carrying the snapshot's captured file version and sharing the URL-based implementation.
+- Extend opt-in encoded audio-content identities to ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC, and Ogg Vorbis/Opus. The readers hash encoded audio and decode parameters while excluding tags, comments, page boundaries, chunk offsets and unused media bytes; unsupported or ambiguous layouts return nil.
+
+### Changed
+
+- Read and edit native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count. Require credible audio framing and valid Ogg ending/serial state, report a technical duration of zero, reject missing or corrupt audio, and preserve STREAMINFO and encoded frames across edits.
+- Verify exact MP4 semantic atom removals and prefer canonical freeforms in Basic reads while preserving case-distinct siblings. Typed removals check the exact target and registered removal aliases; case-distinct items retain their bytes and may still supply the Basic display fallback.
+- Pin the parent directory and standardize destination paths before splitting parent and basename, revalidate destination and staged-file versions with descriptor-relative checks immediately before `renameat`, and bind staging, commit and directory flush to the pinned directory. A moved parent path cannot redirect the commit to a replacement directory.
+
+### Fixed
+
+- Close the streaming audio-content identity read descriptor on `exec` with `O_CLOEXEC` so a concurrent subprocess cannot inherit it.
+- Clean up isolated calibration package copies and compiled products after each run while retaining `calibration.json` and logs at their evidence paths.
+
+### Testing
+
+- Add `SnapshotNumberingInventoryTests`, `UnknownFLACSampleCountTests`, and expanded audio-identity layout coverage for real tag/artwork edits, audio mutations, offset-width changes, lacing changes, corrupt unknown-length FLAC streams and rejected Ogg/MP4 layouts. Update MP4 editor coverage for semantic removals, freeform case precedence and audio-guard outcomes. The `0.8.6` source declares 186 XCTest declarations, 491 Swift Testing declarations in 94 suites, 916 public-surface rows, 63 adapters, 37 contracts, 92 scenarios, 101 Python policy regressions and 45 calibration mutants. Canonical Debug and 45/45 calibration accepted campaign source `91bf130`, whose tree and source hash match the `0.8.6` release source; no Release, ASan, TSan, consumer or platform campaign is recorded for it.
+
+### Documentation
+
+- Finalize the changelog, README, hub, getting-started, migration, installation, status, testing, mapping-test, development, architecture, transaction, reference, fixture and records pages for the `0.8.6` release boundary, including `MetadataSnapshot.numberingInventory`, FLAC unknown sample counts, exact MP4 removals, pinned-directory commits and expanded audio-content identity availability.
 
 ## [0.8.5] - 2026-12-11
 

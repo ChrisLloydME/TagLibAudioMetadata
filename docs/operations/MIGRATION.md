@@ -1,8 +1,68 @@
 # Compatibility and migration
 
-This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.5` (2026-12-11) is the latest published release; `0.8.4` (tag `ff49c1f`, 2026-11-30), `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
+This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.6` (2026-12-16) is the latest published release; `0.8.5` (tag `0.8.5`, 2026-12-11), `0.8.4` (tag `ff49c1f`, 2026-11-30), `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
-Version `0.8.5` is a feature and behavior update over `0.8.4`. It pins `taglib-binary-2.3.1-r3`, adds `MetadataValidationError.unsupportedVerificationTextField`, removes no public signature, and changes read ownership, write validation, preservation, erase and reader behavior. No full acceptance campaign is recorded for the release source `14e8d7c`; the latest complete package campaign accepted `a84e23d`, which does not cover the later commits. Use `0.8.5` for production and see [Status](STATUS.md) for the evidence limits.
+Version `0.8.6` is a behavior update over `0.8.5`. It adds `MetadataSnapshot.numberingInventory`, keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary, removes no public signature, and changes FLAC unknown-sample-count reads and writes, exact MP4 semantic removals and freeform precedence, pinned-directory commits, and encoded audio-content identity coverage. The canonical Debug lane and 45/45 calibration accepted campaign source `91bf130`, whose tree and source hash match the release source `6d5dbf3`; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. Use `0.8.6` for production and see [Status](STATUS.md) for the evidence limits.
+
+## Migrating from 0.8.5 to 0.8.6
+
+Version `0.8.6` keeps mapping contract 2.2, the TagLib 2.3.1-r3 binary and every registered native target while adding `MetadataSnapshot.numberingInventory` and applying the corrections below. The table summarizes the consumer-visible changes; the sections after it own the detail and the migration actions.
+
+| Area | Consumer-visible change |
+| --- | --- |
+| Public API | `MetadataSnapshot.numberingInventory` derives track/disc components and legacy provenance from existing raw and structured snapshot metadata without reopening the file; the inventory carries the snapshot's captured file version when available. `TagLibMetadataManager.numberingInventory(at:)` uses the same implementation. No signature is removed. |
+| FLAC sample counts | Native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count now read and edit with a technical duration of zero when framing and Ogg ending/serial state validate. Missing or corrupt audio still rejects; edits preserve STREAMINFO and encoded frames. |
+| MP4 removals and freeforms | Typed MP4 semantic removals verify the exact target and registered removal aliases; case-distinct freeform siblings retain their bytes and may still supply the Basic display fallback. When present and nonblank, the exact canonical freeform takes precedence over case-distinct siblings in Basic reads. |
+| Transactions | Destinations are standardized before splitting parent and basename. The parent directory is pinned, destination and staged versions are revalidated with descriptor-relative checks immediately before `renameat`, and staging, commit and directory flush stay bound to the pinned directory. A moved parent path cannot redirect the commit to a replacement directory. |
+| Audio-content identity | Opt-in identities now cover ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC, and Ogg Vorbis/Opus in addition to single-data-chunk WAVE/AIFF/AIFF-C. Unsupported or ambiguous layouts still return nil; the streaming read descriptor is close-on-exec. |
+| Calibration tooling | Isolated calibration package copies and compiled products are removed after each run while `calibration.json` and logs are retained at their evidence paths. |
+
+### Snapshot numbering inventory
+
+`MetadataSnapshot.numberingInventory` derives the same track/disc components, legacy candidates and private provenance as `TagLibMetadataManager.numberingInventory(at:)` from the snapshot's raw and structured metadata, without reopening or inspecting the file. The returned inventory carries the snapshot's captured file version when available and remains consistent after the source file is removed. `numberingInventory(at:)` now reads the snapshot and returns that same property. This is an additive public property; no existing signature changes.
+
+#### Migration actions
+
+1. Use `snapshot.numberingInventory` when a full snapshot is already in hand; no additional caller action is required for the URL-based API.
+
+### FLAC unknown STREAMINFO sample counts
+
+Native FLAC and Ogg FLAC files can declare an unknown sample count in STREAMINFO. When the parser, audio framing, and Ogg ending/serial state validate, these files now return a write-authoritative snapshot with a technical duration of zero instead of failing credibility checks; sample rate and channels remain reported. Missing audio, a corrupt first-frame header, a zero final Ogg granule, a missing end-of-stream flag, and other invalid framing still reject with `TagLibManagerError`. Version-guarded metadata edits preserve STREAMINFO (including the unknown sample count) and the encoded frames. Focused coverage is in `UnknownFLACSampleCountTests`.
+
+#### Migration actions
+
+1. Treat a zero `BasicMetadata.duration` on FLAC/Ogg FLAC as a technical unknown-duration value, not an empty or corrupt file, only after a successful snapshot.
+2. Re-check caller code that rejected zero-duration FLAC files; missing or corrupt streaming layouts still fail with a read error.
+
+### MP4 semantic removals and freeform precedence
+
+Typed MP4 semantic atom removals now verify absence of the exact planned target and its registered removal aliases, so a failed removal cannot pass verification by displaying an unrelated case variant. Case-distinct freeform items retain their original bytes and may still supply the Basic display fallback after the exact canonical freeform is removed. When a present nonblank canonical freeform and a case-distinct sibling coexist, Basic reads prefer the exact canonical spelling; semantic text edits update that canonical item and leave case-distinct siblings intact. This applies to typed removals such as Grouping and to other MP4-only mappings covered by `MP4MetadataEditorTests`.
+
+#### Migration actions
+
+1. To remove case-distinct freeform siblings as well as the canonical item, address their exact raw freeform keys or `StructuredMetadata.mp4Atoms`; a typed removal targets only the registered semantic owner and its removal aliases.
+2. Re-read Basic metadata after a typed MP4 removal when case variants exist, because the retained sibling may still be displayed.
+
+### Pinned-directory commits and path standardization
+
+Both transaction engines now standardize a file URL before splitting its parent and basename, pin the parent directory with `O_RDONLY | O_DIRECTORY | O_CLOEXEC`, and validate the destination with descriptor-relative `fstatat`. Staging copies from a validated source descriptor using `fclonefileat(CLONE_ACL)` or an exclusive `openat` plus `fcopyfile(COPYFILE_ALL)`; the staged file is opened relative to the pinned directory for `F_FULLFSYNC`/`fsync`. The final check confirms the parent path still resolves to the pinned directory, the staged entry matches the flushed file, and the destination version is unchanged via `fstatat` immediately before `renameat`; the directory flush uses that same descriptor. A parent path moved after final validation cannot redirect the commit into a replacement directory at the old path. The bridge reports error `9108` when the destination, staged file, or parent resolution changes before commit and `9109` when the parent directory cannot be opened for a reason other than a missing path.
+
+#### Migration actions
+
+1. Update bridge error handling that enumerates implementation codes to distinguish `9108` (destination or staged file changed before commit; reload and retry) and `9109` (parent directory open failure).
+2. Do not rely on a replacement directory at the old path receiving a staged commit; the transaction remains bound to the directory it validated.
+
+### Encoded audio-content identity coverage
+
+`MetadataAudioContentIdentity` now supports verified layouts in FLAC (including ID3v2-prefixed files), MPEG Layer I/II/III audio, unfragmented single-track MP4 AAC/ALAC, and Ogg Vorbis/Opus, in addition to single-data-chunk WAVE/AIFF/AIFF-C. The readers hash encoded audio and decode parameters while excluding tags, comments, Ogg page boundaries/serials/CRCs, MP4 chunk offsets/unused media bytes/top-level box order, and FLAC metadata blocks including stored audio MD5. Layout validation requires credible FLAC frames, at least two consistent MPEG frames, valid MP4 sample tables and supported sample entries/grouping, or a complete single Ogg logical stream with valid page CRCs/sequence/continuation and supported codec headers. MPEG in-band seek headers (Info/Xing/LAME/VBRI) are part of the complete frames, so external tools that rewrite them can change the token. The streaming read descriptor is opened with `O_CLOEXEC`.
+
+Unavailable layouts still return nil on read and throw `MetadataAudioContentError.unavailable` from a guarded write; raw AAC, Ogg FLAC/Speex, ASF, APE-family, WavPack, Musepack, TrueAudio, DSD, trackers, RF64, RIFX, chained or multiplexed Ogg, fragmented/multi-track MP4 and unsupported sample layouts remain unavailable. A nil identity never establishes continuity. Calls that previously observed an unavailable MP4, MPEG, Ogg, or non-native FLAC identity now receive a non-nil token for supported layouts, and the MP4 editor's audio guard can report `changed` for distinct identifiable streams instead of `unavailable`.
+
+#### Migration actions
+
+1. Re-check UI or state that treated audio identity as unavailable for MP3, MP4/M4A, Ogg Vorbis/Opus, or ID3v2-prefixed FLAC; supported layouts now return tokens.
+2. Continue to require explicit reload when either identity is nil, and do not persist tokens as stable recording identifiers across package versions.
+3. Expect in-band container rewrites outside the documented excluded regions, such as MPEG seek-header edits, to change the identity.
 
 ## Migrating from 0.8.4 to 0.8.5
 
@@ -122,14 +182,14 @@ Version `0.8.3` (2026-11-25) is a patch release over `0.8.2`. It removes no publ
 
 ### Store ID ranges
 
-This section describes the `0.8.3` release. The `0.8.5` repair above supersedes the MP4 `atID`/`geID` limit and adds the composer, country and TV limits.
+This section describes the `0.8.3` release. The `0.8.5` repair supersedes the MP4 `atID`/`geID` limit and adds the composer, country and TV limits.
 
 `MetadataFieldSchema.integerConstraint` reports `0...Int.max` for `.itunesAlbumID`, `.itunesArtistID`, `.itunesCatalogID` and `.itunesGenreID`. That is a format-independent schema bound; a concrete destination can be narrower. On MP4, `plID` and `cnID` use 64-bit signed integer atoms with nonnegative inputs, so Album and Catalog IDs through `Int.max` round-trip. `atID` and `geID` use unsigned 32-bit atoms and reject above `UInt32.max` before staging. ID3, Xiph and APE destinations store the IDs as decimal text and accept the full nonnegative `Int` range. The direct bridge full-model writer applies the same MP4 atom widths.
 
 ### Migration actions
 
 1. Remove any shared `UInt32` cap on Album, Artist, Catalog or Genre Store ID inputs. Accept nonnegative `Int` at the shared schema or UI layer and surface `MetadataPatchValidationError.integerOutOfRange` for a concrete destination that is narrower.
-2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms. This historical `0.8.3` statement left MP4 Artist and Genre at `0...UInt32.max`; the `0.8.5` repair above narrows them to `0...Int32.max`.
+2. Expect MP4 Album and Catalog IDs above `UInt32.max` to round-trip through 64-bit atoms. This historical `0.8.3` statement left MP4 Artist and Genre at `0...UInt32.max`; the `0.8.5` repair narrows them to `0...Int32.max`.
 3. Continue to use `MetadataPatch` with `.integer(Int)`; the direct bridge uses decimal strings and the same native widths.
 4. Pin production dependencies to a tagged release; use `0.8.3` or later rather than an untagged branch state.
 
@@ -363,6 +423,8 @@ The package manifest requires Swift tools 6.4. Toolchains older than 6.4 are rej
 
 See [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md).
 
+The `0.8.6` release expands audio-content identity availability beyond the `0.6.0` layouts; see [Migrating from 0.8.5 to 0.8.6](#migrating-from-0-8-5-to-0-8-6).
+
 ### Deprecated names and replacements
 
 | Deprecated API | Replacement |
@@ -431,7 +493,7 @@ The dependency artifact changed from TagLib 2.1.1 to 2.3.1 during the migration.
 ## Migration checklist
 
 - [ ] Resolve the package at a tag or an explicit revision; do not rely on an unnamed branch state.
-- [ ] Pin production dependencies to `0.8.5` or an earlier tagged release; do not rely on an untagged `main` state.
+- [ ] Pin production dependencies to `0.8.6` or an earlier tagged release; do not rely on an untagged `main` state.
 - [ ] Add the low-level product only if you directly use bridge declarations.
 - [ ] Replace deprecated reads/writes with the named alternatives.
 - [ ] Remove `failurePolicy:` arguments and handle thrown verification failures.

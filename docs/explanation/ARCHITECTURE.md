@@ -84,22 +84,22 @@ Callers that split read and write across UI events should retain the token and p
 
 ## Audio-content continuity
 
-Snapshots can additionally stream an opt-in `MetadataAudioContentIdentity`, independently of supported metadata regions, while retaining the same revision checks. The scanner runs in Swift/CryptoKit outside the native parser lock, using bounded streaming reads without sample decoding. Typed and raw delta overloads require both the baseline token and the current `MetadataFileVersion`; they compare the staged copy's audio before mutation and retain the original final commit guard. Availability is limited to WAVE, AIFF/AIFF-C, and native FLAC; a missing token requires explicit reload. See [Audio-content continuity](AUDIO_CONTENT_CONTINUITY.md).
+Snapshots can additionally stream an opt-in `MetadataAudioContentIdentity`, independently of supported metadata regions, while retaining the same revision checks. The scanners run in Swift/CryptoKit outside the native parser lock, using bounded streaming reads without sample decoding. Typed and raw delta overloads require both the baseline token and the current `MetadataFileVersion`; they compare the staged copy's audio before mutation and retain the original final commit guard. Supported layouts cover FLAC (including ID3v2-prefixed files), MPEG audio, MP4 AAC/ALAC, Ogg Vorbis/Opus, and single-data-chunk WAVE/AIFF/AIFF-C with the framing and layout checks in [Audio-content continuity](AUDIO_CONTENT_CONTINUITY.md); a missing token or unavailable layout requires explicit reload.
 
 ## Write pipeline
 
 The facade transaction coordinator performs:
 
 1. same-entry coordination;
-2. destination validation and optional `expectedVersion` check;
-3. one sibling copy (`copyfile` with clone request and ACL preservation);
+2. destination URL standardization, parent-directory pinning, descriptor-relative destination validation and optional `expectedVersion` check;
+3. one sibling copy from a validated source descriptor (`fclonefileat(CLONE_ACL)`, or an exclusive `openat` with `fcopyfile(COPYFILE_ALL)`);
 4. in-place bridge mutation on the copy;
 5. format-specific preservation of unedited native owners, including omission of unchanged Basic fields in the common typed delta, exact MP4 item retention and detached ID3 date-frame restoration during PropertyMap replay, unchanged MP4 custom-field arrays, and native ASF custom attributes;
 6. semantic verification for the verified facade APIs;
-7. `F_FULLFSYNC`/`fsync` of the copy;
-8. final destination identity check;
-9. atomic rename;
-10. parent-directory sync.
+7. `F_FULLFSYNC`/`fsync` of the staged file relative to the pinned directory;
+8. parent-path, destination and staged-file identity checks relative to the pinned directory;
+9. descriptor-relative `renameat`;
+10. pinned parent-directory sync.
 
 Public bridge mutators use the same transaction principles when called directly, but perform only staged-file readability checks after mutation; they do not inherit the facade's semantic verification. See [Transactions](TRANSACTIONS.md).
 
@@ -172,7 +172,7 @@ A process-wide recursive mutex covers TagLib object lifetimes and Objective-C ob
 | `Package.swift` | Products, targets, platform minimums, binary pin, C++20. |
 | `Sources/TagLibAudioMetadata/TagLibMetadataManager.swift` | Facade namespace, format discovery and hidden private-field identities. |
 | `.../Contracts/MetadataWriteContract.swift` | Public nested write verification/result contracts. |
-| `.../Models/MetadataSnapshot.swift` | Opaque version and snapshot values. |
+| `.../Models/MetadataSnapshot.swift` | Opaque version and snapshot values, including the in-memory numbering inventory. |
 | `.../Reads/MetadataProjectionReader.swift` | Native extraction, complete-view contract and readability validation. |
 | `.../Storage/MetadataFileIdentity.swift` | POSIX regular-file observations and version conversion. |
 | `.../Storage/MetadataFileTransaction.swift` | Coordinated staging, guards, validation, sync and atomic rename. |
@@ -190,7 +190,8 @@ A process-wide recursive mutex covers TagLib object lifetimes and Objective-C ob
 | `.../MetadataNumberInventory.swift` | Number inventory, recovery, normalization plans, and application. |
 | `.../MetadataMapping.swift` | Native family, storage, shape, target, and capability vocabulary. |
 | `.../MetadataMappingCatalog.swift` | Declarative semantic-to-native target table (source of truth). |
-| `.../MetadataAudioContentIdentity.swift` | Opt-in bounded audio scanner and guarded-write checks. |
+| `.../MetadataAudioContentIdentity.swift` | Opt-in bounded audio scanner dispatch and guarded-write checks. |
+| `.../Reads/AudioContent/*.swift` | Container-specific encoded-audio identity scanners for FLAC, MPEG, MP4, Ogg, and RIFF layouts. |
 | `.../TrackerCommentSlots.swift` | S3M/IT/XM fixed-slot comment encoding and validation. |
 | `.../TagLibMetadataModels.swift` | Basic, raw, structured, policy, and error models. |
 | `.../MetadataFieldSchema.swift` | Public field keys, schema, mappings, and registry lookups. |

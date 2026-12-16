@@ -1,6 +1,6 @@
 # Native mapping contract
 
-Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation; `0.8.5` moves the binary to TagLib 2.3.1-r3 and keeps the contract ID while correcting the ASF Content Description shape, the RIFF INFO track target and the AIFF RIFF INFO surface, narrowing MP4 integer widths and treating flagged ID3v2.3 date frames as read-only. See [Migration](../operations/MIGRATION.md) for release-specific changes.
+Contract ID: `AM-TLAM-MAPPING-2.2`. Decision date: `2026-11-09`. This page describes the package-side mapping contract introduced in `0.7.0`. `0.7.1` added date/ownership corrections; `0.7.2` finalized the native read/write/verification consistency repairs; `0.7.3` added native-owner state preservation; `0.8.0` added destination-aware write validation and the contract test system; `0.8.1` adds automatic numbering resolution and explicit-number-intent semantics; `0.8.2` fixes MP4 diagnostic text formatting; `0.8.3` corrects Store ID validation and preservation; `0.8.4` adds the MP4 metadata editor, byte-preserving `ilst` replay with fail-closed handling, and projected-key freeform reconciliation; `0.8.5` moves the binary to TagLib 2.3.1-r3 and keeps the contract ID while correcting the ASF Content Description shape, the RIFF INFO track target and the AIFF RIFF INFO surface, narrowing MP4 integer widths and treating flagged ID3v2.3 date frames as read-only; `0.8.6` keeps the contract ID and binary while adding `MetadataSnapshot.numberingInventory`, accepting unknown-sample-count FLAC/Ogg FLAC with framing validation, verifying exact MP4 semantic removals and canonical freeform precedence, and extending encoded audio-content identities. See [Migration](../operations/MIGRATION.md) for release-specific changes.
 
 The package-side source of truth is code:
 
@@ -77,7 +77,7 @@ Native pairs are authoritative:
 
 Track and disc components accept zero as explicit removal and otherwise begin at one; an omitted component retains its current value. BPM and movement numbering begin at zero. MP4 track/disc components accept unsigned 16-bit values through `65535`; MP4 movement atoms and the MP4 `tmpo` BPM codec accept `0...32767` and reject larger values before staging. Removing a first component while retaining a total is supported on MP4 (`0/total` sentinel), ID3-backed formats (`/total` text), and separate-key Xiph/APE layouts. ASF rejects a number-zero-plus-total pair; remove both components instead.
 
-`numberingInventory(at:)` reports native components, legacy standalone aliases, and both private MP4 formatting namespaces with exact values and identities. States:
+`numberingInventory(at:)` reports native components, legacy standalone aliases, and both private MP4 formatting namespaces with exact values and identities. `MetadataSnapshot.numberingInventory` derives the same inventory from an existing snapshot's raw and structured metadata without reopening the file, carrying the snapshot's captured file version when available. States:
 
 - `native` — one consistent native value;
 - `recoveredLegacy` — a sole valid legacy candidate;
@@ -152,6 +152,7 @@ Implemented in the current source tree:
 - the MP4-exclusive typed fields, with `.rate` read-only;
 - the `0.8.4` MP4 metadata editor for the 15 writable non-PropertyMap atoms, byte-preserving `ilst` replay with fail-closed unparsed/ambiguous outcomes, and projected-key freeform reconciliation;
 - the `0.8.5` correction set: authoritative tag ownership and read precedence, legacy-preserving promotion, primary-tag write boundaries, narrowed MP4 integer widths, ASF/RIFF target descriptors and flagged ID3v2.3 date read-only behavior;
+- the `0.8.6` additions: `MetadataSnapshot.numberingInventory`, unknown-sample-count FLAC/Ogg FLAC acceptance with framing validation, exact MP4 semantic atom removal verification with canonical freeform Basic precedence, pinned-directory commit handling and expanded encoded audio-content identity coverage;
 - gated Matroska target registrations with no advertised write support;
 - native-owner preservation across PropertyMap replay on MP4 and ID3-backed files, independent low-level YEAR/DATE reads, exact untouched MP4 custom-field spelling/arrays, and native ASF custom attributes (added in `0.7.3`).
 
@@ -205,6 +206,10 @@ Version `0.8.4` keeps contract 2.2 and every native target registration. It adds
 ### 0.8.5 release
 
 Version `0.8.5` keeps contract 2.2 and every native target registration. It moves the dependency to `taglib-binary-2.3.1-r3`, makes read ownership authoritative, preserves legacy owners during first promotion, rejects unsupported primary-tag writes before staging, completes native ID3/FLAC/XM erase, and applies the target, integer-width and read-only corrections below. It adds `MetadataValidationError.unsupportedVerificationTextField` and removes no public signature. No full acceptance campaign is recorded for source `14e8d7c`; see [Migration](../operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5), [Status](../operations/STATUS.md) and the [MP4 integer evidence](../records/verification/VER-2026-12-08-mp4-integer-evidence.md).
+
+### 0.8.6 release
+
+Version `0.8.6` keeps contract 2.2, every native target registration, the TagLib 2.3.1-r3 binary and every public signature while adding `MetadataSnapshot.numberingInventory`. It accepts native and Ogg FLAC files with a valid unknown STREAMINFO sample count when audio framing and Ogg ending/serial state validate, verifying exact MP4 semantic atom removals while retaining case-distinct freeforms and preferring canonical freeforms in Basic reads, pinning transaction commits to the validated parent directory, and extending encoded audio-content identities to ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC and Ogg Vorbis/Opus. Canonical Debug and 45/45 calibration accepted campaign source `91bf130` (tree `6d5dbf3`); no Release, ASan, TSan, consumer or platform campaign is recorded. See [Migration](../operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6), [Status](../operations/STATUS.md) and [VER-2026-12-16-debug-gate](../records/verification/VER-2026-12-16-debug-gate.md).
 
 ### 0.8.5 MP4 integer repair
 

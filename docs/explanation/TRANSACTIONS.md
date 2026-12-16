@@ -35,14 +35,14 @@ The transaction returns a `MetadataWriteResult` with `commitStatus`:
 - `.durable`: the requested file and parent-directory flushes completed.
 - `.durabilityUncertain(detail)`: the rename committed, but the final directory flush failed. Do not retry as though nothing happened.
 
-The internal helper `withAtomicFileMutation` throws `TagLibManagerError.committedButDurabilityUncertain` for the same post-rename condition. The public bridge reports error code `9110` (`TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain`). Its other transaction errors use the `TagLibMetadataExtractor` domain with documented codes in `TLBridgeTransactions.mm`; only `9110` is a public enum constant.
+The internal helper `withAtomicFileMutation` throws `TagLibManagerError.committedButDurabilityUncertain` for the same post-rename condition. The public bridge reports error code `9110` (`TagLibMetadataTransactionErrorCodeCommittedButDurabilityUncertain`). Its other transaction errors use the `TagLibMetadataExtractor` domain with documented codes in `TLBridgeTransactions.mm` (including `9108` for a destination, staged file or parent resolution changed before commit and `9109` for a parent-directory open failure other than a missing path); only `9110` is a public enum constant.
 
 ### Public bridge
 
 `TagLibMetadataExtractor` mutators use `PerformAtomicTagLibMutation`, which follows the same preconditions, sibling copy, readability validation, file flush, identity check, rename, and directory flush sequence. Differences:
 
 - The bridge does not run facade semantic verification.
-- The bridge reports durability uncertainty through its `NSError` contract; codes `9111` (hard link), `9112` (privilege bit or invalid coordination input), and `9113` (Objective-C exception) are implementation error codes, not public enum cases.
+- The bridge reports durability uncertainty through its `NSError` contract; codes `9108` (changed destination, staged file or parent resolution), `9109` (parent-directory open failure), `9111` (hard link), `9112` (privilege bit or invalid coordination input), and `9113` (Objective-C exception) are implementation error codes, not public enum cases.
 - In-place primitives live in `CTagLibBridgeInternalAPI`, which is not a library product.
 
 The bridge transaction also validates the staged file after mutation, so a direct bridge write checks readability even though it does not compare requested values. See [Bridge reference](../reference/BRIDGE.md).

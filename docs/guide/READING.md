@@ -73,6 +73,8 @@ print(snapshot.structured.id3v2MajorVersion as Any)
 
 `readSnapshot` obtains Basic, raw, and structured projections in one extraction call and rejects a file that changes during extraction. The public `MetadataSnapshot.fileVersion` is optional; `readSnapshot` populates it, but callers must unwrap it. `readBasicSnapshot` returns the non-optional token. A snapshot is semantic, not a byte-exact native archive. Unknown or opaque native records may be summarized, and leaving them out of a patch does not necessarily reconstruct their bytes.
 
+`snapshot.numberingInventory` derives track/disc components and legacy provenance from the snapshot's raw and structured metadata without reopening the file, and carries the snapshot's captured file version when available. See [Recover legacy totals explicitly](WRITING.md#recover-legacy-totals-explicitly).
+
 For an MP4 metadata editor, use `snapshot.editableMP4Fields` alongside `snapshot.raw.properties`. It exposes all 15 writable non-PropertyMap native MP4 atoms: Album/Artist/Catalog/Genre/Composer/Storefront IDs (`plID`, `atID`, `cnID`, `geID`, `cmID`, `sfID`), Media Type (`stik`), Purchase Date (`purd`), iTunes Account (`apID`), HD Video (`hdvd`), Store Description (`sdes`), Explicit advisory (`rtng`), Director (`©dir`), Publisher (`©pub`), and Conductor (`©con`). A row with no atom represents an absent field that the editor can add. Present zero, false, and legacy advisory codes remain visible as stored; read-only `rate` stays inspection-only in `structured.mp4Atoms`. An existing same-name freeform stays in the raw properties and has its own edit target. See [Edit native MP4 fields and raw properties together](WRITING.md#edit-native-mp4-fields-and-raw-properties-together).
 
 When an MP4 file stores both a native owner and a registered iTunes freeform alias, the native owner supplies the semantic value: `©pub` over `LABEL`/`PUBLISHER`, `plID` over `ITUNESALBUMID`, `rtng` over `ITUNESADVISORY`/`ADVISORY`/`EXPLICITCONTENT`/`EXPLICIT`, `©grp` over `CONTENTGROUP`, `©wrk` over `WORK`, `©enc` over `ENCODEDBY`, and `©too` over `ENCODERSETTINGS`/`ENCODING`. Aliases are read only when the native owner is absent. Alias name matching is case-insensitive; a usable exact registered spelling (a `stringList` with at least one non-blank value) wins over a case variant, registered alias order breaks ties between usable exact spellings, and the first matching usable atom in native item order wins otherwise. Blank aliases and non-text/opaque aliases are skipped and do not hide a later candidate. A present native `rtng` wins even when its code is unknown, in which case `explicitAdvisoryRawValue` preserves the code instead of substituting a known alias. Reads never rewrite, normalize, or remove an atom, and structured reads retain each atom's exact key.
@@ -176,7 +178,7 @@ guard let originalAudio = baseline.audioContentIdentity else {
 }
 ```
 
-A nil identity never establishes continuity. Availability is limited to native FLAC and single-data-chunk WAVE/AIFF/AIFF-C. See [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md).
+A nil identity never establishes continuity. Supported layouts include FLAC (including ID3v2-prefixed files), MPEG audio, MP4 AAC/ALAC, Ogg Vorbis/Opus, and single-data-chunk WAVE/AIFF/AIFF-C; see [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md) for layout requirements and exclusions.
 
 ## Errors
 

@@ -33,6 +33,24 @@ third-party recording. Generated using FFmpeg's `sine` source at 48 kHz and
 It covers identification and title/custom-property preservation when renamed to
 `.ogg`, `.oga`, and `.spx`; it is not a general Opus conformance corpus.
 
+`identity-faststart-aac.m4a` and `identity-faststart-alac.m4a` are locally
+generated fast-start AAC and ALAC tones with `moov` before `mdat`, without
+third-party recordings. Their hashes are:
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `identity-faststart-aac.m4a` | `7a401558c12e8e8b6c7b045965599e3204ad1755ba8c8a84f4fc294021b827e0` |
+| `identity-faststart-alac.m4a` | `277b21362a52886bff23cb14e6dede3a990a5be1be8c00ab4dfbb2451a6293d3` |
+
+`unknown-samples.flac` and `unknown-samples.oga` are locally generated 44.1 kHz
+tones encoded by FFmpeg with an unknown STREAMINFO sample count. Both decode to
+PCM MD5 `c4f8204a156298b62e9eb85255953c61`. Their hashes are:
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `unknown-samples.flac` | `7f4a431023385ad944c28726360432753d3b32feb1983d7fb11e42da2c23e70f` |
+| `unknown-samples.oga` | `4bb7b05e6fe4af2bf8dba79866f95926b7d91cf8f60f2acefd5ca98b3af84bc7` |
+
 The ALAC M4A, ASF/WMA, TrueAudio, and WavPack fixtures were generated locally
 from `testAudioFile.flac` with FFmpeg (ALAC, `wmav2`, `tta`, and `wavpack`
 encoders). They are short test tones without third-party recordings and exist

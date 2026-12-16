@@ -253,7 +253,7 @@ Keys are normalized to uppercase. Omitted keys are unchanged. Array boundaries, 
 
 ## Edit native MP4 fields and raw properties together
 
-Use the field identities from `snapshot.editableMP4Fields` to set or remove any of the 15 writable non-PropertyMap native MP4 atoms (`plID`, `atID`, `cnID`, `geID`, `stik`, `purd`, `apID`, `cmID`, `sfID`, `hdvd`, `sdes`, `rtng`, `©dir`, `©pub`, `©con`). Pass the reviewed file version from the same snapshot; even an empty editor patch enforces `expectedVersion`, optional `expectedAudioContent`, and file readability. The current audio-identity reader does not support MP4 continuity, so reload and review the file again if its version changes.
+Use the field identities from `snapshot.editableMP4Fields` to set or remove any of the 15 writable non-PropertyMap native MP4 atoms (`plID`, `atID`, `cnID`, `geID`, `stik`, `purd`, `apID`, `cmID`, `sfID`, `hdvd`, `sdes`, `rtng`, `©dir`, `©pub`, `©con`). Pass the reviewed file version from the same snapshot; even an empty editor patch enforces `expectedVersion`, optional `expectedAudioContent`, and file readability. MP4 AAC/ALAC identity support requires an unfragmented single-track layout as described in [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md); reload and review the file again when its version changes or the identity is unavailable.
 
 ```swift
 let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
