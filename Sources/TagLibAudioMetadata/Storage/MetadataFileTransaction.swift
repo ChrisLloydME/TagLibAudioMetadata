@@ -127,13 +127,14 @@ internal enum MetadataFileTransaction {
     }
 
     nonisolated private static func withAtomicFileMutationOutcome<Result>(
-        at url: URL,
+        at fileURL: URL,
         expectedVersion: MetadataFileVersion?,
         directorySync: @escaping (Int32) -> Int32,
         preflight: @escaping () throws -> Void = {},
         afterFinalValidation: @escaping () throws -> Void = {},
         _ operation: @escaping (URL) throws -> Result
     ) throws -> FileMutationOutcome<Result> {
+        let url = fileURL.isFileURL ? fileURL.standardizedFileURL : fileURL
         var outcome: FileMutationOutcome<Result>?
         var operationError: Error?
         do {

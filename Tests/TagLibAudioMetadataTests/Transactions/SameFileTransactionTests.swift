@@ -7,6 +7,35 @@ import CTagLibBridge
 import CTagLibBridgeInternalAPI
 
 final class SameFileTransactionTests: XCTestCase {
+    func testBothEnginesStandardizeDestinationBeforePinningParent() throws {
+        let url = try copyFixture("flac")
+        let directory = url.deletingLastPathComponent()
+        let dotted = URL(fileURLWithPath: directory.path + "/missing/.././" + url.lastPathComponent)
+        XCTAssertTrue(dotted.path.contains("/missing/.././"))
+        let version = try TagLibMetadataManager.fileVersion(at: url)
+        try MetadataFileTransaction.withAtomicFileMutation(at: dotted, expectedVersion: version) { staged in
+            try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                ["TITLE": ["Swift transaction"]], removingKeys: [], to: staged
+            )
+        }
+        XCTAssertEqual(try TagLibMetadataManager.readMetadataResult(from: url).title, "Swift transaction")
+        var bridgeError: NSError?
+        let succeeded = PerformAtomicTagLibMutation(dotted, &bridgeError, "Title write") { staged, error in
+            do {
+                try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                    ["TITLE": ["Bridge transaction"]], removingKeys: [], to: staged
+                )
+                return true
+            } catch let failure {
+                error?.pointee = failure as NSError
+                return false
+            }
+        }
+        XCTAssertTrue(succeeded, String(describing: bridgeError))
+        XCTAssertEqual(try TagLibMetadataManager.readMetadataResult(from: url).title, "Bridge transaction")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [url.lastPathComponent])
+    }
+
     func testCommitAndFlushUsePinnedParentWhenPathMovesAfterValidation() throws {
         let url = try copyFixture("flac")
         let directory = url.deletingLastPathComponent()
@@ -60,6 +89,43 @@ final class SameFileTransactionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), replacementBytes)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: parent.path)),
                        Set([url.lastPathComponent, displaced.lastPathComponent]))
+    }
+
+    func testDirectBridgeRejectsMovedParentAndCleansPinnedStage() throws {
+        let url = try copyFixture("flac")
+        let directory = url.deletingLastPathComponent()
+        let moved = directory.appendingPathExtension("moved")
+        let movedURL = moved.appendingPathComponent(url.lastPathComponent)
+        defer { try? FileManager.default.removeItem(at: moved) }
+        let originalBytes = try Data(contentsOf: url)
+        let replacementBytes = originalBytes + Data("External replacement".utf8)
+        var bridgeError: NSError?
+        var stageName: String?
+        let succeeded = PerformAtomicTagLibMutation(url, &bridgeError, "Title write") { staged, error in
+            do {
+                try TagLibMetadataExtractor.applyPropertyMapValuesInPlace(
+                    ["TITLE": ["Must not commit"]], removingKeys: [], to: staged
+                )
+                try FileManager.default.moveItem(at: directory, to: moved)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                try replacementBytes.write(to: url)
+                // Leave a different entry at the old stage path to detect cleanup by pathname.
+                try originalBytes.write(to: staged)
+                stageName = staged.lastPathComponent
+                return true
+            } catch let failure {
+                error?.pointee = failure as NSError
+                return false
+            }
+        }
+        XCTAssertFalse(succeeded)
+        XCTAssertEqual(bridgeError?.domain, TagLibMetadataErrorDomain)
+        XCTAssertEqual(bridgeError?.code, 9108)
+        XCTAssertEqual(try Data(contentsOf: movedURL), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: url), replacementBytes)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: moved.path), [url.lastPathComponent])
+        let replacementStage = directory.appendingPathComponent(try XCTUnwrap(stageName))
+        XCTAssertEqual(try Data(contentsOf: replacementStage), originalBytes)
     }
 
     func testHardLinkCreatedDuringMutationPreventsCommit() throws {

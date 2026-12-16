@@ -8,6 +8,11 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT int TagLibCopyTransactionFileAt(int sourceDescriptor, int directoryDescriptor,
                                                   const char *temporaryName);
 
+/// Run the direct bridge transaction with a caller-supplied staged mutation.
+FOUNDATION_EXPORT BOOL PerformAtomicTagLibMutation(
+    NSURL *fileURL, NSError *_Nullable *_Nullable error, NSString *operation,
+    BOOL (^mutation)(NSURL *temporaryURL, NSError *_Nullable *_Nullable mutationError));
+
 typedef BOOL (^TagLibFileMutationCoordinationBlock)(NSError *_Nullable *_Nullable error);
 
 /// Package-only primitives used to keep multi-step Swift verification inside

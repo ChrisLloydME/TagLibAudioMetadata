@@ -61,10 +61,10 @@ public:
     TagLibAtomicMutationScope &operator=(const TagLibAtomicMutationScope &) = delete;
 };
 
-BOOL PerformAtomicTagLibMutation(NSURL * _Nullable fileURL,
-                                 NSError * _Nullable * _Nullable error,
-                                 NSString *operation,
-                                 TagLibAtomicMutationBlock _Nullable mutation);
+extern "C" BOOL PerformAtomicTagLibMutation(NSURL * _Nullable fileURL,
+                                            NSError * _Nullable * _Nullable error,
+                                            NSString *operation,
+                                            TagLibAtomicMutationBlock _Nullable mutation);
 
 BOOL CoordinateTagLibFileMutation(NSURL * _Nullable fileURL,
                                   NSError * _Nullable * _Nullable error,

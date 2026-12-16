@@ -13,7 +13,7 @@ The short version: a write stages a sibling copy, mutates and (for verified faca
 1. **Coordinate.** Acquire the same-entry mutation coordinator for the destination (`TagLibMetadataExtractor.coordinateMutation(at:)`).
 2. **Validate the destination.**
    - Require a file URL.
-   - Pin the parent directory with `O_RDONLY | O_DIRECTORY | O_CLOEXEC`. Read the destination with `fstatat(AT_SYMLINK_NOFOLLOW)` relative to that descriptor and require a regular file.
+   - Standardize the destination file URL before splitting its parent and basename. Pin the parent directory with `O_RDONLY | O_DIRECTORY | O_CLOEXEC` and require a regular destination using descriptor-relative `fstatat(AT_SYMLINK_NOFOLLOW)`.
    - Reject setuid/setgid permission bits.
    - Reject hard-linked files (`st_nlink != 1`).
    - If `expectedVersion` was supplied, compare it to the current identity and throw `fileChanged` on mismatch.
