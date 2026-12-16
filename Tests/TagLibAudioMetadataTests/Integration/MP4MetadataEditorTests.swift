@@ -305,6 +305,67 @@ struct MP4MetadataEditorTests {
         }
     }
 
+    @Test(arguments: [
+        SemanticAtom(field: .barcode, display: \.barcode, key: "----:com.apple.iTunes:BARCODE",
+                     alias: "UPC", sibling: "Barcode"),
+        SemanticAtom(field: .releaseType, display: \.releaseType, key: "----:com.apple.iTunes:MusicBrainz Album Type",
+                     alias: "RELEASETYPE", sibling: "musicbrainz album type"),
+        SemanticAtom(field: .publisher, display: \.publisher, key: "©pub",
+                     alias: "LABEL", sibling: "Publisher"),
+    ])
+    func semanticTextEditsPreserveCaseDistinctFreeforms(_ entry: SemanticAtom) throws {
+        let alias = "----:com.apple.iTunes:" + entry.alias
+        let sibling = "----:com.apple.iTunes:" + entry.sibling
+        try ContractFixture.withCopy("m4a") { url in
+            try ContractMP4Seed.seed([
+                .init(key: entry.key, value: .text("Canonical")),
+                .init(key: alias, value: .text("Registered alias")),
+                .init(key: sibling, value: .text("Case-distinct fallback")),
+            ], to: url)
+            let originalBytes = try Data(contentsOf: url)
+            let before = try ContractMP4Oracle.read(url)
+            #expect(try before.text(entry.key) == "Canonical")
+            #expect(try before.text(alias) == "Registered alias")
+            #expect(try before.text(sibling) == "Case-distinct fallback")
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(snapshot.basic[keyPath: entry.display] == "Canonical")
+            let originalVersion = try #require(snapshot.fileVersion)
+
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [entry.field: .text("Updated")]), to: url,
+                expectedVersion: originalVersion
+            )
+            let updated = try ContractMP4Oracle.read(url)
+            #expect(try updated.text(entry.key) == "Updated")
+            #expect(updated.items[alias] == nil)
+            #expect(updated.items[sibling] == before.items[sibling])
+            #expect(updated.audio == before.audio)
+            let updatedSnapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(updatedSnapshot.basic[keyPath: entry.display] == "Updated")
+
+            try originalBytes.write(to: url)
+            let version = try TagLibMetadataManager.fileVersion(at: url)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [entry.field: .remove]), to: url, expectedVersion: version
+            )
+            let after = try ContractMP4Oracle.read(url)
+            #expect(after.items[entry.key] == nil)
+            #expect(after.items[alias] == nil)
+            #expect(after.items[sibling] == before.items[sibling])
+            #expect(after.audio == before.audio)
+            let display = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(display.basic[keyPath: entry.display] == "Case-distinct fallback")
+        }
+    }
+
+    struct SemanticAtom: Sendable {
+        let field: MetadataFieldKey
+        let display: KeyPath<BasicMetadata, String> & Sendable
+        let key: String
+        let alias: String
+        let sibling: String
+    }
+
     @Test func rawGroupingAndDatePreserveSingleOwnerWithoutDuplication() throws {
         let cases: [(rawKey: String, nativeAtom: String, freeformKey: String, initialNative: String, initialFreeform: String, updated: String)] = [
             ("GROUPING", "©grp", "----:com.apple.iTunes:GROUPING", "Native Group", "Freeform Group", "Edited Group"),

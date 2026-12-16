@@ -525,12 +525,6 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.sortComposer = TagStringToNSString(items["soco"].toStringList().toString());
     }
 
-    if (items.contains("----:com.apple.iTunes:GROUPING")) {
-        metadata.grouping = TagStringToNSString(
-            items["----:com.apple.iTunes:GROUPING"].toStringList().toString()
-        );
-    }
-
     // Copyright
     if (items.contains("cprt")) {
         metadata.copyright = TagStringToNSString(items["cprt"].toStringList().toString());
@@ -586,39 +580,7 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
         metadata.standaloneDate = nil;
     }
 
-    // Target ORIGINALDATE; the older ORIGINAL YEAR freeform remains readable.
-    if (items.contains("----:com.apple.iTunes:ORIGINALDATE")) {
-        metadata.originalReleaseDate = TagStringToNSString(items["----:com.apple.iTunes:ORIGINALDATE"].toStringList().toString());
-    } else if (items.contains("----:com.apple.iTunes:ORIGINAL YEAR")) {
-        metadata.originalReleaseDate = TagStringToNSString(items["----:com.apple.iTunes:ORIGINAL YEAR"].toStringList().toString());
-    } else {
-        metadata.originalReleaseDate = nil;
-    }
-
-    // Professional music player fields - freeform atoms
-    // MP4 uses freeform identifiers like ----:com.apple.iTunes:FIELDNAME
-    if (items.contains("----:com.apple.iTunes:RELEASETYPE")) {
-        metadata.releaseType = TagStringToNSString(items["----:com.apple.iTunes:RELEASETYPE"].toStringList().toString());
-    } else if (items.contains("----:com.apple.iTunes:MusicBrainz Album Type")) {
-        metadata.releaseType = TagStringToNSString(items["----:com.apple.iTunes:MusicBrainz Album Type"].toStringList().toString());
-    }
-
-    if (items.contains("----:com.apple.iTunes:BARCODE")) {
-        metadata.barcode = TagStringToNSString(items["----:com.apple.iTunes:BARCODE"].toStringList().toString());
-    }
-
-    if (items.contains("----:com.apple.iTunes:LABEL")) {
-        metadata.label = TagStringToNSString(items["----:com.apple.iTunes:LABEL"].toStringList().toString());
-    }
-
-    if (items.contains("----:com.apple.iTunes:CATALOGNUMBER")) {
-        metadata.catalogNumber = TagStringToNSString(items["----:com.apple.iTunes:CATALOGNUMBER"].toStringList().toString());
-    }
-
-    if (items.contains("----:com.apple.iTunes:MusicBrainz Album Release Country")) {
-        metadata.releaseCountry = TagStringToNSString(items["----:com.apple.iTunes:MusicBrainz Album Release Country"].toStringList().toString());
-    }
-
+    metadata.originalReleaseDate = nil;
     for (const auto &[itemKey, itemValue] : items) {
         NSString *description = MP4FreeformDescriptionForItemKey(itemKey);
         if (!description) {
@@ -630,9 +592,7 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
             continue;
         }
 
-        NSString *itemValueString = TrimmedStringOrNil(
-            TagStringToNSString(itemValue.toStringList().toString(", "))
-        );
+        NSString *itemValueString = MP4FreeformValueString(itemValue);
         if (!itemValueString) {
             continue;
         }
@@ -646,6 +606,17 @@ static void ExtractMP4Metadata(TagLib::MP4::Tag* tag, TagLibAudioMetadata* metad
             SetCustomMetadataField(metadata, description.uppercaseString, itemValueString);
         }
     }
+    // Apply exact registered freeforms after their case-tolerant fallbacks.
+    for (const auto &mapping : kMetadataFieldMappings) {
+        if (!mapping.mp4FreeformDescription) continue;
+        const std::string key = std::string("----:com.apple.iTunes:") + mapping.mp4FreeformDescription;
+        if (NSString *value = MP4TextItemValue(items, key.c_str())) {
+            ApplyKnownCustomMetadataField(@(mapping.mp4FreeformDescription), value, metadata);
+        }
+    }
+    metadata.originalReleaseDate = MP4TextItemValue(items, "----:com.apple.iTunes:ORIGINALDATE")
+        ?: metadata.originalReleaseDate;
+
     // Canonical native owners take precedence over old freeform projections.
     metadata.year = items.contains("\xA9" "day")
         ? TagStringToNSString(items["\xA9" "day"].toStringList().toString()) : nil;

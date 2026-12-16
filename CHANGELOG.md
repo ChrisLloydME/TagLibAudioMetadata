@@ -6,7 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - Read and edit native FLAC and Ogg FLAC with a valid unknown STREAMINFO sample count.
-- Remove canonical MP4 Grouping while retaining case-distinct freeforms and the native Content Group atom.
+- Verify exact MP4 semantic atom removals and prefer canonical freeforms in Basic reads while preserving case-distinct siblings.
 - Derive track and disc numbering inventories from an existing metadata snapshot without reading the file again.
 - Pin the parent directory and revalidate destination versions immediately before descriptor-relative commit.
 - Extend opt-in encoded audio identities to ID3v2-prefixed FLAC, MPEG audio, MP4 AAC/ALAC, and Ogg Vorbis/Opus.
