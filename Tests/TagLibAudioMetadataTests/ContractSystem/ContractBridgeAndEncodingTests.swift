@@ -40,9 +40,7 @@ struct ContractBridgeAndEncodingTests {
 
             let audioSnapshot = try PublicSurfaceAdapters.invoke(.facadeReadSnapshotWithAudio, url: url)
             if case .snapshot(let value) = audioSnapshot {
-                // MP4 has no verified audio-content reader; nil is an explicit
-                // unavailable result, not continuity evidence.
-                evidence.check("facade.snapshot.audio.unavailable", value.audioContentIdentity == nil)
+                evidence.check("facade.snapshot.audio.mp4", value.audioContentIdentity != nil)
             } else { evidence.check("facade.snapshot.audio", false) }
             try ContractFixture.withCopy("flac") { flacURL in
                 let flac = try PublicSurfaceAdapters.invoke(.facadeReadSnapshotWithAudio, url: flacURL)

@@ -271,6 +271,101 @@ struct MP4MetadataEditorTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func semanticGroupingRemovalVerifiesCanonicalAtom(withSiblings: Bool) throws {
+        let canonical = "----:com.apple.iTunes:GROUPING"
+        let mixedCase = "----:com.apple.iTunes:Grouping"
+        try ContractFixture.withCopy("m4a") { url in
+            var items: [ContractMP4Item] = [.init(key: canonical, value: .text("Canonical grouping"))]
+            if withSiblings {
+                items += [
+                    .init(key: mixedCase, value: .text("Mixed-case grouping")),
+                    .init(key: "©grp", value: .text("Native content group")),
+                ]
+            }
+            try ContractMP4Seed.seed(items, to: url)
+            let before = try ContractMP4Oracle.read(url)
+            #expect(try before.text(canonical) == "Canonical grouping")
+            if withSiblings {
+                #expect(try before.text(mixedCase) == "Mixed-case grouping")
+                #expect(try before.text("©grp") == "Native content group")
+            }
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            let version = try #require(snapshot.fileVersion)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.grouping: .remove]), to: url, expectedVersion: version
+            )
+            let after = try ContractMP4Oracle.read(url, allowingAbsentMetadata: true)
+            #expect(after.items[canonical] == nil)
+            #expect(after.items[mixedCase] == before.items[mixedCase])
+            #expect(after.items["©grp"] == before.items["©grp"])
+            #expect(after.audio == before.audio)
+            let display = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(display.basic.grouping == (withSiblings ? "Mixed-case grouping" : ""))
+        }
+    }
+
+    @Test(arguments: [
+        SemanticAtom(field: .barcode, display: \.barcode, key: "----:com.apple.iTunes:BARCODE",
+                     alias: "UPC", sibling: "Barcode"),
+        SemanticAtom(field: .releaseType, display: \.releaseType, key: "----:com.apple.iTunes:MusicBrainz Album Type",
+                     alias: "RELEASETYPE", sibling: "musicbrainz album type"),
+        SemanticAtom(field: .publisher, display: \.publisher, key: "©pub",
+                     alias: "LABEL", sibling: "Publisher"),
+    ])
+    func semanticTextEditsPreserveCaseDistinctFreeforms(_ entry: SemanticAtom) throws {
+        let alias = "----:com.apple.iTunes:" + entry.alias
+        let sibling = "----:com.apple.iTunes:" + entry.sibling
+        try ContractFixture.withCopy("m4a") { url in
+            try ContractMP4Seed.seed([
+                .init(key: entry.key, value: .text("Canonical")),
+                .init(key: alias, value: .text("Registered alias")),
+                .init(key: sibling, value: .text("Case-distinct fallback")),
+            ], to: url)
+            let originalBytes = try Data(contentsOf: url)
+            let before = try ContractMP4Oracle.read(url)
+            #expect(try before.text(entry.key) == "Canonical")
+            #expect(try before.text(alias) == "Registered alias")
+            #expect(try before.text(sibling) == "Case-distinct fallback")
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(snapshot.basic[keyPath: entry.display] == "Canonical")
+            let originalVersion = try #require(snapshot.fileVersion)
+
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [entry.field: .text("Updated")]), to: url,
+                expectedVersion: originalVersion
+            )
+            let updated = try ContractMP4Oracle.read(url)
+            #expect(try updated.text(entry.key) == "Updated")
+            #expect(updated.items[alias] == nil)
+            #expect(updated.items[sibling] == before.items[sibling])
+            #expect(updated.audio == before.audio)
+            let updatedSnapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(updatedSnapshot.basic[keyPath: entry.display] == "Updated")
+
+            try originalBytes.write(to: url)
+            let version = try TagLibMetadataManager.fileVersion(at: url)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [entry.field: .remove]), to: url, expectedVersion: version
+            )
+            let after = try ContractMP4Oracle.read(url)
+            #expect(after.items[entry.key] == nil)
+            #expect(after.items[alias] == nil)
+            #expect(after.items[sibling] == before.items[sibling])
+            #expect(after.audio == before.audio)
+            let display = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(display.basic[keyPath: entry.display] == "Case-distinct fallback")
+        }
+    }
+
+    struct SemanticAtom: Sendable {
+        let field: MetadataFieldKey
+        let display: KeyPath<BasicMetadata, String> & Sendable
+        let key: String
+        let alias: String
+        let sibling: String
+    }
+
     @Test func rawGroupingAndDatePreserveSingleOwnerWithoutDuplication() throws {
         let cases: [(rawKey: String, nativeAtom: String, freeformKey: String, initialNative: String, initialFreeform: String, updated: String)] = [
             ("GROUPING", "©grp", "----:com.apple.iTunes:GROUPING", "Native Group", "Freeform Group", "Edited Group"),
@@ -2379,7 +2474,7 @@ struct MP4MetadataEditorTests {
             try ContractFixture.withCopy("flac") { flacURL in
                 let baseline = try TagLibMetadataManager.readSnapshot(from: flacURL, includingAudioContent: true)
                 let audioIdentity = try #require(baseline.audioContentIdentity)
-                #expect(throws: MetadataAudioContentError.unavailable) {
+                #expect(throws: MetadataAudioContentError.changed) {
                     try TagLibMetadataManager.applyMP4MetadataEditorPatch(
                         [:],
                         to: url,
@@ -2444,6 +2539,29 @@ struct MP4MetadataEditorTests {
             #expect(try edited.integer("rtng") == 0)
             #expect(edited.values["rtng"]?.first?.count == 1)
             #expect(edited.items[legacy] == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func audioGuardRejectsUnsupportedMP4Layout(empty: Bool) throws {
+        try ContractFixture.withCopy("m4a") { url in
+            let baseline = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
+            let identity = try #require(baseline.audioContentIdentity)
+            // TagLib can read a file with a second, empty mdat. This layout
+            // falls outside the single-media-box identity contract.
+            let unsupported = try ContractFixture.bytes(url) + Data([0, 0, 0, 8]) + Data("mdat".utf8)
+            try unsupported.write(to: url)
+            let current = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
+            let version = try #require(current.fileVersion)
+            #expect(current.audioContentIdentity == nil)
+            let fields: [MetadataFieldKey: MetadataPatchValue] = empty ? [:] : [.itunesAlbumID: .integer(1)]
+            #expect(throws: MetadataAudioContentError.unavailable) {
+                try TagLibMetadataManager.applyMP4MetadataEditorPatch(
+                    fields, to: url, expectedVersion: version, expectedAudioContent: identity
+                )
+            }
+            #expect(try ContractFixture.bytes(url) == unsupported)
+            #expect(try TagLibMetadataManager.fileVersion(at: url) == version)
         }
     }
 
@@ -2531,7 +2649,7 @@ struct MP4MetadataEditorTests {
             try ContractFixture.withCopy("flac") { flacURL in
                 let baseline = try TagLibMetadataManager.readSnapshot(from: flacURL, includingAudioContent: true)
                 let audioIdentity = try #require(baseline.audioContentIdentity)
-                #expect(throws: MetadataAudioContentError.unavailable) {
+                #expect(throws: MetadataAudioContentError.changed) {
                     try TagLibMetadataManager.applyMP4MetadataEditorPatch(
                         [.itunesAlbumID: .integer(1)], raw: raw, to: url,
                         expectedVersion: version, expectedAudioContent: audioIdentity

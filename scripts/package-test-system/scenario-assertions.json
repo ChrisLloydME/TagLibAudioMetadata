@@ -101,7 +101,7 @@
       "facade.basic.track",
       "facade.snapshot.title",
       "facade.snapshot.noAudio",
-      "facade.snapshot.audio.unavailable",
+      "facade.snapshot.audio.mp4",
       "facade.snapshot.audio.flac",
       "facade.basicSnapshot.title",
       "facade.raw.nonempty",

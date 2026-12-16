@@ -49,6 +49,13 @@ public struct MetadataSnapshot: Sendable {
     public let audioContentIdentity: MetadataAudioContentIdentity?
     var supportsMP4EditorFields = false
 
+    /// Derives track/disc numbering and legacy provenance from this snapshot's
+    /// raw and structured metadata without reopening or inspecting the file.
+    /// The inventory carries this snapshot's captured file version, if available.
+    public nonisolated var numberingInventory: MetadataNumberingInventory {
+        TagLibMetadataManager.numberingInventory(from: self)
+    }
+
     /// Writable native non-PropertyMap MP4 fields (iTunes Store/account atoms,
     /// Explicit advisory, and native text atoms) for a snapshot read from an
     /// MP4-family file or constructed with MP4 atoms, including rows with absent

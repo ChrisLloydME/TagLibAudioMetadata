@@ -73,13 +73,20 @@ Detection uses container signatures rather than trusting the extension. TagLib m
 | --- | --- | --- |
 | RIFF WAVE | Form type; each non-excluded chunk's ID, payload length, and bytes, including `fmt ` and the complete `data` payload | Root size, chunk padding, `id3 `/`ID3 `, `LIST/INFO`, `JUNK`, `PAD `, `bext`, `iXML` |
 | AIFF / AIFF-C | Form type; each non-excluded chunk's ID, payload length, and bytes, including `COMM`, complete `SSND`, and `FVER` when present | Root size, chunk padding, `ID3 `, `NAME`, `AUTH`, `(c) `, `ANNO` |
-| Native FLAC | Complete `STREAMINFO`, application blocks, and every byte from the first audio frame to EOF | Last-block flags, padding, seek tables, Vorbis comments, cue sheets, pictures |
+| Native and ID3v2-prefixed FLAC | STREAMINFO sample rate, channel count and bit depth, and complete encoded frames | Leading ID3v2, trailing ID3v1, and FLAC metadata blocks including pictures, application data, and stored audio MD5 |
+| MPEG audio | Complete consecutive MPEG Layer I, II or III frames, including frame headers, side information, and any first-frame Info, Xing, LAME or VBRI data | Leading ID3v2 and trailing ID3v1, APEv1/v2 and Lyrics3 |
+| MP4/M4A | AAC or ALAC decoder configuration, timing, edit list if present, and length-framed samples in track order | Tag atoms, chunk offsets, unused media bytes, and top-level box order |
+| Ogg Vorbis and Ogg Opus | Identification and Vorbis setup packets, encoded audio packets, and the final granule position | The comment packet (including artwork), page boundaries, page serials and CRCs |
 
 WAVE `bext` (Broadcast Wave) and `iXML` are treated as ancillary metadata because TagLib can relocate them from before `data` to after it during a metadata save. Their presence, contents, and position do not affect the identity, including BWF time references and production metadata. Continuity therefore does not establish equality of that metadata. Their chunk lengths and padding are still validated before skipping. Encoded samples and decode parameters such as `fmt ` remain fully hashed.
 
-WAVE/AIFF require one format chunk and one nonempty sound-data chunk, exact root length, and valid bounded chunk lengths including padding. WAVE nested lists other than INFO are unavailable. FLAC requires the native marker at byte zero, a single initial 34-byte `STREAMINFO` block, recognized metadata block types 0–6, and an audio-frame sync after metadata. Unknown WAVE/AIFF chunks and FLAC application blocks are retained conservatively: ancillary edits there may change the token. The scanner validates region boundaries, not every codec frame or checksum.
+WAVE/AIFF require one format chunk and one nonempty sound-data chunk, exact root length, and valid chunk lengths including padding. WAVE nested lists other than INFO are unavailable. Unknown WAVE/AIFF chunks remain part of the identity.
 
-MP3, MP4/M4A, raw AAC, Ogg/Opus, ASF, APE, WavPack, Musepack, TrueAudio, DSD, and tracker formats currently have no identity. RF64, RIFX, leading-ID3 FLAC, and unsupported layouts also have none. Formats can gain support only after container-specific normalization and positive/negative tests; no whole-file fallback is used.
+FLAC requires a single initial 34-byte STREAMINFO block and recognized metadata block types. The reader walks encoded subframes and verifies frame boundaries and the declared sample total when present. MPEG requires at least two complete frames with consistent version, layer, sample rate and channel count. Free-format bitrate, changes in stream configuration, broken frame sequences, embedded tags, and unrecognized trailers are unavailable. In-band MPEG seek headers are part of their complete frames. An external tool that rewrites their contents can change the token, including when it changes gapless playback parameters.
+
+MP4 requires one unfragmented audio track, one `mdat`, one local sample description, and consistent `stsc`, `stsz`, and `stco` or `co64` tables. Samples must lie in ordered, nonoverlapping ranges inside `mdat`. Multiple tracks or media-data boxes, fragmentation, external references, encrypted or unsupported sample entries, and compact `stz2` tables, and sample grouping other than the supported roll recovery layout are unavailable. Tag relocation and chunk-offset rewrites leave the sample token intact.
+
+Ogg requires a complete single logical stream with valid page CRCs, sequence and continuation data. Chained or multiplexed streams, unsupported codec mappings, and damaged page or packet framing are unavailable. The reader accepts version-1 Opus headers with channel mapping families 0 and 1. Ogg FLAC, Speex, raw AAC, ASF, APE, WavPack, Musepack, TrueAudio, DSD, tracker formats, RF64 and RIFX remain unavailable. The readers validate encoded region boundaries and selected structural invariants without decoding or checking the audio samples themselves. Unsupported layouts return nil.
 
 ## Source compatibility and function references
 
@@ -98,7 +105,7 @@ let apply: (MetadataPatch, URL, MetadataFileVersion, MetadataAudioContentIdentit
 
 ## Cost and concurrency limits
 
-Hashing reads the encoded audio, retained ancillary regions, and chunk headers with a maximum 64 KiB read buffer, plus small parser/hash state. It does not decode samples or hold the TagLib global mutex during streaming. Tag regions are skipped by seeking. A guarded commit adds another audio scan on its transactional copy.
+Hashing uses two fixed 64 KiB read windows, bounded page and chunk buffers, and fixed-size parser state. The scanners avoid sample decoding and run outside the TagLib global mutex. Native tag blocks can be skipped by seeking, while Ogg comment pages are streamed to verify lacing and CRCs. A guarded commit adds another audio scan on its transactional copy.
 
 Cost is O(audio size), so it is a deliberate trade-off: default reads remain cheap, while a caller that opts in pays for streaming I/O on every snapshot and guarded commit. Benchmark locally for the storage volume and file sizes in your application; cached local files are not representative of network or cold-cache volumes. The opt-in `SnapshotThroughputBenchmarkTests` is a general snapshot observation, not an audio-hashing benchmark; `AudioContentIdentityTests.streamingReadsCoverFullPayloadAndMeasureLocalCost` measures the audio scan specifically. Neither is a performance promise.
 
@@ -108,8 +115,10 @@ These are optimistic checks, not a filesystem snapshot or cross-process lock. An
 
 The feature was added on top of `1310e4f` in the `fix/audio-content-continuity` work. An independent audit at `873cb3e` found that WAVE `bext`/`iXML` relocation could invalidate a metadata-only identity; that finding was fixed in `bedd725` with focused regressions. The remaining findings are compatibility limitations or evidence gaps. See the [audio-identity audit](../records/audits/AUD-2026-10-19-audio-content-identity.md) and [records index](../records/README.md).
 
-`AudioContentIdentityTests` covers opt-in identities across snapshot projections, metadata/artwork/erase edits, WAVE ancillary relocation, guarded typed/raw rebases, changed audio or interpretation parameters, stale versions, unavailable layouts, malformed/ambiguous layouts, AIFF-C and odd chunk padding, streaming boundary races, and a non-gating cost probe. Passing tests are evidence for those fixtures, not proof for every file or platform.
+`AudioContentIdentityTests` covers opt-in identities across snapshot projections, metadata/artwork/erase edits, WAVE ancillary relocation, guarded typed/raw rebases, changed audio or interpretation parameters, stale versions, unavailable layouts, malformed/ambiguous layouts, AIFF-C and odd chunk padding, streaming boundary races, and a non-gating cost probe. Expanded coverage exercises native and ID3-prefixed FLAC, MP3, AAC and ALAC fast-start MP4, Vorbis and Opus, including real tag and artwork edits, audio-byte mutations, offset-width changes, lacing changes, and rejected layouts.
 
 ## Specification references
 
 The scanner uses the [Microsoft RIFF chunk conventions](https://learn.microsoft.com/en-us/windows/win32/multimedia/resource-interchange-file-format-services), the [Apple AIFF/AIFF-C specification in Inside Macintosh: Sound](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/AIFF/Docs/MacOS_Sound-extract.pdf), and [RFC 9639's native FLAC layout](https://www.rfc-editor.org/rfc/rfc9639.html).
+
+The additional readers use [ID3v2.4 structure](https://id3.org/id3v2.4.0-structure), [Lyrics3](https://id3.org/Lyrics3) and [Lyrics3v2](https://id3.org/Lyrics3v2), the [QuickTime sample tables](https://developer.apple.com/documentation/quicktime-file-format/sample_table_atom), [RFC 3533](https://www.rfc-editor.org/rfc/rfc3533), and [RFC 7845](https://www.rfc-editor.org/rfc/rfc7845).

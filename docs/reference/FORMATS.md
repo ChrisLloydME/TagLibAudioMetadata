@@ -227,7 +227,7 @@ Speex, Shorten, MOD, uncommon aliases, minimum-OS runtime, device runtime, and x
 
 ## Audio-content identity availability
 
-`MetadataAudioContentIdentity` is available only for native FLAC and single-data-chunk RIFF WAVE / AIFF / AIFF-C layouts. It is unavailable for MP3, MP4/M4A, raw AAC, Ogg/Opus, ASF, APE, WavPack, Musepack, TrueAudio, DSD, tracker formats, RF64, RIFX, leading-ID3 FLAC, and ambiguous chunk layouts. See [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md).
+`MetadataAudioContentIdentity` supports verified layouts in FLAC (including ID3v2-prefixed files), MPEG audio, MP4 AAC/ALAC, Ogg Vorbis/Opus, and single-data-chunk RIFF WAVE / AIFF / AIFF-C. See [Audio-content continuity](../explanation/AUDIO_CONTENT_CONTINUITY.md) for layout requirements and exclusions.
 
 ## Fixtures and independent evidence
 

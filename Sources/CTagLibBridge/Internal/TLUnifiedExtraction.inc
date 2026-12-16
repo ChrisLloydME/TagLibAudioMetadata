@@ -31,6 +31,105 @@ static void AppendUnifiedRawID3v2Frames(
     }
 }
 
+// TagLib reports zero milliseconds when STREAMINFO has an unknown sample
+// count. Require audio framing as well as a successfully parsed STREAMINFO
+// before making that exception to the normal credibility check.
+static bool HasFLACFrameHeader(const TagLib::ByteVector &frame)
+{
+    if (frame.size() < 10 || (frame[0] & 0xff) != 0xff || (frame[1] & 0xfe) != 0xf8) return false;
+    const unsigned blockCode = (frame[2] & 0xff) >> 4;
+    const unsigned rateCode = frame[2] & 0x0f;
+    if (blockCode == 0 || rateCode == 15 || ((frame[3] & 0xff) >> 4) > 10 ||
+        (frame[3] & 1) || (frame[3] & 0x0e) == 6) return false;
+
+    const unsigned first = frame[4] & 0xff;
+    unsigned numberLength = 1;
+    if (first & 0x80) {
+        numberLength = 0;
+        for (unsigned bit = 0x80; first & bit; bit >>= 1) ++numberLength;
+        if (numberLength < 2 || numberLength > 7 || frame.size() < 4 + numberLength) return false;
+        for (unsigned i = 1; i < numberLength; ++i) {
+            if ((frame[4 + i] & 0xc0) != 0x80) return false;
+        }
+    }
+    const unsigned crcOffset = 4 + numberLength +
+        (blockCode == 6 ? 1 : blockCode == 7 ? 2 : 0) +
+        (rateCode == 12 ? 1 : rateCode == 13 || rateCode == 14 ? 2 : 0);
+    if (frame.size() < crcOffset + 4) return false;
+    unsigned crc = 0;
+    for (unsigned i = 0; i <= crcOffset; ++i) {
+        crc ^= frame[i] & 0xff;
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            crc = ((crc << 1) ^ (crc & 0x80 ? 7 : 0)) & 0xff;
+        }
+    }
+    return crc == 0;
+}
+
+static bool HasCredibleUnknownFLACSampleCount(const TagLib::FLAC::Properties *properties)
+{
+    return properties && properties->sampleFrames() == 0 && properties->sampleRate() > 0 &&
+        properties->channels() > 0 && properties->bitsPerSample() >= 4;
+}
+
+static bool HasUnknownFLACDuration(TagLib::FLAC::File *file)
+{
+    if (!HasCredibleUnknownFLACSampleCount(file->audioProperties())) return false;
+    const auto streamEnd = file->length() - (file->hasID3v1Tag() ? 128 : 0);
+    const auto prefixLength = file->hasID3v2Tag() ? file->ID3v2Tag()->header()->completeTagSize() : 0;
+    TagLib::offset_t offset = prefixLength;
+    if (streamEnd - offset < 42) return false;
+    file->seek(offset);
+    if (file->readBlock(4) != "fLaC") return false;
+    offset += 4;
+    bool first = true;
+    while (streamEnd - offset >= 4) {
+        file->seek(offset);
+        const auto header = file->readBlock(4);
+        if (header.size() != 4) return false;
+        const auto type = header[0] & 0x7f;
+        const auto length = header.toUInt(1, 3, true);
+        offset += 4;
+        if (type == 127 || length > streamEnd - offset ||
+            (first ? type != 0 || length != 34 : type == 0)) return false;
+        first = false;
+        offset += length;
+        if (header[0] & 0x80) {
+            file->seek(offset);
+            return HasFLACFrameHeader(file->readBlock(std::min<TagLib::offset_t>(19, streamEnd - offset)));
+        }
+    }
+    return false;
+}
+
+static bool HasUnknownFLACDuration(TagLib::Ogg::FLAC::File *file)
+{
+    if (!HasCredibleUnknownFLACSampleCount(file->audioProperties())) return false;
+    const auto *firstPage = file->firstPageHeader();
+    const auto *lastPage = file->lastPageHeader();
+    if (!firstPage || !lastPage || !firstPage->isValid() || !lastPage->isValid() ||
+        !firstPage->firstPageOfStream() || !lastPage->lastPageOfStream() ||
+        !lastPage->lastPacketCompleted() || lastPage->absoluteGranularPosition() <= 0 ||
+        firstPage->streamSerialNumber() != lastPage->streamSerialNumber()) return false;
+
+    auto header = file->packet(0);
+    unsigned packet = 0;
+    if (header == "fLaC") {
+        header = file->packet(++packet); // Original Ogg FLAC mapping.
+    } else {
+        if (header.size() != 51 || header[0] != 0x7f || header.mid(1, 4) != "FLAC" ||
+            header[5] != 1 || header[6] != 0 || header.mid(9, 4) != "fLaC") return false;
+        header = header.mid(13);
+    }
+    if (header.size() != 38 || (header[0] & 0x7f) != 0 || header.toUInt(1, 3, true) != 34) return false;
+    while (!(header[0] & 0x80)) {
+        header = file->packet(++packet);
+        if (header.size() < 4 || (header[0] & 0x7f) == 0 || (header[0] & 0x7f) == 127 ||
+            header.toUInt(1, 3, true) != header.size() - 4) return false;
+    }
+    return HasFLACFrameHeader(file->packet(packet + 1));
+}
+
 static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
 {
     return [NSError errorWithDomain:@"TagLibMetadataExtractor"
@@ -127,6 +226,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     const bool wantsRawFrames = wantsRaw || explicitlyWantsRawFrames;
 
     bool openedExpectedType = false;
+    bool hasUnknownFLACDuration = false;
     bool commonUsesBaseFile = false;
     TagLib::PropertyMap commonProperties;
     auto applyCommon = [&](TagLib::File *file) {
@@ -189,6 +289,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"FLAC";
+            if (basic.duration == 0.0) hasUnknownFLACDuration = HasUnknownFLACDuration(file);
             if (wantsBasic && NonEmptyTag(file->xiphComment())) {
                 ExtractXiphCommentMetadata(file->xiphComment(), basic);
             } else if (wantsBasic && LegacyFLACID3Tag(file)) {
@@ -232,6 +333,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
             openedExpectedType = true;
             applyCommon(file);
             basic.codec = @"OGG FLAC";
+            if (basic.duration == 0.0) hasUnknownFLACDuration = HasUnknownFLACDuration(file);
             if (file->audioProperties()) basic.bitDepth = file->audioProperties()->bitsPerSample();
             if (file->tag()) {
                 if (wantsBasic) ExtractXiphCommentMetadata(file->tag(), basic);
@@ -414,7 +516,7 @@ static NSError *UnifiedExtractionError(NSInteger code, NSString *description)
     const bool isTrackerFormat = IsTrackerModuleFormat(format);
     const bool hasFormatCredibleProperties = isTrackerFormat
         ? basic.channels > 0
-        : HasCredibleAudioProperties(basic);
+        : HasCredibleAudioProperties(basic) || hasUnknownFLACDuration;
     if (!openedExpectedType || !hasFormatCredibleProperties) {
         if (error) *error = UnifiedExtractionError(9204, @"The extension-selected parser did not produce credible audio properties");
         return nil;

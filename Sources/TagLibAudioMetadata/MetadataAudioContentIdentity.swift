@@ -8,8 +8,8 @@ import Darwin
 /// perceptual fingerprint, a filesystem revision, or a cross-format recording identifier.
 ///
 /// Request it with `readSnapshot(from:includingAudioContent:)` or
-/// `readBasicSnapshot(from:includingAudioContent:)`. Availability is deliberately
-/// limited to native FLAC and single-data-chunk RIFF WAVE / AIFF / AIFF-C layouts.
+/// `readBasicSnapshot(from:includingAudioContent:)`. Supported layouts include
+/// FLAC, MPEG audio, MP4, Ogg Vorbis/Opus, WAVE and AIFF.
 /// Do not infer continuity from two missing identities. Tokens are for in-memory
 /// comparison within this package version, not persistent identifiers.
 public struct MetadataAudioContentIdentity: Hashable, Sendable {
@@ -37,34 +37,80 @@ public enum MetadataAudioContentError: Error, Equatable, Sendable, LocalizedErro
 /// A bounded-memory reader. Chunk payloads are streamed; tag payloads are skipped.
 /// Unknown WAVE/AIFF chunks are retained conservatively, so some ancillary edits
 /// can require reload rather than accidentally granting continuity.
-nonisolated private struct AudioContentReader {
+nonisolated struct AudioContentReader {
+    private struct Window {
+        var offset: UInt64 = 0
+        var data = Data()
+
+        func contains(offset start: UInt64, count: Int) -> Bool {
+            start >= offset && start + UInt64(count) <= offset + UInt64(data.count)
+        }
+    }
+
     let handle: FileHandle
     let size: UInt64
     var hash = SHA256()
 
-    private func bytes(at offset: UInt64, count: Int) throws -> Data {
-        guard count >= 0, count <= 65_536, offset <= size,
-              UInt64(count) <= size - offset else { throw MetadataAudioContentError.unavailable }
-        try handle.seek(toOffset: offset)
-        var data = Data()
-        while data.count < count {
-            let part = try handle.read(upToCount: count - data.count) ?? Data()
-            guard !part.isEmpty else { throw MetadataAudioContentError.unavailable }
-            data.append(part)
-        }
-        return data
+    private var window = Window()
+    // MP4 walks sample tables and sample data in tandem, often at distant
+    // offsets. Retain the other hot region without buffering either table.
+    private var alternate = Window()
+
+    init(handle: FileHandle, size: UInt64) {
+        self.handle = handle
+        self.size = size
     }
 
-    private func integer(_ bytes: Data, littleEndian: Bool) -> UInt64 {
-        (littleEndian ? Array(bytes.reversed()) : Array(bytes)).reduce(0) { ($0 << 8) | UInt64($1) }
+    mutating func bytes(at offset: UInt64, count: Int) throws -> Data {
+        guard count >= 0, count <= 65_536, offset <= size,
+              UInt64(count) <= size - offset else { throw MetadataAudioContentError.unavailable }
+        if count == 0 { return Data() }
+        if !window.contains(offset: offset, count: count) {
+            let previous = window
+            if alternate.contains(offset: offset, count: count) {
+                window = alternate
+            } else {
+                try handle.seek(toOffset: offset)
+                window = Window(offset: offset)
+                let windowSize = Int(min(size - offset, 65_536))
+                while window.data.count < windowSize {
+                    let part = try handle.read(upToCount: windowSize - window.data.count) ?? Data()
+                    guard !part.isEmpty else { throw MetadataAudioContentError.unavailable }
+                    window.data.append(part)
+                }
+            }
+            alternate = previous
+        }
+        let start = Int(offset - window.offset)
+        return window.data.subdata(in: start..<(start + count))
+    }
+
+    mutating func byte(at offset: UInt64) throws -> UInt8 {
+        guard offset >= window.offset, offset - window.offset < UInt64(window.data.count) else {
+            return try bytes(at: offset, count: 1)[0]
+        }
+        return window.data[Int(offset - window.offset)]
+    }
+
+    func integer(_ bytes: Data, littleEndian: Bool = false) -> UInt64 {
+        if littleEndian { return bytes.reversed().reduce(0) { ($0 << 8) | UInt64($1) } }
+        return bytes.reduce(0) { ($0 << 8) | UInt64($1) }
+    }
+
+    mutating func number(at offset: UInt64, count: Int, littleEndian: Bool = false) throws -> UInt64 {
+        integer(try bytes(at: offset, count: count), littleEndian: littleEndian)
+    }
+
+    mutating func appendNumber(_ number: UInt64) {
+        var length = number.bigEndian
+        withUnsafeBytes(of: &length) { hash.update(bufferPointer: $0) }
     }
 
     /// Length framing and a domain marker prevent ambiguous concatenations.
-    private mutating func appendRange(_ offset: UInt64, _ count: UInt64, kind: Data) throws {
+    mutating func appendRange(_ offset: UInt64, _ count: UInt64, kind: Data) throws {
         guard offset <= size, count <= size - offset else { throw MetadataAudioContentError.unavailable }
         hash.update(data: kind)
-        var length = count.bigEndian
-        withUnsafeBytes(of: &length) { hash.update(bufferPointer: $0) }
+        appendNumber(count)
         var position = offset
         var remaining = count
         while remaining > 0 {
@@ -76,15 +122,24 @@ nonisolated private struct AudioContentReader {
     }
 
     mutating func identity() throws -> MetadataAudioContentIdentity {
-        hash.update(data: Data("TagLibAudioMetadata.audio.v1".utf8))
-        let magic = try bytes(at: 0, count: 4)
+        hash.update(data: Data("TagLibAudioMetadata.audio.v2".utf8))
+        let start = try skipLeadingID3()
+        let magic = try bytes(at: start, count: 4)
         switch String(decoding: magic, as: UTF8.self) {
         case "fLaC":
-            try flac()
-        case "RIFF", "FORM":
+            try flac(at: start)
+        case "RIFF" where start == 0, "FORM" where start == 0:
             try chunked(littleEndian: magic == Data("RIFF".utf8))
+        case "OggS" where start == 0:
+            try ogg()
         default:
-            throw MetadataAudioContentError.unavailable
+            if magic[0] == 0xff && magic[1] & 0xe0 == 0xe0 {
+                try mpeg(at: start)
+            } else if start == 0 {
+                try mp4()
+            } else {
+                throw MetadataAudioContentError.unavailable
+            }
         }
         return MetadataAudioContentIdentity(digest: Data(hash.finalize()))
     }
@@ -147,36 +202,6 @@ nonisolated private struct AudioContentReader {
             throw MetadataAudioContentError.unavailable
         }
     }
-
-    private mutating func flac() throws {
-        hash.update(data: Data("fLaC".utf8))
-        var offset: UInt64 = 4
-        var first = true
-        while true {
-            let header = try bytes(at: offset, count: 4)
-            let kind = header[0] & 0x7f
-            let length = integer(Data(header[1..<4]), littleEndian: false)
-            let start = offset + 4
-            guard kind <= 6, length <= size - start,
-                  first ? (kind == 0 && length == 34) : kind != 0 else {
-                throw MetadataAudioContentError.unavailable
-            }
-            // STREAMINFO is interpretation data, not proof of unchanged samples:
-            // hash every encoded frame too, never trust the stored MD5 alone.
-            if kind == 0 || kind == 2 {
-                try appendRange(start, length, kind: Data([kind]))
-            }
-            first = false
-            offset = start + length
-            if header[0] & 0x80 != 0 { break }
-        }
-        guard size - offset >= 2 else { throw MetadataAudioContentError.unavailable }
-        let sync = try bytes(at: offset, count: 2)
-        guard sync[0] == 0xff, sync[1] & 0xfe == 0xf8 else {
-            throw MetadataAudioContentError.unavailable
-        }
-        try appendRange(offset, size - offset, kind: Data("frames".utf8))
-    }
 }
 
 extension TagLibMetadataManager {
@@ -185,20 +210,16 @@ extension TagLibMetadataManager {
     nonisolated static func audioContentIdentity(
         at url: URL, version: MetadataFileVersion, afterAudioRead: () throws -> Void = {}
     ) throws -> MetadataAudioContentIdentity? {
-        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
+        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
         guard descriptor >= 0 else { throw TagLibManagerError.invalidFile }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
 
         func descriptorVersion() throws -> MetadataFileVersion {
-            var info = stat()
-            guard fstat(descriptor, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            guard let identity = MetadataFileIdentity.read(descriptor: descriptor) else {
                 throw TagLibManagerError.invalidFile
             }
-            return MetadataFileIdentity(
-                device: info.st_dev, mode: info.st_mode, inode: info.st_ino, size: info.st_size,
-                linkCount: info.st_nlink, modificationTime: info.st_mtimespec, statusChangeTime: info.st_ctimespec
-            ).version
+            return identity.version
         }
 
         guard try descriptorVersion() == version else { throw TagLibManagerError.fileChanged }

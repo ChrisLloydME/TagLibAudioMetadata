@@ -252,7 +252,7 @@ static let empty
 
 ## `BasicMetadataSnapshot`
 
-Source: [Models/MetadataSnapshot.swift:87](../../Sources/TagLibAudioMetadata/Models/MetadataSnapshot.swift#L87)
+Source: [Models/MetadataSnapshot.swift:94](../../Sources/TagLibAudioMetadata/Models/MetadataSnapshot.swift#L94)
 
 ```swift
 struct BasicMetadataSnapshot: Sendable
@@ -508,8 +508,8 @@ struct MetadataAudioContentIdentity: Hashable, Sendable
 > perceptual fingerprint, a filesystem revision, or a cross-format recording identifier.
 >
 > Request it with `readSnapshot(from:includingAudioContent:)` or
-> `readBasicSnapshot(from:includingAudioContent:)`. Availability is deliberately
-> limited to native FLAC and single-data-chunk RIFF WAVE / AIFF / AIFF-C layouts.
+> `readBasicSnapshot(from:includingAudioContent:)`. Supported layouts include
+> FLAC, MPEG audio, MP4, Ogg Vorbis/Opus, WAVE and AIFF.
 > Do not infer continuity from two missing identities. Tokens are for in-memory
 > comparison within this package version, not persistent identifiers.
 
@@ -1625,6 +1625,11 @@ let fileVersion: MetadataFileVersion?
 
 /// Nil unless explicitly requested and supported. Two nil values do not prove continuity.
 let audioContentIdentity: MetadataAudioContentIdentity?
+
+/// Derives track/disc numbering and legacy provenance from this snapshot's
+/// raw and structured metadata without reopening or inspecting the file.
+/// The inventory carries this snapshot's captured file version, if available.
+var numberingInventory: MetadataNumberingInventory
 
 /// Writable native non-PropertyMap MP4 fields (iTunes Store/account atoms,
 /// Explicit advisory, and native text atoms) for a snapshot read from an

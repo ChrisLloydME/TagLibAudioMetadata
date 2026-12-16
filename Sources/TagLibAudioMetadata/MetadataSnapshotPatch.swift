@@ -1373,23 +1373,25 @@ extension TagLibMetadataManager {
                 switch storage.mechanism {
                 case .mp4Atom(let key, let type):
                     let atom = afterStructured.mp4Atoms.first { $0.key == key }
+                    let hasStaleAliases = afterStructured.mp4Atoms.contains {
+                        storage.nativeAliasesToRemove.contains($0.key)
+                    }
+                    if hasStaleAliases {
+                        warnings.append("Patched field \(field.rawValue) has stale native aliases.")
+                    }
                     if value == .remove {
-                        actual = atom == nil ? [] : (atom?.values ?? [atom?.value ?? ""])
-                        if let atom, !atom.values.isEmpty || !atom.value.isEmpty {
+                        if atom != nil {
                             warnings.append("Patched field \(field.rawValue) remains after removal.")
                         }
-                    } else if type == "stringList" {
+                        // Basic can still display an untouched case-distinct freeform.
+                        continue
+                    }
+                    if type == "stringList" {
                         actual = atom?.values ?? []
                     } else if type == "bool" {
                         actual = [structuredBoolean(atom?.value ?? "") == true ? "1" : "0"]
                     } else {
                         actual = [Int(atom?.value ?? "") ?? 0].map(String.init)
-                    }
-                    let stale = afterStructured.mp4Atoms.filter {
-                        storage.nativeAliasesToRemove.contains($0.key)
-                    }
-                    if !stale.isEmpty {
-                        warnings.append("Patched field \(field.rawValue) has stale native aliases.")
                     }
                 case .id3Frame(let expectedFrame):
                     if expectedFrame.type == "versionedText" {

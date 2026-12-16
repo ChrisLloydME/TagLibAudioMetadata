@@ -335,7 +335,7 @@ struct AudioContentIdentityTests {
         let snapshot = try TagLibMetadataManager.readBasicSnapshot(from: baselineURL, includingAudioContent: true)
         let identity = try #require(snapshot.audioContentIdentity)
         for raw in [false, true] {
-            try withFixture("mp3") { url in
+            try withFixture("wv") { url in
                 let current = try TagLibMetadataManager.readBasicSnapshot(from: url, includingAudioContent: true)
                 #expect(current.audioContentIdentity == nil)
                 let before = try Data(contentsOf: url)
@@ -381,7 +381,7 @@ struct AudioContentIdentityTests {
     }
 
     @Test func unsupportedFormatsDoNotGrantContinuity() throws {
-        for ext in ["mp3", "m4a", "ogg", "wv"] {
+        for ext in ["aac", "oga", "wv"] {
             try withFixture(ext) { url in
                 let snapshot = try TagLibMetadataManager.readSnapshot(from: url, includingAudioContent: true)
                 #expect(snapshot.audioContentIdentity == nil, "\(ext)")

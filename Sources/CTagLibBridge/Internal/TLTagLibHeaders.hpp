@@ -50,6 +50,7 @@
 #include TL_TAGLIB_HEADER(vorbisfile.h)
 #include TL_TAGLIB_HEADER(opusfile.h)
 #include TL_TAGLIB_HEADER(oggflacfile.h)
+#include TL_TAGLIB_HEADER(oggpageheader.h)
 
 #include TL_TAGLIB_HEADER(apefile.h)
 #include TL_TAGLIB_HEADER(apeproperties.h)
