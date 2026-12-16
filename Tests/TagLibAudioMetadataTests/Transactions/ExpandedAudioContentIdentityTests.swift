@@ -57,7 +57,7 @@ struct ExpandedAudioContentIdentityTests {
             let grown = try Data(contentsOf: url)
             #expect(grown.count > original.count + 65_536)
             if format == .vorbis || format == .opus {
-                #expect(try oggPages(in: grown).count > oggPages(in: original).count)
+                #expect(try IndependentOggProbe.pages(in: grown).count > IndependentOggProbe.pages(in: original).count)
             }
             if format == .aac || format == .alac {
                 let before = try ContractMP4Oracle.atoms(original, 0..<original.count).first { $0.type == "mdat" }
@@ -105,9 +105,9 @@ struct ExpandedAudioContentIdentityTests {
                 let media = try #require(atoms.first { $0.type == "mdat" })
                 bytes[media.payload.lowerBound + 50] ^= 1
             case .vorbis, .opus:
-                let page = try #require(try oggPages(in: bytes).last)
+                let page = try #require(try IndependentOggProbe.pages(in: bytes).last)
                 bytes[page.upperBound - 1] ^= 1
-                replaceOggChecksum(in: &bytes, page: page)
+                IndependentOggProbe.replaceChecksum(in: &bytes, page: page)
             }
             try bytes.write(to: url)
             #expect(try #require(try readIdentity(url)) != original)
@@ -147,6 +147,29 @@ struct ExpandedAudioContentIdentityTests {
         }
     }
 
+    @Test(arguments: [Format.vorbis, .opus])
+    func multiplexedOggIsUnavailable(_ format: Format) throws {
+        try format.withFixture { url in
+            let original = try Data(contentsOf: url)
+            let identity = try #require(try readIdentity(url))
+            let pages = try IndependentOggProbe.pages(in: original)
+            try #require(pages.count > 1)
+            var secondStream = original
+            var multiplexed = Data()
+            for page in pages {
+                // Give the second stream a distinct serial and keep the CRCs valid.
+                secondStream[page.lowerBound + 14] ^= 1
+                IndependentOggProbe.replaceChecksum(in: &secondStream, page: page)
+                multiplexed += original[page]
+                multiplexed += secondStream[page]
+            }
+            try secondStream.write(to: url)
+            #expect(try readIdentity(url) == identity)
+            try multiplexed.write(to: url)
+            #expect(try readIdentity(url) == nil)
+        }
+    }
+
     @Test func mpegTrailingTagBoundariesAndMultipleLeadingTags() throws {
         try Format.mpeg.withFixture { url in
             let original = try Data(contentsOf: url)
@@ -156,31 +179,99 @@ struct ExpandedAudioContentIdentityTests {
             let oldLyrics = Data("LYRICSBEGINTestLYRICSEND".utf8)
             let id3v1 = Data("TAG".utf8) + Data(repeating: 0, count: 125)
             let apeItem = Data([4, 0, 0, 0, 0, 0, 0, 0]) + Data("Title\0Test".utf8)
-            let apeFooter = Data("APETAGEX".utf8) + HardeningFixture.number(2_000, bytes: 4, little: true)
+            let apeRecord = Data("APETAGEX".utf8) + HardeningFixture.number(2_000, bytes: 4, little: true)
                 + HardeningFixture.number(UInt64(apeItem.count + 32), bytes: 4, little: true)
-                + Data([1, 0, 0, 0]) + Data(repeating: 0, count: 12)
-            for trailer in [apeItem + apeFooter + lyrics + id3v1, oldLyrics + id3v1] {
-                let prefix = HardeningFixture.id3(HardeningFixture.frame("TIT2", Data([3, 88])))
+                + Data([1, 0, 0, 0])
+            func apeRecordWithFlags(_ flags: UInt64) -> Data {
+                apeRecord + HardeningFixture.number(flags, bytes: 4, little: true) + Data(repeating: 0, count: 8)
+            }
+            let prefix = HardeningFixture.id3(HardeningFixture.frame("TIT2", Data([3, 88])))
+            var withFooter = prefix
+            withFooter[5] = 0x10
+            withFooter += Data("3DI".utf8) + withFooter[3..<10]
+            let apeWithHeader = apeRecordWithFlags(0xa000_0000) + apeItem + apeRecordWithFlags(0x8000_0000)
+            for (prefix, trailer) in [
+                (prefix, apeItem + apeRecordWithFlags(0) + lyrics + id3v1),
+                (prefix, oldLyrics + id3v1),
+                (withFooter, apeWithHeader + lyrics + id3v1),
+            ] {
                 try (prefix + original + trailer).write(to: url)
                 #expect(try readIdentity(url) == identity)
             }
+            var brokenFooter = withFooter
+            brokenFooter[withFooter.count - 5] = 0
+            try (brokenFooter + original).write(to: url)
+            #expect(try readIdentity(url) == nil)
+            let badAPEHeader = apeRecordWithFlags(0x8000_0000) + apeItem + apeRecordWithFlags(0x8000_0000)
+            try (original + badAPEHeader).write(to: url)
+            #expect(try readIdentity(url) == nil)
         }
     }
 
     @Test func mp4RejectsMultipleTracksAndFragments() throws {
         try HardeningFixture.withCopy("m4a", name: "testAudioFile") { url in
             let data = try Data(contentsOf: url)
+            _ = try #require(try readIdentity(url))
             let movie = try #require(try ContractMP4Oracle.atoms(data, 0..<data.count).first { $0.type == "moov" })
             let track = try #require(try ContractMP4Oracle.atoms(data, movie.payload).first { $0.type == "trak" })
-            var twice = data
-            twice.insert(contentsOf: data[track.range], at: movie.range.upperBound)
-            twice.replaceSubrange(movie.range.lowerBound..<(movie.range.lowerBound + 4),
-                                  with: HardeningFixture.number(UInt64(movie.range.count + track.range.count), bytes: 4))
-            try twice.write(to: url)
-            #expect(try readIdentity(url) == nil)
-            try (data + Data([0, 0, 0, 8]) + Data("moof".utf8)).write(to: url)
+            for child in [Data(data[track.range]), mp4Box("mvex")] {
+                try addingMP4Child(child, to: [movie], in: data).write(to: url)
+                #expect(try readIdentity(url) == nil)
+            }
+            try (data + mp4Box("moof")).write(to: url)
             #expect(try readIdentity(url) == nil)
         }
+    }
+
+    @Test func mp4RejectsCompactSampleSizesAndNonAudioHandlers() throws {
+        try HardeningFixture.withCopy("m4a", name: "testAudioFile") { url in
+            let data = try Data(contentsOf: url)
+            _ = try #require(try readIdentity(url))
+            var ancestors: [ContractMP4Oracle.Atom] = []
+            for type in ["moov", "trak", "mdia", "minf", "stbl"] {
+                let children = try ContractMP4Oracle.atoms(data, ancestors.last?.payload ?? 0..<data.count)
+                ancestors.append(try #require(children.first { $0.type == type }))
+            }
+            let media = ancestors[2]
+            let handler = try #require(try ContractMP4Oracle.atoms(data, media.payload).first { $0.type == "hdlr" })
+            let kind = (handler.payload.lowerBound + 8)..<(handler.payload.lowerBound + 12)
+            try #require(data[kind] == Data("soun".utf8))
+            var video = data
+            video.replaceSubrange(kind, with: Data("vide".utf8))
+            try video.write(to: url)
+            #expect(try readIdentity(url) == nil)
+
+            let table = ancestors[4]
+            let stsz = try #require(try ContractMP4Oracle.atoms(data, table.payload).first { $0.type == "stsz" })
+            let start = stsz.payload.lowerBound
+            let fixedSize = try HardeningFixture.integer(data, start + 4, 4)
+            let sampleCount = try HardeningFixture.integer(data, start + 8, 4)
+            var compact = Data([0, 0, 0, 0, 0, 0, 0, 16]) + HardeningFixture.number(UInt64(sampleCount), bytes: 4)
+            for index in 0..<sampleCount {
+                let size = fixedSize == 0 ? try HardeningFixture.integer(data, start + 12 + index * 4, 4) : fixedSize
+                try #require(size <= UInt16.max)
+                compact += HardeningFixture.number(UInt64(size), bytes: 2)
+            }
+            // Retain the usable stsz to exercise the explicit rejection of stz2.
+            try addingMP4Child(mp4Box("stz2", compact), to: ancestors, in: data).write(to: url)
+            #expect(try readIdentity(url) == nil)
+        }
+    }
+
+    private func mp4Box(_ type: String, _ payload: Data = Data()) -> Data {
+        HardeningFixture.number(UInt64(payload.count + 8), bytes: 4) + Data(type.utf8) + payload
+    }
+
+    private func addingMP4Child(_ child: Data, to ancestors: [ContractMP4Oracle.Atom], in data: Data) throws -> Data {
+        var modified = data
+        let parent = try #require(ancestors.last)
+        modified.insert(contentsOf: child, at: parent.payload.upperBound)
+        for box in ancestors {
+            let start = box.range.lowerBound
+            modified.replaceSubrange(start..<(start + 4),
+                                     with: HardeningFixture.number(UInt64(box.range.count + child.count), bytes: 4))
+        }
+        return modified
     }
 
     @Test func mp4Co64AndUnreferencedMediaBytesKeepIdentity() throws {
@@ -240,32 +331,5 @@ struct ExpandedAudioContentIdentityTests {
 
     private func readIdentity(_ url: URL) throws -> MetadataAudioContentIdentity? {
         try TagLibMetadataManager.audioContentIdentity(at: url, version: TagLibMetadataManager.fileVersion(at: url))
-    }
-
-    private func oggPages(in bytes: Data) throws -> [Range<Int>] {
-        var result: [Range<Int>] = []
-        var offset = 0
-        while offset < bytes.count {
-            guard bytes.count - offset >= 27 else { throw HardeningFixture.Invalid.container }
-            let lacing = Int(bytes[offset + 26])
-            let payload = offset + 27 + lacing
-            guard payload <= bytes.count else { throw HardeningFixture.Invalid.container }
-            let end = payload + bytes[(offset + 27)..<payload].reduce(0) { $0 + Int($1) }
-            guard end <= bytes.count else { throw HardeningFixture.Invalid.container }
-            result.append(offset..<end)
-            offset = end
-        }
-        return result
-    }
-
-    private func replaceOggChecksum(in bytes: inout Data, page: Range<Int>) {
-        let checksum = (page.lowerBound + 22)..<(page.lowerBound + 26)
-        bytes.replaceSubrange(checksum, with: [0, 0, 0, 0])
-        var crc: UInt32 = 0
-        for byte in bytes[page] {
-            crc ^= UInt32(byte) << 24
-            for _ in 0..<8 { crc = (crc << 1) ^ (crc >> 31 == 1 ? 0x04c1_1db7 : 0) }
-        }
-        bytes.replaceSubrange(checksum, with: HardeningFixture.number(UInt64(crc), bytes: 4, little: true))
     }
 }

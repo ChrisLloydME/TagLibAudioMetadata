@@ -7,27 +7,50 @@ struct IndependentOggProbe {
     let comments: [String: [String]]
     let audio: [Data]
 
-    static func packets(in bytes: Data) throws -> [Data] {
+    static func pages(in bytes: Data) throws -> [Range<Int>] {
         var offset = 0
-        var pending = Data()
-        var packets: [Data] = []
+        var pages: [Range<Int>] = []
         while offset < bytes.count {
             guard bytes.count - offset >= 27,
                   bytes[offset..<(offset + 4)] == Data("OggS".utf8), bytes[offset + 4] == 0 else { throw Invalid.packet }
             let count = Int(bytes[offset + 26])
             let start = offset + 27
             guard count <= bytes.count - start else { throw Invalid.packet }
-            var payload = start + count
-            for size in bytes[start..<(start + count)] {
-                guard Int(size) <= bytes.count - payload else { throw Invalid.packet }
+            let payload = start + count
+            let size = bytes[start..<payload].reduce(0) { $0 + Int($1) }
+            guard size <= bytes.count - payload else { throw Invalid.packet }
+            pages.append(offset..<(payload + size))
+            offset = payload + size
+        }
+        return pages
+    }
+
+    static func packets(in bytes: Data) throws -> [Data] {
+        var pending = Data()
+        var packets: [Data] = []
+        for page in try pages(in: bytes) {
+            let start = page.lowerBound + 27
+            let payloadStart = start + Int(bytes[page.lowerBound + 26])
+            var payload = payloadStart
+            for size in bytes[start..<payloadStart] {
                 pending += bytes[payload..<(payload + Int(size))]
                 payload += Int(size)
                 if size < 255 { packets.append(pending); pending = Data() }
             }
-            offset = payload
         }
         guard pending.isEmpty else { throw Invalid.packet }
         return packets
+    }
+
+    static func replaceChecksum(in bytes: inout Data, page: Range<Int>) {
+        let checksum = (page.lowerBound + 22)..<(page.lowerBound + 26)
+        bytes.replaceSubrange(checksum, with: [0, 0, 0, 0])
+        var crc: UInt32 = 0
+        for byte in bytes[page] {
+            crc ^= UInt32(byte) << 24
+            for _ in 0..<8 { crc = (crc << 1) ^ (crc >> 31 == 1 ? 0x04c1_1db7 : 0) }
+        }
+        bytes.replaceSubrange(checksum, with: HardeningFixture.number(UInt64(crc), bytes: 4, little: true))
     }
 
     static func read(_ url: URL) throws -> Self {
