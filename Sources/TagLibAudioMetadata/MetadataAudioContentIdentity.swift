@@ -210,7 +210,7 @@ extension TagLibMetadataManager {
     nonisolated static func audioContentIdentity(
         at url: URL, version: MetadataFileVersion, afterAudioRead: () throws -> Void = {}
     ) throws -> MetadataAudioContentIdentity? {
-        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
+        let descriptor = url.path.withCString { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
         guard descriptor >= 0 else { throw TagLibManagerError.invalidFile }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
