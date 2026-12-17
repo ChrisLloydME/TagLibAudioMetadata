@@ -103,6 +103,10 @@ static bool RecoverUnknownFLACDuration(TagLib::Ogg::FLAC::File *file, NSTimeInte
     if (!HasCredibleUnknownFLACSampleCount(file->audioProperties())) return false;
     const TLRestoreFLACFilePosition restorePosition(*file);
 
+    // RFC 9639 Section 10.1 gives the identification packet its own BOS page.
+    TLOggFLACPackets packets(*file);
+    if (!packets.skipHeaderPacket() || !packets.atPageEnd()) return false;
+
     auto header = file->packet(0);
     unsigned packet = 0;
     uint16_t declaredAdditionalHeaders = 0;
@@ -130,8 +134,7 @@ static bool RecoverUnknownFLACDuration(TagLib::Ogg::FLAC::File *file, NSTimeInte
     if (declaredAdditionalHeaders != 0 && additionalHeaders != declaredAdditionalHeaders) return false;
     if (packet == std::numeric_limits<unsigned>::max()) return false;
 
-    TLOggFLACPackets packets(*file);
-    for (unsigned i = 0; i <= packet; ++i) {
+    for (unsigned i = 1; i <= packet; ++i) {
         if (!packets.skipHeaderPacket()) return false;
     }
     if (!packets.startAudio()) return false;

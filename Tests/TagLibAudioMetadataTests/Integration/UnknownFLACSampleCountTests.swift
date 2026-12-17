@@ -3,6 +3,25 @@ import Testing
 @testable import TagLibAudioMetadata
 
 struct UnknownFLACSampleCountTests {
+    enum StereoAssignment: UInt8, CaseIterable, Sendable {
+        case leftSide = 8
+        case rightSide = 9
+        case midSide = 10
+
+        var constantSubframes: Data {
+            // The side value (8,388,609) needs a 25-bit signed sample. Its low bit
+            // makes a 24-bit read consume the wrong subframe header or padding.
+            switch self {
+            case .leftSide:
+                return Data([0x00, 0x00, 0x00, 0x02, 0x00, 0x40, 0x00, 0x00, 0x80])
+            case .rightSide:
+                return Data([0x00, 0x40, 0x00, 0x00, 0x80, 0x7f, 0xff, 0xff, 0x00])
+            case .midSide:
+                return Data([0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x80])
+            }
+        }
+    }
+
     // FFmpeg encoded the same 44.1 kHz tone to a native FLAC pipe and to an Ogg
     // file. Both decode to PCM MD5 c4f8204a156298b62e9eb85255953c61.
     @Test(arguments: ["flac", "oga", "ogg"])
@@ -32,10 +51,10 @@ struct UnknownFLACSampleCountTests {
     func oneSecondZeroCountMatchesFixedCountControl(_ ext: String) throws {
         let isNative = ext == "flac"
         let zeroCountBytes = isNative
-            ? makeOneSecondNativeFLAC(totalSamples: 0)
+            ? makeNativeFLAC(streamInfo: makeStreamInfo(totalSamples: 0), frames: makeOneSecondFrames())
             : makeOneSecondOggFLAC(totalSamples: 0)
         let fixedCountBytes = isNative
-            ? makeOneSecondNativeFLAC(totalSamples: 44_100)
+            ? makeNativeFLAC(streamInfo: makeStreamInfo(totalSamples: 44_100), frames: makeOneSecondFrames())
             : makeOneSecondOggFLAC(totalSamples: 44_100)
 
         try HardeningFixture.withCopy(ext, name: "testAudioFile") { fixedURL in
@@ -66,6 +85,43 @@ struct UnknownFLACSampleCountTests {
                 #expect(saved.fileVersion != version)
                 #expect(try encodedAudio(at: zeroURL) == before)
             }
+        }
+    }
+
+    @Test(arguments: StereoAssignment.allCases, ["flac", "oga"])
+    func stereo24BitZeroCountRecoversDurationAndPreservesFrames(_ assignment: StereoAssignment, _ ext: String) throws {
+        let streamInfo = makeStreamInfo(totalSamples: 0, channels: 2, bitDepth: 24)
+        let blockSizes: [UInt64] = [4096, 4096, 31]
+        let frames = blockSizes.enumerated().map { index, size in
+            makeFrame(
+                blockSize: size, number: [UInt8(index)], subframe: assignment.constantSubframes,
+                channelAndDepth: (assignment.rawValue << 4) | 0x0c
+            )
+        }
+        let samples = blockSizes.reduce(0, +)
+        let duration = Double(samples) / 44_100
+        let data = ext == "flac"
+            ? makeNativeFLAC(streamInfo: streamInfo, frames: frames)
+            : makeOggFLACHeaders(streamInfo: streamInfo) + makeOggPage(flags: 4, granule: samples, sequence: 2, packets: frames)
+
+        try HardeningFixture.withCopy(ext, name: "testAudioFile") { url in
+            try data.write(to: url)
+            let before = try encodedAudio(at: url)
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            let version = try #require(snapshot.fileVersion)
+            #expect(snapshot.basic.channels == 2)
+            #expect(snapshot.basic.bitDepth == 24)
+            #expect(snapshot.basic.duration == duration)
+
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .text("24-bit stereo")]), to: url, expectedVersion: version
+            )
+            let saved = try TagLibMetadataManager.readSnapshot(from: url)
+            #expect(saved.basic.title == "24-bit stereo")
+            #expect(saved.basic.duration == duration)
+            let savedVersion = try #require(saved.fileVersion)
+            #expect(savedVersion != version)
+            #expect(try encodedAudio(at: url) == before)
         }
     }
 
@@ -123,6 +179,20 @@ struct UnknownFLACSampleCountTests {
             #expect(throws: TagLibManagerError.self) {
                 try TagLibMetadataManager.readSnapshot(from: url)
             }
+        }
+    }
+
+    @Test
+    func oggIdentificationAndCommentOnBOSPageRejectReadAndWrite() throws {
+        let headers = try IndependentOggProbe.packets(in: makeOggFLACHeaders(streamInfo: makeStreamInfo(totalSamples: 0)))
+        try #require(headers.count == 2)
+        let bos = makeOggPage(flags: 2, granule: 0, sequence: 0, packets: headers)
+        let eos = makeOggPage(flags: 4, granule: 44_100, sequence: 1, packets: makeOneSecondFrames())
+        let data = bos + eos
+
+        try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
+            try data.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: data)
         }
     }
 
@@ -242,7 +312,7 @@ struct UnknownFLACSampleCountTests {
         var frames = makeOneSecondFrames()
         frames[0] = makeSilentFrame(blockSize: 1024, number: 0)
         try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
-            let data = makeOneSecondNativeFLAC(totalSamples: 0, frames: frames)
+            let data = makeNativeFLAC(streamInfo: makeStreamInfo(totalSamples: 0), frames: frames)
             try data.write(to: url)
             try expectReadAndWriteRejected(at: url, unchangedBytes: data)
         }
@@ -256,7 +326,7 @@ struct UnknownFLACSampleCountTests {
             makeFrame(blockSize: 1024, number: [0xe1, 0x80, 0x80], subframe: silence, variable: true),
             makeFrame(blockSize: 12, number: [0xe1, 0x90, 0x80], subframe: silence, variable: true),
         ]
-        let data = makeOneSecondNativeFLAC(totalSamples: 0, frames: frames, minimumBlock: 1024)
+        let data = makeNativeFLAC(streamInfo: makeStreamInfo(totalSamples: 0, minimumBlock: 1024), frames: frames)
         try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
             try data.write(to: url)
             #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.duration == 5132.0 / 44_100)
@@ -280,7 +350,7 @@ struct UnknownFLACSampleCountTests {
         if damage == "page CRC" { lastAudioPage[22] ^= 1 }
 
         try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
-            let data = makeOggFLACHeaders(totalSamples: 0) + firstAudioPage + lastAudioPage
+            let data = makeOggFLACHeaders(streamInfo: makeStreamInfo(totalSamples: 0)) + firstAudioPage + lastAudioPage
             try data.write(to: url)
             try expectReadAndWriteRejected(at: url, unchangedBytes: data)
         }
@@ -292,7 +362,8 @@ struct UnknownFLACSampleCountTests {
         let first = makeOggPage(flags: 0, granule: 108_680, sequence: 2, packets: Array(frames.prefix(5)))
         let last = makeOggPage(flags: 4, granule: 132_300, sequence: 3, packets: Array(frames.dropFirst(5)))
         try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
-            try (makeOggFLACHeaders(totalSamples: 0) + first + last).write(to: url)
+            let headers = makeOggFLACHeaders(streamInfo: makeStreamInfo(totalSamples: 0))
+            try (headers + first + last).write(to: url)
             #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.duration == 1.0)
         }
     }
@@ -381,12 +452,14 @@ struct UnknownFLACSampleCountTests {
         return [info] + audio
     }
 
-    private func makeOneSecondStreamInfo(totalSamples: UInt64, minimumBlock: UInt64 = 4096) -> Data {
+    private func makeStreamInfo(
+        totalSamples: UInt64, minimumBlock: UInt64 = 4096, channels: UInt64 = 1, bitDepth: UInt64 = 16
+    ) -> Data {
         var info = Data()
         info.append(HardeningFixture.number(minimumBlock, bytes: 2, little: false))
         info.append(contentsOf: [0x10, 0x00]) // maximum block size = 4096
         info.append(contentsOf: repeatElement(UInt8(0), count: 6)) // unknown frame sizes
-        let packed = (UInt64(44_100) << 44) | (UInt64(0) << 41) | (UInt64(15) << 36) | (totalSamples & 0xf_ffff_ffff)
+        let packed = (UInt64(44_100) << 44) | ((channels - 1) << 41) | ((bitDepth - 1) << 36) | (totalSamples & 0xf_ffff_ffff)
         info.append(HardeningFixture.number(packed, bytes: 8, little: false))
         info.append(contentsOf: repeatElement(UInt8(0), count: 16)) // unset MD5
         return info
@@ -403,8 +476,10 @@ struct UnknownFLACSampleCountTests {
         makeFrame(blockSize: blockSize, number: [number], subframe: Data([0x00, 0x00, 0x00]))
     }
 
-    private func makeFrame(blockSize: UInt64, number: [UInt8], subframe: Data, variable: Bool = false) -> Data {
-        var frame = Data([0xff, variable ? 0xf9 : 0xf8, 0x79, 0x08]) // 44.1 kHz, mono, 16-bit
+    private func makeFrame(
+        blockSize: UInt64, number: [UInt8], subframe: Data, variable: Bool = false, channelAndDepth: UInt8 = 0x08
+    ) -> Data {
+        var frame = Data([0xff, variable ? 0xf9 : 0xf8, 0x79, channelAndDepth]) // 44.1 kHz
         frame.append(contentsOf: number)
         frame.append(HardeningFixture.number(blockSize - 1, bytes: 2, little: false))
         frame.append(flacCRC8(frame))
@@ -422,21 +497,20 @@ struct UnknownFLACSampleCountTests {
         return payload
     }
 
-    private func makeOneSecondNativeFLAC(totalSamples: UInt64, frames: [Data]? = nil, minimumBlock: UInt64 = 4096) -> Data {
-        let info = makeOneSecondStreamInfo(totalSamples: totalSamples, minimumBlock: minimumBlock)
+    private func makeNativeFLAC(streamInfo: Data, frames: [Data]) -> Data {
         let comment = makeVorbisCommentPayload()
         var out = Data("fLaC".utf8)
         out.append(contentsOf: [0x00, 0x00, 0x00, 34]) // STREAMINFO (not last)
-        out.append(info)
+        out.append(streamInfo)
         out.append(0x84) // Vorbis comment (last)
         out.append(HardeningFixture.number(UInt64(comment.count), bytes: 3, little: false))
         out.append(comment)
-        for frame in frames ?? makeOneSecondFrames() { out.append(frame) }
+        for frame in frames { out.append(frame) }
         return out
     }
 
     private func makeOneSecondOggFLAC(totalSamples: UInt64) -> Data {
-        makeOggFLACHeaders(totalSamples: totalSamples) +
+        makeOggFLACHeaders(streamInfo: makeStreamInfo(totalSamples: totalSamples)) +
             makeOggPage(flags: 0x04, granule: 44_100, sequence: 2, packets: makeOneSecondFrames())
     }
 
@@ -465,10 +539,10 @@ struct UnknownFLACSampleCountTests {
         return page
     }
 
-    private func makeOggFLACHeaders(totalSamples: UInt64) -> Data {
+    private func makeOggFLACHeaders(streamInfo: Data) -> Data {
         var idPacket = Data([0x7f]) + Data("FLAC".utf8) + Data([1, 0, 0, 1]) + Data("fLaC".utf8)
         idPacket.append(contentsOf: [0x00, 0x00, 0x00, 34])
-        idPacket.append(makeOneSecondStreamInfo(totalSamples: totalSamples))
+        idPacket.append(streamInfo)
 
         let comment = makeVorbisCommentPayload()
         var commentPacket = Data([0x84])
