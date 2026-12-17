@@ -1,12 +1,28 @@
 # Compatibility and migration
 
-This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.6` (2026-12-16) is the latest published release; `0.8.5` (tag `0.8.5`, 2026-12-11), `0.8.4` (tag `ff49c1f`, 2026-11-30), `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
+This guide describes source-compatibility expectations and the changes a consumer may need to make between tagged releases. Version `0.8.7` (2026-12-17) is the latest published release; `0.8.6` (tag `0.8.6`, 2026-12-16), `0.8.5` (tag `0.8.5`, 2026-12-11), `0.8.4` (tag `ff49c1f`, 2026-11-30), `0.8.3` (tag `ebd21c7`, 2026-11-25), `0.8.2` (tag `6b03cb9`, 2026-11-23), `0.8.1` (tag `b8ed547`, 2026-11-17) and `0.8.0` (tag `9e986eb`, 2026-11-15) are previous releases. Sections are newest first, and the `0.8.1` section supersedes earlier numbering guidance. Review the behavioral changes that apply to your starting version.
 
-Version `0.8.6` is a behavior update over `0.8.5`. It adds `MetadataSnapshot.numberingInventory`, keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary, removes no public signature, and changes FLAC unknown-sample-count reads and writes, exact MP4 semantic removals and freeform precedence, pinned-directory commits, and encoded audio-content identity coverage. The canonical Debug lane and 45/45 calibration accepted campaign source `91bf130`, whose tree and source hash match the release source `6d5dbf3`; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. Use `0.8.6` for production and see [Status](STATUS.md) for the evidence limits.
+Version `0.8.7` is a behavior update over `0.8.6`. It keeps mapping contract 2.2, the TagLib 2.3.1-r3 binary and every public signature while recovering `BasicMetadata.duration` from validated complete frames and Ogg pages for native FLAC and Ogg FLAC streams whose `STREAMINFO` declares an unknown sample count. No separate acceptance campaign is recorded for the `0.8.7` release source `6ae1ff6`; the latest canonical-Debug-accepted source is `0.8.6` campaign source `91bf130` (tree `6d5dbf3`), and the latest complete package campaign accepted `a84e23d`. Use `0.8.7` for production and see [Status](STATUS.md) for the evidence limits.
 
-## Unreleased FLAC duration change
+## Migrating from 0.8.6 to 0.8.7
 
-Snapshots now report the recovered duration of native FLAC and Ogg FLAC streams whose STREAMINFO declares an unknown sample count. Callers that used a zero duration to detect this layout should use the recovered duration as they would for a file with a declared sample count. See [Reading metadata](../guide/READING.md) for the validation and I/O behavior.
+Version `0.8.7` keeps mapping contract 2.2, the TagLib 2.3.1-r3 binary, every registered native target and every public signature while replacing the zero technical duration reported in `0.8.6` for unknown-sample-count FLAC and Ogg FLAC with recovered frame duration and stricter stream-wide validation.
+
+| Area | Consumer-visible change |
+| --- | --- |
+| FLAC unknown-count duration | Native FLAC and Ogg FLAC streams whose `STREAMINFO` declares `totalSamples == 0` now report recovered `BasicMetadata.duration` computed from validated audio frames rather than `0`. |
+| FLAC and Ogg stream validation | Extraction validates every complete frame header, subframe coding, residual syntax, byte-alignment zero padding, block-size bounds, and frame CRC-16, and for Ogg FLAC requires a standalone BOS identification page, valid page CRC-32s, packet continuation, and consistent granule progression (accounting for nonzero initial granule origin). Invalid or truncated streams fail closed and reject snapshots and metadata writes that require a valid snapshot. |
+| Extraction I/O cost | Unknown-sample-count FLAC and Ogg FLAC files scan the encoded audio once per extraction in bounded memory while leaving full PCM decoding and `STREAMINFO` MD5 checks to audio decoders. |
+
+### Unknown-sample-count FLAC duration recovery
+
+In `0.8.6`, native FLAC and Ogg FLAC files with a valid unknown (`0`) `STREAMINFO` sample count reported a technical duration of zero when basic framing checks passed. In `0.8.7`, extraction scans the encoded audio once per extraction, validates complete frame headers (CRC-8), subframe syntax and residuals, byte-alignment zero padding, block-size bounds across frames, and frame CRC-16, and sets `BasicMetadata.duration` from the verified sample count divided by sample rate. For Ogg FLAC, the identification packet must occupy the beginning-of-stream (`BOS`) page on its own, and validation streams one page at a time while checking page CRC-32, sequence numbers, serial consistency, packet continuation, and granule progression (subtracting any nonzero initial granule origin). Truncated frames, corrupt CRCs, short nonfinal blocks, shared Ogg BOS pages, or inconsistent Ogg granules now fail closed on read and reject snapshot-backed writes without modifying bytes. See [Reading metadata](../guide/READING.md) for the validation and I/O behavior.
+
+#### Migration actions
+
+1. Remove any `0.8.6` workaround that treated `BasicMetadata.duration == 0` as the signal for an unknown-sample-count FLAC or Ogg FLAC file; use the recovered duration as you would for a file with a declared sample count.
+2. Expect corrupt, truncated, or non-conforming zero-sample-count streams that might have passed first-frame checks in `0.8.6` to reject fail-closed in `0.8.7`.
+3. Account for one sequential stream scan per extraction on zero-sample-count FLAC and Ogg FLAC files when scheduling large library imports.
 
 ## Migrating from 0.8.5 to 0.8.6
 

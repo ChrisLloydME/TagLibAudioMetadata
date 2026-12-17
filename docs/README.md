@@ -1,6 +1,6 @@
 # Documentation hub
 
-This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the `0.8.6` release source, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The latest published release is `0.8.6` (2026-12-16), which adds `MetadataSnapshot.numberingInventory`, extends opt-in encoded audio-content identity, and corrects FLAC unknown sample counts, exact MP4 semantic removals, tagged freeform precedence and pinned-directory commits while retaining mapping contract 2.2 and the TagLib 2.3.1-r3 binary. The `0.8.6` release source is `6d5dbf3`, the merge commit whose tree matches the accepted campaign source `91bf130`; later release preparation changes documentation only. The previous release, `0.8.5` (tag `0.8.5`, release source `14e8d7c`), moved to TagLib 2.3.1-r3 and changed tag ownership, legacy promotion, write validation, preservation, erase and reader behavior. The earlier releases are `0.8.4` (tag `ff49c1f`), which added the public native MP4 editor and byte-preserving `ilst` writes with the TagLib 2.3.1-r2 binary; `0.8.3` (tag `ebd21c7`), which corrected Store ID validation and preservation; `0.8.2` (tag `6b03cb9`), which fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`), which changed numbering behavior; and `0.8.0` (tag `9e986eb`), the explicitly breaking release. Historical evidence lives under [records](records/README.md).
+This directory is the maintained documentation for `TagLibAudioMetadata`. The current pages describe the `0.8.7` release source, with [release-specific changes](operations/MIGRATION.md) tracked in Migration. The latest published release is `0.8.7` (2026-12-17), which recovers `BasicMetadata.duration` from validated audio frames and Ogg page/granule continuity for native FLAC and Ogg FLAC streams with an unknown `STREAMINFO` sample count while retaining mapping contract 2.2 and the TagLib 2.3.1-r3 binary. The `0.8.7` release source is `6ae1ff6`, the last code and test commit; later release preparation changes documentation only. The previous release, `0.8.6` (tag `0.8.6`, release source `6d5dbf3`, matching accepted campaign source `91bf130`), added `MetadataSnapshot.numberingInventory`, extended opt-in encoded audio-content identity, and introduced unknown-sample-count FLAC handling, exact MP4 semantic removals, canonical freeform precedence and pinned-directory commits. Earlier releases are `0.8.5` (tag `0.8.5`, release source `14e8d7c`), which moved to TagLib 2.3.1-r3 and changed tag ownership, legacy promotion, write validation, preservation, erase and reader behavior; `0.8.4` (tag `ff49c1f`), which added the public native MP4 editor and byte-preserving `ilst` writes with the TagLib 2.3.1-r2 binary; `0.8.3` (tag `ebd21c7`), which corrected Store ID validation and preservation; `0.8.2` (tag `6b03cb9`), which fixed MP4 diagnostic formatting; `0.8.1` (tag `b8ed547`), which changed numbering behavior; and `0.8.0` (tag `9e986eb`), the explicitly breaking release. Historical evidence lives under [records](records/README.md).
 
 The source code, `Package.swift`, and the test target are the final authority for behavior and dependency identity. Generated reference pages are views of that source. If a current document and the code disagree, the code wins and the document must be fixed. If a historical record and current behavior disagree, the record is still correct for its revision.
 
@@ -8,35 +8,44 @@ The source code, `Package.swift`, and the test target are the final authority fo
 
 | Item | State |
 | --- | --- |
-| Latest published release | `0.8.6`, tag `0.8.6`, declared 2026-12-16 |
-| Release source | `6d5dbf3`, the last code and test commit; its tree matches accepted campaign source `91bf130`; later release preparation changes documentation only |
-| Current source | `0.8.6` release source |
-| Latest accepted source | `91bf130` (tree `6d5dbf3`): canonical Debug lane and 45/45 calibration accepted; no Release, ASan, TSan, consumer or platform campaign recorded |
+| Latest published release | `0.8.7`, tag `0.8.7`, declared 2026-12-17 |
+| Release source | `6ae1ff6`, the last code and test commit; later release preparation changes documentation only |
+| Current source | `0.8.7` release source |
+| Latest accepted source | `91bf130` (tree `6d5dbf3`, `0.8.6` release source): canonical Debug lane and 45/45 calibration accepted; no Release, ASan, TSan, consumer or platform campaign recorded, and no separate campaign is recorded for `0.8.7` (`6ae1ff6`) |
 | Latest complete package campaign | `a84e23d` (Debug, Release, 45/45 calibration, ASan, TSan, consumers, five platform builds, privilege regression); it does not cover later commits |
-| Previous release | `0.8.5`, tag `0.8.5`, declared 2026-12-11; release source `14e8d7c` |
-| Package release tags after 0.8.6 | None. The separate binary tag `taglib-binary-2.3.1-r3` is not a package release. |
-| Published binary identity | `0.8.6` and `0.8.5` use TagLib 2.3.1-r3 (checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`); `0.8.4` used r2. |
-| Documentation scope | Current `0.8.6` release source, the latest published release boundary, and [consumer-visible changes](operations/MIGRATION.md) |
-| Install target | `0.8.6` for production |
+| Previous release | `0.8.6`, tag `0.8.6`, declared 2026-12-16; release source `6d5dbf3` |
+| Package release tags after 0.8.7 | None. The separate binary tag `taglib-binary-2.3.1-r3` is not a package release. |
+| Published binary identity | `0.8.7`, `0.8.6` and `0.8.5` use TagLib 2.3.1-r3 (checksum `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5`); `0.8.4` used r2. |
+| Documentation scope | Current `0.8.7` release source, the latest published release boundary, and [consumer-visible changes](operations/MIGRATION.md) |
+| Install target | `0.8.7` for production |
 
-Version `0.8.6` is a behavior update over `0.8.5`. It adds `MetadataSnapshot.numberingInventory` and expands opt-in encoded audio-content identity while accepting FLAC unknown sample counts, verifying exact MP4 semantic removals, preferring canonical freeforms in Basic reads and pinning commit operations to the validated parent directory. It removes no public signature and keeps mapping contract `AM-TLAM-MAPPING-2.2`, every registered native target and the TagLib 2.3.1-r3 binary. The canonical Debug lane and 45/45 calibration accepted campaign source `91bf130` (tree `6d5dbf3`); no Release, ASan, TSan, consumer or platform campaign is recorded for the release source, and the latest complete package campaign accepted `a84e23d`, which does not cover later commits. See [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6), [Transactions](explanation/TRANSACTIONS.md), [Audio-content continuity](explanation/AUDIO_CONTENT_CONTINUITY.md), [Status](operations/STATUS.md), [VER-2026-12-16](records/verification/VER-2026-12-16-debug-gate.md) and the [changelog](../CHANGELOG.md). Version `0.8.5` moved to TagLib 2.3.1-r3 and changed tag ownership, legacy promotion, write validation, preservation, erase and reader behavior. Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
+Version `0.8.7` is a behavior update over `0.8.6`. It validates complete FLAC frames and Ogg page/granule continuity to recover `BasicMetadata.duration` for native FLAC and Ogg FLAC streams with an unknown (`0`) `STREAMINFO` sample count, rejecting truncated or corrupt streams fail-closed. It removes no public signature and keeps mapping contract `AM-TLAM-MAPPING-2.2`, every registered native target and the TagLib 2.3.1-r3 binary. No separate acceptance campaign is recorded for the `0.8.7` release source `6ae1ff6`; the latest canonical-Debug-accepted source is `0.8.6` campaign source `91bf130` (tree `6d5dbf3`), and the latest complete package campaign accepted `a84e23d`, which does not cover later commits. See [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7), [Reading metadata](guide/READING.md#read-structured-metadata), [Status](operations/STATUS.md) and the [changelog](../CHANGELOG.md). Version `0.8.6` added `MetadataSnapshot.numberingInventory`, expanded opt-in encoded audio-content identity, accepted FLAC unknown sample counts with zero technical duration, verified exact MP4 semantic removals, preferred canonical freeforms in Basic reads and pinned commits to the validated parent directory. Version `0.8.5` moved to TagLib 2.3.1-r3 and changed tag ownership, legacy promotion, write validation, preservation, erase and reader behavior. Version `0.8.4` added the native MP4 editor and byte-preserving `ilst` replay. Version `0.8.3` corrected Store ID validation and preservation. Version `0.8.2` fixed MP4 diagnostic formatting. Version `0.8.1` added automatic numbering resolution, group-scoped private-provenance retirement, authoritative explicit-zero totals and fail-closed opaque recovery. Version `0.8.0` remains the breaking release that removed compatibility-only API and added stricter write validation, selective I/O and the independent contract test system; read [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) when coming from `0.7.x`. For documentation that matches an earlier release, read the repository at that tag; the tag is the release boundary.
 
 ## Reading paths
 
+### I am updating from 0.8.6
+
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — recovered duration and stream-wide validation for unknown-sample-count native FLAC and Ogg FLAC.
+2. [Reading metadata](guide/READING.md#read-structured-metadata) — frame/CRC/Ogg-page recovery behavior and I/O cost.
+3. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+4. [Changelog: 0.8.7](../CHANGELOG.md#0-8-7-2026-12-17) — the itemized release changes.
+
 ### I am updating from 0.8.5
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes and migration actions.
-2. [Audio-content continuity](explanation/AUDIO_CONTENT_CONTINUITY.md) — supported layouts, hashing rules and unavailable-layout behavior.
-3. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
-4. [Changelog: 0.8.6](../CHANGELOG.md#0-8-6-2026-12-16) — the itemized release changes.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes and migration actions.
+3. [Audio-content continuity](explanation/AUDIO_CONTENT_CONTINUITY.md) — supported layouts, hashing rules and unavailable-layout behavior.
+4. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+5. [Changelog: 0.8.6](../CHANGELOG.md#0-8-6-2026-12-16) — the itemized 0.8.6 release changes.
 
 ### I am updating from 0.8.4
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes and migration actions.
-3. [Preservation](explanation/PRESERVATION.md) — native-owner, PropertyMap replay and MP4 `ilst` preservation rules.
-4. [Field-level write validation](reference/WRITE_VALIDATION.md) — per-key, per-format accepted input and rejection rules.
-5. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes and migration actions.
+4. [Preservation](explanation/PRESERVATION.md) — native-owner, PropertyMap replay and MP4 `ilst` preservation rules.
+5. [Field-level write validation](reference/WRITE_VALIDATION.md) — per-key, per-format accepted input and rejection rules.
+6. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am adopting the package
 
@@ -49,49 +58,53 @@ Version `0.8.6` is a behavior update over `0.8.5`. It adds `MetadataSnapshot.num
 
 ### I am updating from 0.8.3
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
-3. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes and migration actions.
-4. [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) — the native-plus-raw MP4 editor transaction.
-5. [Preservation](explanation/PRESERVATION.md#mp4-ilst-byte-preservation) — byte-preserving `ilst` replay and fail-closed rejection.
-6. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
+4. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes and migration actions.
+5. [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together) — the native-plus-raw MP4 editor transaction.
+6. [Preservation](explanation/PRESERVATION.md#mp4-ilst-byte-preservation) — byte-preserving `ilst` replay and fail-closed rejection.
+7. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am updating from 0.8.2
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
-3. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
-4. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
-5. [Native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) — text-backed and MP4 atom limits.
-6. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
+4. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+5. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
+6. [Native Store ID ranges](reference/MAPPING_SPEC.md#6-mp4-exclusive-and-gated-matroska-identities) — text-backed and MP4 atom limits.
+7. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am updating from 0.8.1
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
-3. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
-4. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
-5. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change and snapshot actions.
-6. [Reading raw metadata](guide/READING.md#read-raw-metadata) — the MP4 ItemMap display format.
-7. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
+4. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+5. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change and migration actions.
+6. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change and snapshot actions.
+7. [Reading raw metadata](guide/READING.md#read-raw-metadata) — the MP4 ItemMap display format.
+8. [Status](operations/STATUS.md) — release boundary, recorded evidence, and its limits.
 
 ### I am updating from 0.8.0
 
-1. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
-3. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
-4. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change.
-5. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1) — the 0.8.1 numbering behavior changes and their migration actions.
-6. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change.
-7. [Status](operations/STATUS.md) — the release source's canonical Debug evidence, the latest complete package campaign, and their limits.
-8. [Write semantics](explanation/PRESERVATION.md#number-pairs-and-native-bounds) — automatic resolution, explicit-zero intent and provenance retirement.
-9. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — the expanded contract lane and current evidence.
-10. [Engineering record](records/remediation/REM-2026-11-17-numbering-contract-repairs.md) — the repair campaign and finding dispositions.
+1. [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the 0.8.7 unknown-sample-count FLAC duration recovery and validation.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the 0.8.6 snapshot numbering inventory, FLAC sample-count, MP4 removal, pinned-directory commit and audio-identity changes.
+3. [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) — the 0.8.5 binary, ownership, write, erase and reader changes.
+4. [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4) — the 0.8.4 MP4 editor and preservation changes.
+5. [Migration](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3) — the 0.8.3 Store ID validation change.
+6. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1) — the 0.8.1 numbering behavior changes and their migration actions.
+7. [Migration](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2) — the 0.8.2 diagnostic text change.
+8. [Status](operations/STATUS.md) — the latest canonical Debug evidence, the latest complete package campaign, and their limits.
+9. [Write semantics](explanation/PRESERVATION.md#number-pairs-and-native-bounds) — automatic resolution, explicit-zero intent and provenance retirement.
+10. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — the expanded contract lane and current evidence.
+11. [Engineering record](records/remediation/REM-2026-11-17-numbering-contract-repairs.md) — the repair campaign and finding dispositions.
 
 ### I am updating from 0.7.3
 
 1. [Migration](operations/MIGRATION.md#migrating-from-0-7-3-to-0-8-0) — the 0.7.3-to-0.8.0 removals, behavior changes and migration actions.
-2. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1), [0.8.2](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [0.8.3](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [0.8.4](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [0.8.5](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5) and [0.8.6](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) — the later numbering, diagnostic, Store ID, editor, preservation, binary, reader, removal, commit and audio-identity changes.
+2. [Migration](operations/MIGRATION.md#migrating-from-0-8-0-to-0-8-1), [0.8.2](operations/MIGRATION.md#migrating-from-0-8-1-to-0-8-2), [0.8.3](operations/MIGRATION.md#migrating-from-0-8-2-to-0-8-3), [0.8.4](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [0.8.5](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5), [0.8.6](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6) and [0.8.7](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7) — the later numbering, diagnostic, Store ID, editor, preservation, binary, reader, removal, commit, audio-identity and FLAC duration-recovery changes.
 3. [Status](operations/STATUS.md) — release boundary, recorded gates, and the limits of that evidence.
 4. [Write semantics](explanation/PRESERVATION.md) — native-owner, PropertyMap replay and MP4 `ilst` preservation rules.
 5. [Testing](operations/TESTING.md), [Mapping test acceptance](operations/MAPPING_TEST_STRATEGY.md) — contract-gate requirements and current evidence.
@@ -123,10 +136,11 @@ For the normative mapping policy, read the [mapping contract](reference/MAPPING_
 
 ## Release contents
 
-Version `0.8.6` is the latest published release. Each row links to its own evidence, and the migration guides own the consumer-visible deltas.
+Version `0.8.7` is the latest published release. Each row links to its own evidence, and the migration guides own the consumer-visible deltas.
 
 | Change | What it covers | Evidence |
 | --- | --- | --- |
+| **`0.8.7`** Unknown-count FLAC duration recovery | Recovers `BasicMetadata.duration` for unknown-sample-count native FLAC and Ogg FLAC from validated complete frames, CRC-8/CRC-16, standalone Ogg BOS identification, Ogg page CRC-32, packet continuation and granule progression; no separate acceptance campaign recorded | [Migration](operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7), [Reading metadata](guide/READING.md#read-structured-metadata), [Status](operations/STATUS.md), [changelog](../CHANGELOG.md#0-8-7-2026-12-17) |
 | **`0.8.6`** FLAC sample counts, MP4 removals, snapshot inventory, pinned commits and audio identities | FLAC/Ogg FLAC unknown STREAMINFO sample count with technical duration zero after framing validation; exact MP4 semantic removals and canonical freeform precedence; `MetadataSnapshot.numberingInventory`; standardized destination and pinned-directory `renameat` commits; expanded encoded audio-content identity for ID3v2-prefixed FLAC, MPEG, MP4 AAC/ALAC and Ogg Vorbis/Opus; calibration build cleanup | [Migration](operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6), [Status](operations/STATUS.md), [changelog](../CHANGELOG.md#0-8-6-2026-12-16), [debug acceptance record](records/verification/VER-2026-12-16-debug-gate.md) |
 | **`0.8.5`** ownership, write boundaries and r3 binary | r3 binary; authoritative tag ownership and read precedence; legacy promotion and date preservation; primary ID3v2.2/TrueAudio v2.3 rejection; MP4 integer bounds; structured, WAV, ASF and tracker write validation; native ID3/FLAC/XM erase; read and staging hardening | [Migration](operations/MIGRATION.md#migrating-from-0-8-4-to-0-8-5), [Status](operations/STATUS.md), [changelog](../CHANGELOG.md#0-8-5-2026-12-11), [acceptance record](records/verification/VER-2026-12-11-post-0.8.4-gate.md) |
 | **`0.8.4`** MP4 metadata editor and preservation | Native projection and one version-guarded transaction for the 15 writable non-PropertyMap MP4 atoms plus raw deltas; untouched `ilst` bytes, locales, duplicates and order are preserved or the save rejects; projected-key freeform reconciliation and non-canonical alias rejection | [Migration](operations/MIGRATION.md#migrating-from-0-8-3-to-0-8-4), [Writing](guide/WRITING.md#edit-native-mp4-fields-and-raw-properties-together), [changelog](../CHANGELOG.md#0-8-4-2026-11-30), [remediation record](records/remediation/REM-2026-11-29-mp4-editor-preservation.md) |

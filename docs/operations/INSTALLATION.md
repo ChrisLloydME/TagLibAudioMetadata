@@ -2,7 +2,7 @@
 
 The package consumes an immutable, checksum-pinned TagLib 2.3.1 dynamic XCFramework. It has no source, static, Homebrew, or system-library fallback.
 
-This page applies to version `0.8.6` and to the tagged releases it supersedes. Version `0.8.6` includes mapping contract 2.2 behavior, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, the `0.8.4` MP4 editor and byte-preserving write work, the `0.8.5` ownership, write-boundary and reader corrections, and the `0.8.6` snapshot numbering inventory, FLAC unknown sample-count support, exact MP4 removals, pinned-directory commits and expanded audio-content identity coverage. It uses TagLib 2.3.1-r3; the r3 archive adds deployment and supported-platform metadata to its iOS framework slices. The mapping contract ID is unchanged. Use the [migration guide](MIGRATION.md) when comparing behavior across releases, including the [0.8.5-to-0.8.6 changes](MIGRATION.md#migrating-from-0-8-5-to-0-8-6).
+This page applies to version `0.8.7` and to the tagged releases it supersedes. Version `0.8.7` includes mapping contract 2.2 behavior, the `0.7.1` through `0.7.3` corrections, the `0.8.0` breaking API cleanup, public write-contract repairs and contract test system, the `0.8.1` numbering repairs, the `0.8.2` MP4 diagnostic formatting fix, the `0.8.3` Store ID validation fix, the `0.8.4` MP4 editor and byte-preserving write work, the `0.8.5` ownership, write-boundary and reader corrections, the `0.8.6` snapshot numbering inventory, FLAC unknown sample-count support, exact MP4 removals, pinned-directory commits and expanded audio-content identity coverage, and the `0.8.7` unknown-sample-count FLAC duration recovery and stream-wide frame/Ogg validation. It uses TagLib 2.3.1-r3; the r3 archive adds deployment and supported-platform metadata to its iOS framework slices. The mapping contract ID is unchanged. Use the [migration guide](MIGRATION.md) when comparing behavior across releases, including the [0.8.6-to-0.8.7 changes](MIGRATION.md#migrating-from-0-8-6-to-0-8-7).
 
 ## Add the package
 
@@ -11,13 +11,13 @@ Depend on the Swift facade for normal application code. This version range selec
 ```swift
 .package(
     url: "https://github.com/ChrisLloydME/TagLibAudioMetadata.git",
-    from: "0.8.6"
+    from: "0.8.7"
 )
 
 .product(name: "TagLibAudioMetadata", package: "TagLibAudioMetadata")
 ```
 
-The `0.8.6` release notes describe the delta from `0.8.5`; see the [changelog](../../CHANGELOG.md). Because `0.8.6` changes FLAC unknown-sample-count handling, MP4 semantic removals, transaction commit boundaries and encoded audio-content identity coverage, review the [migration actions](MIGRATION.md#migrating-from-0-8-5-to-0-8-6) before upgrading. Consumers coming from `0.8.4` should also read the [0.8.5 ownership and r3 migration](MIGRATION.md#migrating-from-0-8-4-to-0-8-5); consumers coming from `0.8.3` the [0.8.4 MP4 editor migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4), consumers coming from `0.8.2` the [0.8.3 Store ID migration](MIGRATION.md#migrating-from-0-8-2-to-0-8-3), consumers coming from `0.8.1` the [0.8.2 diagnostic migration](MIGRATION.md#migrating-from-0-8-1-to-0-8-2), consumers coming from `0.8.0` the [0.8.1 numbering migration](MIGRATION.md#migrating-from-0-8-0-to-0-8-1), and consumers coming from `0.7.x` the [0.8.0 removals](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). To evaluate work newer than the latest tag, opt in explicitly:
+The `0.8.7` release notes describe the delta from `0.8.6`; see the [changelog](../../CHANGELOG.md). Because `0.8.7` recovers duration and tightens frame and Ogg page validation for unknown-sample-count FLAC streams, review the [migration actions](MIGRATION.md#migrating-from-0-8-6-to-0-8-7) before upgrading. Consumers coming from `0.8.5` should also read the [0.8.6 migration](MIGRATION.md#migrating-from-0-8-5-to-0-8-6); consumers coming from `0.8.4` the [0.8.5 ownership and r3 migration](MIGRATION.md#migrating-from-0-8-4-to-0-8-5); consumers coming from `0.8.3` the [0.8.4 MP4 editor migration](MIGRATION.md#migrating-from-0-8-3-to-0-8-4), consumers coming from `0.8.2` the [0.8.3 Store ID migration](MIGRATION.md#migrating-from-0-8-2-to-0-8-3), consumers coming from `0.8.1` the [0.8.2 diagnostic migration](MIGRATION.md#migrating-from-0-8-1-to-0-8-2), consumers coming from `0.8.0` the [0.8.1 numbering migration](MIGRATION.md#migrating-from-0-8-0-to-0-8-1), and consumers coming from `0.7.x` the [0.8.0 removals](MIGRATION.md#migrating-from-0-7-3-to-0-8-0). To evaluate work newer than the latest tag, opt in explicitly:
 
 ```swift
 .package(
@@ -26,7 +26,7 @@ The `0.8.6` release notes describe the delta from `0.8.5`; see the [changelog](.
 )
 ```
 
-For reproducible evaluation, select the exact revision instead of a branch name. Branch dependencies move over time. Use them only for evaluation or coordinated integration; production dependencies should use a tagged version range or an exact release. The repository assigns a release version only in the release commit; untagged work after `0.8.6` has none. The `0.8.6` release keeps the r3 binary and carries the behavior changes described in [Migration](MIGRATION.md#migrating-from-0-8-5-to-0-8-6); later branch work may differ.
+For reproducible evaluation, select the exact revision instead of a branch name. Branch dependencies move over time. Use them only for evaluation or coordinated integration; production dependencies should use a tagged version range or an exact release. The repository assigns a release version only in the release commit; untagged work after `0.8.7` has none. The `0.8.7` release keeps the r3 binary and carries the behavior changes described in [Migration](MIGRATION.md#migrating-from-0-8-6-to-0-8-7); later branch work may differ.
 
 Targets that directly use `TagLibMetadataExtractor` or `TagLibAudioMetadata` must declare the low-level product explicitly:
 
@@ -61,10 +61,11 @@ The facade does not re-export bridge declarations. See [Bridge reference](../ref
 
 ## Binary identity
 
-The artifact depends on the release boundary. `from: "0.8.6"` and `from: "0.8.5"` resolve the r3 artifact; `0.8.4` resolves r2.
+The artifact depends on the release boundary. `from: "0.8.7"`, `from: "0.8.6"` and `from: "0.8.5"` resolve the r3 artifact; `0.8.4` resolves r2.
 
 | Boundary | Binary release | SwiftPM checksum |
 | --- | --- | --- |
+| `0.8.7` tag | `taglib-binary-2.3.1-r3` | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
 | `0.8.6` tag | `taglib-binary-2.3.1-r3` | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
 | `0.8.5` tag | `taglib-binary-2.3.1-r3` | `91412f2b444baee4069a37eb38250d195e45e8a0ee629b50d437aa9fc2864aa5` |
 | `0.8.4` tag | `taglib-binary-2.3.1-r2` | `d7a36b2492266a17fcd97bd776cd841d9fc85275270bc0c3cb9621395b3178c7` |

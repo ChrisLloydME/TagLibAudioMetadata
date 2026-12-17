@@ -3,9 +3,23 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.7] - 2026-12-17
 
-- Recover duration for native FLAC and Ogg FLAC with an unknown STREAMINFO sample count. Validate every audio frame and check Ogg page and granule continuity before accepting a zero-count stream for metadata edits.
+Released from source `6ae1ff6`, the merge commit validating and recovering duration for zero-sample-count FLAC streams; later release preparation changes documentation only. The release keeps mapping contract 2.2, the TagLib 2.3.1-r3 binary and every public signature, while replacing the zero technical duration on unknown-sample-count native FLAC and Ogg FLAC with duration recovered from validated audio frames. No separate acceptance campaign is recorded for `6ae1ff6`; the latest canonical-Debug-accepted source is `0.8.6` campaign source `91bf130` (tree `6d5dbf3`), and the latest complete package campaign accepted `a84e23d`. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-6-to-0-8-7).
+
+### Changed
+
+- Recover `BasicMetadata.duration` for native FLAC and Ogg FLAC with an unknown (zero) `STREAMINFO` total sample count by summing verified frame sample counts divided by sample rate instead of reporting `0`.
+- Validate `STREAMINFO` bounds and matching TagLib properties, complete FLAC frame headers (CRC-8), subframe coding and residuals, byte-alignment zero padding, block-size bounds across frames, and frame CRC-16 before accepting an unknown-sample-count stream for reads or snapshot-backed metadata edits.
+- Require Ogg FLAC identification packets to occupy the beginning-of-stream page alone, and stream audio one Ogg page at a time while checking page CRC-32, sequence numbers, serial numbers, packet continuation, and granule progression (accounting for any nonzero starting granule origin as an offset). Reject invalid framing, short nonfinal blocks, truncation, or corrupt CRCs fail-closed while preserving `STREAMINFO` and encoded audio frames on valid edits.
+
+### Testing
+
+- Expand `UnknownFLACSampleCountTests` with 13 additional Swift Testing declarations covering 1-second fixed-count parity, 24-bit stereo left/right/mid-side decorrelation, Ogg BOS sharing rejection, truncated and corrupt-CRC-16 first frames, mid-stream truncation and corruption, short nonfinal blocks, variable block duration from sample numbers, later Ogg frame/page/granule/sequence damage, nonzero Ogg granule origin, and continuation-page frame endings. The `0.8.7` source declares 186 XCTest declarations, 504 Swift Testing declarations in 94 suites, 916 public-surface rows, 63 adapters, 37 contracts, 92 scenarios, 101 Python policy regressions and 45 calibration mutants. No separate acceptance campaign is recorded for `6ae1ff6`; the latest canonical-Debug-accepted source is `91bf130` (tree `6d5dbf3`), and the latest complete package campaign accepted `a84e23d`.
+
+### Documentation
+
+- Update the reading guide with the frame-recovery, CRC, and Ogg page validation contract, and finalize the changelog, README, hub, getting-started, migration, installation, status, testing, mapping-test, development, preservation, third-party notices and reference pages for the `0.8.7` release boundary.
 
 ## [0.8.6] - 2026-12-16
 
