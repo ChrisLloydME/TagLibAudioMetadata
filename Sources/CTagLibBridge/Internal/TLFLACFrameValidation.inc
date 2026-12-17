@@ -8,7 +8,6 @@ struct TLFLACStreamInfo {
     uint32_t sampleRate = 0;
     uint8_t channels = 0;
     uint8_t bitsPerSample = 0;
-    uint64_t totalSamples = 0;
 };
 
 static constexpr std::array<uint8_t, 256> MakeTLFLACCRC8Table()
@@ -91,32 +90,28 @@ static bool ParseTLFLACStreamInfo(const TagLib::ByteVector &info,
     out.sampleRate = sampleRate;
     out.channels = channels;
     out.bitsPerSample = bitsPerSample;
-    out.totalSamples = totalSamples;
     return true;
 }
 
 struct TLFLACBitReader {
     static constexpr size_t kBufferCapacity = 65536;
 
-    // Memory-backed source (used for single Ogg FLAC audio packets).
-    const uint8_t *memData = nullptr;
-    size_t memSize = 0;
-    size_t memPos = 0;
+    TLOggFLACPackets *ogg = nullptr;
 
     // Streaming file-backed source (bounded memory for native FLAC files).
     TagLib::FLAC::File *file = nullptr;
     uint64_t filePos = 0;
     uint64_t fileEnd = 0;
-    std::vector<uint8_t> buffer;
+    TagLib::ByteVector buffer;
+    const uint8_t *bufferData = nullptr;
+    size_t bufferSize = 0;
     size_t bufPos = 0;
-    size_t bufLen = 0;
 
     uint8_t currentByte = 0;
     uint8_t bitsLeft = 0;
     uint16_t frameCRC16 = 0;
 
-    TLFLACBitReader(const uint8_t *data, size_t size)
-        : memData(data), memSize(size) {}
+    explicit TLFLACBitReader(TLOggFLACPackets &packets) : ogg(&packets) {}
 
     TLFLACBitReader(TagLib::FLAC::File *inputFile, uint64_t startOffset, uint64_t endOffset)
         : file(inputFile), filePos(startOffset), fileEnd(endOffset) {}
@@ -126,38 +121,42 @@ struct TLFLACBitReader {
         frameCRC16 = 0;
     }
 
-    bool atEnd() const
+    bool atNativeEnd() const
     {
-        if (bitsLeft != 0) return false;
-        if (file) return bufPos == bufLen && filePos == fileEnd;
-        return memPos == memSize;
+        return bitsLeft == 0 && bufPos == bufferSize && filePos == fileEnd;
     }
 
     bool refillBuffer()
     {
-        if (!file || filePos >= fileEnd) return false;
+        if (filePos >= fileEnd) return false;
         const uint64_t remaining = fileEnd - filePos;
         const size_t toRead = static_cast<size_t>(std::min<uint64_t>(kBufferCapacity, remaining));
         file->seek(static_cast<TagLib::offset_t>(filePos));
-        const TagLib::ByteVector chunk = file->readBlock(static_cast<size_t>(toRead));
-        if (chunk.size() != toRead) return false;
-        buffer.assign(reinterpret_cast<const uint8_t *>(chunk.data()),
-                      reinterpret_cast<const uint8_t *>(chunk.data()) + chunk.size());
+        buffer = file->readBlock(toRead);
+        if (buffer.size() != toRead) return false;
+        bufferData = reinterpret_cast<const uint8_t *>(std::as_const(buffer).data());
+        bufferSize = toRead;
         bufPos = 0;
-        bufLen = buffer.size();
         filePos += toRead;
+        return true;
+    }
+
+    bool takeBytes(size_t requested, const uint8_t *&bytes, size_t &count)
+    {
+        if (ogg) return ogg->takeBytes(requested, bytes, count);
+        if (bufPos == bufferSize && !refillBuffer()) return false;
+        count = std::min(requested, bufferSize - bufPos);
+        bytes = bufferData + bufPos;
+        bufPos += count;
         return true;
     }
 
     bool nextRawByte(uint8_t &out)
     {
-        if (file) {
-            if (bufPos == bufLen && !refillBuffer()) return false;
-            out = buffer[bufPos++];
-        } else {
-            if (memPos >= memSize) return false;
-            out = memData[memPos++];
-        }
+        const uint8_t *byte = nullptr;
+        size_t count = 0;
+        if (!takeBytes(1, byte, count)) return false;
+        out = *byte;
         frameCRC16 = UpdateTLFLACCRC16(frameCRC16, out);
         return true;
     }
@@ -202,32 +201,12 @@ struct TLFLACBitReader {
 
         uint64_t wholeBytes = count / 8;
         const uint8_t remBits = static_cast<uint8_t>(count % 8);
-        if (wholeBytes > 0) {
-            if (file) {
-                while (wholeBytes > 0) {
-                    if (bufPos == bufLen && !refillBuffer()) return false;
-                    const size_t avail = bufLen - bufPos;
-                    const size_t take = static_cast<size_t>(std::min<uint64_t>(wholeBytes, avail));
-                    const uint8_t *ptr = buffer.data() + bufPos;
-                    uint16_t crc = frameCRC16;
-                    for (size_t i = 0; i < take; ++i) {
-                        crc = UpdateTLFLACCRC16(crc, ptr[i]);
-                    }
-                    frameCRC16 = crc;
-                    bufPos += take;
-                    wholeBytes -= take;
-                }
-            } else {
-                if (wholeBytes > memSize - memPos) return false;
-                const size_t take = static_cast<size_t>(wholeBytes);
-                const uint8_t *ptr = memData + memPos;
-                uint16_t crc = frameCRC16;
-                for (size_t i = 0; i < take; ++i) {
-                    crc = UpdateTLFLACCRC16(crc, ptr[i]);
-                }
-                frameCRC16 = crc;
-                memPos += take;
-            }
+        while (wholeBytes > 0) {
+            const uint8_t *bytes = nullptr;
+            size_t taken = 0;
+            if (!takeBytes(static_cast<size_t>(wholeBytes), bytes, taken)) return false;
+            for (size_t i = 0; i < taken; ++i) frameCRC16 = UpdateTLFLACCRC16(frameCRC16, bytes[i]);
+            wholeBytes -= taken;
         }
 
         if (remBits > 0) {
@@ -292,7 +271,7 @@ static bool ParseTLFLACResidual(TLFLACBitReader &reader, uint32_t blockSize, uin
     const uint32_t partitions = 1u << partitionOrder;
     if (blockSize % partitions != 0) return false;
     const uint32_t perPartition = blockSize / partitions;
-    if (perPartition < order) return false;
+    if (perPartition <= order) return false;
 
     const unsigned paramBits = 4u + method;
     const uint32_t escape = (1u << paramBits) - 1u;
@@ -305,12 +284,21 @@ static bool ParseTLFLACResidual(TLFLACBitReader &reader, uint32_t blockSize, uin
             if (!reader.readBits(5, rawBits)) return false;
             if (!reader.skipBits(static_cast<uint64_t>(sampleCount) * rawBits)) return false;
         } else {
-            // RFC 9639 residuals can reach 33 bits on 32-bit side channels.
-            const uint64_t maxQuotient = ((uint64_t{1} << 33) - 1u) >> param;
+            // The folded form of INT32_MIN is forbidden by RFC 9639.
+            static constexpr uint64_t maxResidual = std::numeric_limits<uint32_t>::max() - 1u;
+            const uint64_t maxQuotient = maxResidual >> param;
             for (uint32_t s = 0; s < sampleCount; ++s) {
                 uint64_t quotient = 0;
                 if (!reader.readUnary(maxQuotient, quotient)) return false;
-                if (param > 0 && !reader.skipBits(param)) return false;
+                if (param == 0) continue;
+                if (quotient == maxQuotient) {
+                    uint32_t remainder = 0;
+                    if (!reader.readBits(param, remainder) || ((quotient << param) | remainder) > maxResidual) {
+                        return false;
+                    }
+                } else if (!reader.skipBits(param)) {
+                    return false;
+                }
             }
         }
     }
@@ -356,20 +344,23 @@ static bool ParseTLFLACSubframe(TLFLACBitReader &reader, uint32_t blockSize, uin
         uint32_t precisionCode = 0;
         if (!reader.readBits(4, precisionCode) || precisionCode == 15) return false;
         const uint32_t precision = precisionCode + 1u;
-        if (!reader.skipBits(5u + static_cast<uint64_t>(precision) * order)) return false;
+        uint32_t shift = 0;
+        if (!reader.readBits(5, shift) || shift >= 16) return false;
+        if (!reader.skipBits(static_cast<uint64_t>(precision) * order)) return false;
         return ParseTLFLACResidual(reader, blockSize, order);
     }
     return false;
 }
 
+struct TLFLACFrame {
+    bool variableBlock;
+    uint64_t number;
+    uint32_t blockSize;
+};
+
 static bool ParseCompleteTLFLACFrame(TLFLACBitReader &reader,
                                      const TLFLACStreamInfo &streamInfo,
-                                     bool hasExpectedStrategy,
-                                     bool expectedVariableBlock,
-                                     uint64_t expectedFrameIndex,
-                                     uint64_t expectedSampleOffset,
-                                     bool &variableBlockOut,
-                                     uint32_t &blockSizeOut)
+                                     TLFLACFrame &frame)
 {
     static constexpr uint32_t kSampleRates[12] = {
         0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000,
@@ -394,7 +385,6 @@ static bool ParseCompleteTLFLACFrame(TLFLACBitReader &reader,
     if (b0 != 0xff || (b1 & 0xfe) != 0xf8) return false;
 
     const bool variableBlock = (b1 & 0x01) != 0;
-    if (hasExpectedStrategy && variableBlock != expectedVariableBlock) return false;
 
     const unsigned blockCode = b2 >> 4;
     const unsigned rateCode = b2 & 0x0f;
@@ -430,9 +420,6 @@ static bool ParseCompleteTLFLACFrame(TLFLACBitReader &reader,
         }
         if (sequence < kMinCodedNumber[length]) return false;
     }
-
-    const uint64_t expectedSequence = variableBlock ? expectedSampleOffset : expectedFrameIndex;
-    if (sequence != expectedSequence) return false;
 
     uint32_t blockSize = 0;
     if (blockCode == 1) {
@@ -487,9 +474,39 @@ static bool ParseCompleteTLFLACFrame(TLFLACBitReader &reader,
     if (!reader.readAlignedByte(footerHi) || !reader.readAlignedByte(footerLo)) return false;
     if (reader.frameCRC16 != 0) return false;
 
-    variableBlockOut = variableBlock;
-    blockSizeOut = blockSize;
+    frame = {variableBlock, sequence, blockSize};
     return true;
 }
+
+class TLFLACFrameSequence {
+public:
+    bool append(TLFLACBitReader &reader, const TLFLACStreamInfo &streamInfo, bool allowOffset = false)
+    {
+        TLFLACFrame frame{};
+        if (!ParseCompleteTLFLACFrame(reader, streamInfo, frame)) return false;
+        if (frameCount == 0) {
+            if (!allowOffset && frame.number != 0) return false;
+            first = frame;
+        } else {
+            if (frame.variableBlock != first.variableBlock || previousBlock < streamInfo.minBlockSize) return false;
+            const uint64_t advance = frame.variableBlock ? samples : frameCount;
+            if (frame.number < first.number || frame.number - first.number != advance) return false;
+            if (!frame.variableBlock && (previousBlock != first.blockSize || frame.blockSize > first.blockSize)) return false;
+        }
+        if (samples > std::numeric_limits<uint64_t>::max() - frame.blockSize) return false;
+        samples += frame.blockSize;
+        previousBlock = frame.blockSize;
+        ++frameCount;
+        return true;
+    }
+
+    uint64_t sampleCount() const { return samples; }
+
+private:
+    TLFLACFrame first{};
+    uint32_t previousBlock = 0;
+    uint64_t samples = 0;
+    uint64_t frameCount = 0;
+};
 
 } // namespace

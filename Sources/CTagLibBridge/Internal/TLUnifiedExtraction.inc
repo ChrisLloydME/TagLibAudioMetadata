@@ -32,14 +32,20 @@ static void AppendUnifiedRawID3v2Frames(
 }
 
 // TagLib reports zero milliseconds when STREAMINFO has an unknown sample
-// count. Require valid STREAMINFO parameters and RFC 9639-valid, CRC-16-verified
-// audio framing, and recover technical duration from verified frame block sizes
-// (native FLAC) or the validated terminal Ogg granule position (Ogg FLAC).
+// count. Recover duration from complete frames before accepting the stream.
 static bool HasCredibleUnknownFLACSampleCount(const TagLib::FLAC::Properties *properties)
 {
     return properties && properties->sampleFrames() == 0 && properties->sampleRate() > 0 &&
         properties->channels() > 0 && properties->bitsPerSample() >= 4;
 }
+
+struct TLRestoreFLACFilePosition {
+    explicit TLRestoreFLACFilePosition(TagLib::File &file) : file(file), offset(file.tell()) {}
+    ~TLRestoreFLACFilePosition() { file.seek(offset); }
+
+    TagLib::File &file;
+    TagLib::offset_t offset;
+};
 
 static bool RecoverUnknownFLACDuration(TagLib::FLAC::File *file, NSTimeInterval &durationOut)
 {
@@ -53,15 +59,10 @@ static bool RecoverUnknownFLACDuration(TagLib::FLAC::File *file, NSTimeInterval 
         : 0;
     if (prefixLength < 0 || streamEnd - prefixLength < 42) return false;
 
-    const TagLib::offset_t savedOffset = file->tell();
-    auto restoreOffset = [&]() { file->seek(savedOffset); };
-
+    const TLRestoreFLACFilePosition restorePosition(*file);
     TagLib::offset_t offset = prefixLength;
     file->seek(offset);
-    if (file->readBlock(4) != "fLaC") {
-        restoreOffset();
-        return false;
-    }
+    if (file->readBlock(4) != "fLaC") return false;
     offset += 4;
 
     bool first = true;
@@ -69,86 +70,38 @@ static bool RecoverUnknownFLACDuration(TagLib::FLAC::File *file, NSTimeInterval 
     while (streamEnd - offset >= 4) {
         file->seek(offset);
         const auto header = file->readBlock(4);
-        if (header.size() != 4) {
-            restoreOffset();
-            return false;
-        }
+        if (header.size() != 4) return false;
         const auto type = header[0] & 0x7f;
         const auto length = header.toUInt(1, 3, true);
         offset += 4;
         if (type == 127 || static_cast<TagLib::offset_t>(length) > streamEnd - offset ||
             (first ? type != 0 || length != 34 : type == 0)) {
-            restoreOffset();
             return false;
         }
         if (first) {
             const auto infoBytes = file->readBlock(34);
-            if (!ParseTLFLACStreamInfo(infoBytes, file->audioProperties(), streamInfo)) {
-                restoreOffset();
-                return false;
-            }
+            if (!ParseTLFLACStreamInfo(infoBytes, file->audioProperties(), streamInfo)) return false;
             first = false;
         }
         offset += static_cast<TagLib::offset_t>(length);
         if (header[0] & 0x80) {
-            if (offset >= streamEnd) {
-                restoreOffset();
-                return false;
-            }
+            if (offset >= streamEnd) return false;
             TLFLACBitReader reader(file, static_cast<uint64_t>(offset), static_cast<uint64_t>(streamEnd));
-            bool hasStrategy = false;
-            bool streamVariableBlock = false;
-            uint64_t frameIndex = 0;
-            uint64_t totalSamples = 0;
-            while (!reader.atEnd()) {
-                bool frameVariableBlock = false;
-                uint32_t blockSize = 0;
-                if (!ParseCompleteTLFLACFrame(
-                        reader,
-                        streamInfo,
-                        hasStrategy,
-                        streamVariableBlock,
-                        frameIndex,
-                        totalSamples,
-                        frameVariableBlock,
-                        blockSize)) {
-                    restoreOffset();
-                    return false;
-                }
-                if (!hasStrategy) {
-                    hasStrategy = true;
-                    streamVariableBlock = frameVariableBlock;
-                }
-                if (totalSamples > std::numeric_limits<uint64_t>::max() - blockSize ||
-                    frameIndex == std::numeric_limits<uint64_t>::max()) {
-                    restoreOffset();
-                    return false;
-                }
-                totalSamples += blockSize;
-                ++frameIndex;
+            TLFLACFrameSequence frames;
+            while (!reader.atNativeEnd()) {
+                if (!frames.append(reader, streamInfo)) return false;
             }
-            restoreOffset();
-            if (frameIndex == 0 || totalSamples == 0) return false;
-            const NSTimeInterval recovered =
-                static_cast<NSTimeInterval>(totalSamples) / static_cast<NSTimeInterval>(streamInfo.sampleRate);
-            if (!(recovered > 0.0) || !std::isfinite(recovered)) return false;
-            durationOut = recovered;
+            durationOut = static_cast<NSTimeInterval>(frames.sampleCount()) / streamInfo.sampleRate;
             return true;
         }
     }
-    restoreOffset();
     return false;
 }
 
 static bool RecoverUnknownFLACDuration(TagLib::Ogg::FLAC::File *file, NSTimeInterval &durationOut)
 {
     if (!HasCredibleUnknownFLACSampleCount(file->audioProperties())) return false;
-    const auto *firstPage = file->firstPageHeader();
-    const auto *lastPage = file->lastPageHeader();
-    if (!firstPage || !lastPage || !firstPage->isValid() || !lastPage->isValid() ||
-        !firstPage->firstPageOfStream() || !lastPage->lastPageOfStream() ||
-        !lastPage->lastPacketCompleted() || lastPage->absoluteGranularPosition() <= 0 ||
-        firstPage->streamSerialNumber() != lastPage->streamSerialNumber()) return false;
+    const TLRestoreFLACFilePosition restorePosition(*file);
 
     auto header = file->packet(0);
     unsigned packet = 0;
@@ -177,22 +130,30 @@ static bool RecoverUnknownFLACDuration(TagLib::Ogg::FLAC::File *file, NSTimeInte
     if (declaredAdditionalHeaders != 0 && additionalHeaders != declaredAdditionalHeaders) return false;
     if (packet == std::numeric_limits<unsigned>::max()) return false;
 
-    const auto firstAudioPacket = file->packet(packet + 1);
-    if (firstAudioPacket.isEmpty()) return false;
-    TLFLACBitReader reader(reinterpret_cast<const uint8_t *>(firstAudioPacket.data()), firstAudioPacket.size());
-    bool variableBlock = false;
-    uint32_t blockSize = 0;
-    if (!ParseCompleteTLFLACFrame(reader, streamInfo, false, false, 0, 0, variableBlock, blockSize)) {
-        return false;
+    TLOggFLACPackets packets(*file);
+    for (unsigned i = 0; i <= packet; ++i) {
+        if (!packets.skipHeaderPacket()) return false;
     }
-    if (!reader.atEnd()) return false;
+    if (!packets.startAudio()) return false;
 
-    const long long lastGranule = lastPage->absoluteGranularPosition();
-    if (static_cast<uint64_t>(lastGranule) < blockSize) return false;
-    const NSTimeInterval recovered =
-        static_cast<NSTimeInterval>(lastGranule) / static_cast<NSTimeInterval>(streamInfo.sampleRate);
-    if (!(recovered > 0.0) || !std::isfinite(recovered)) return false;
-    durationOut = recovered;
+    TLFLACBitReader reader(packets);
+    TLFLACFrameSequence frames;
+    std::optional<uint64_t> granuleOrigin;
+    do {
+        if (!packets.startPacket() || !frames.append(reader, streamInfo, true) || !packets.finishPacket()) return false;
+        if (packets.atLastCompletedPacketOnPage()) {
+            const uint64_t granule = packets.granulePosition();
+            if (granule > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) || granule < frames.sampleCount()) {
+                return false;
+            }
+            // RFC 9639 permits a nonzero initial granule origin for live streams.
+            const uint64_t origin = granule - frames.sampleCount();
+            if (granuleOrigin && *granuleOrigin != origin) return false;
+            granuleOrigin = origin;
+        }
+    } while (!packets.atStreamEnd());
+
+    durationOut = static_cast<NSTimeInterval>(frames.sampleCount()) / streamInfo.sampleRate;
     return true;
 }
 

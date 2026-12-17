@@ -237,6 +237,105 @@ struct UnknownFLACSampleCountTests {
         }
     }
 
+    @Test
+    func shortNonfinalBlockRejectsNativeFLACReadAndWrite() throws {
+        var frames = makeOneSecondFrames()
+        frames[0] = makeSilentFrame(blockSize: 1024, number: 0)
+        try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
+            let data = makeOneSecondNativeFLAC(totalSamples: 0, frames: frames)
+            try data.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: data)
+        }
+    }
+
+    @Test
+    func nativeVariableBlockDurationUsesSampleNumbers() throws {
+        let silence = Data([0x00, 0x00, 0x00])
+        let frames = [
+            makeFrame(blockSize: 4096, number: [0], subframe: silence, variable: true),
+            makeFrame(blockSize: 1024, number: [0xe1, 0x80, 0x80], subframe: silence, variable: true),
+            makeFrame(blockSize: 12, number: [0xe1, 0x90, 0x80], subframe: silence, variable: true),
+        ]
+        let data = makeOneSecondNativeFLAC(totalSamples: 0, frames: frames, minimumBlock: 1024)
+        try HardeningFixture.withCopy("flac", name: "testAudioFile") { url in
+            try data.write(to: url)
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.duration == 5132.0 / 44_100)
+        }
+    }
+
+    @Test(arguments: ["frame CRC", "incomplete frame", "page CRC", "granule", "page sequence"])
+    func laterOggAudioDamageRejectsReadAndWrite(_ damage: String) throws {
+        var frames = makeOneSecondFrames()
+        var granule: UInt64 = 44_100
+        var sequence: UInt32 = 3
+        switch damage {
+        case "frame CRC": frames[10][frames[10].count - 1] ^= 1
+        case "incomplete frame": frames[10].removeLast()
+        case "granule": granule += 1
+        case "page sequence": sequence += 1
+        default: break
+        }
+        let firstAudioPage = makeOggPage(flags: 0, granule: 20_480, sequence: 2, packets: Array(frames.prefix(5)))
+        var lastAudioPage = makeOggPage(flags: 4, granule: granule, sequence: sequence, packets: Array(frames.dropFirst(5)))
+        if damage == "page CRC" { lastAudioPage[22] ^= 1 }
+
+        try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
+            let data = makeOggFLACHeaders(totalSamples: 0) + firstAudioPage + lastAudioPage
+            try data.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: data)
+        }
+    }
+
+    @Test
+    func oggGranuleOriginDoesNotExtendDuration() throws {
+        let frames = makeOneSecondFrames(startingFrame: 20)
+        let first = makeOggPage(flags: 0, granule: 108_680, sequence: 2, packets: Array(frames.prefix(5)))
+        let last = makeOggPage(flags: 4, granule: 132_300, sequence: 3, packets: Array(frames.dropFirst(5)))
+        try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
+            try (makeOggFLACHeaders(totalSamples: 0) + first + last).write(to: url)
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.duration == 1.0)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func oggFrameMayEndOnAContinuationPage(zeroLengthTerminator: Bool) throws {
+        let source = try HardeningFixture.url("oga", name: "unknown-samples")
+        let original = try Data(contentsOf: source)
+        let packets = try IndependentOggProbe.packets(in: original)
+        let audio = Array(packets.dropFirst(2))
+        let firstFrame = try #require(audio.first)
+        try #require(firstFrame.count > 255)
+
+        // A 122-sample verbatim frame takes exactly 255 bytes, including its
+        // frame checksums. It is also legal as the only (and final) frame.
+        var verbatim = Data([0x02])
+        verbatim.append(contentsOf: repeatElement(0, count: 122 * 2))
+        let frame = zeroLengthTerminator ? makeFrame(blockSize: 122, number: [0], subframe: verbatim) : firstFrame
+        let start = makeOggPage(flags: 0, granule: .max, sequence: 2, laces: [255], payload: frame.prefix(255))
+        let end = makeOggPage(
+            flags: zeroLengthTerminator ? 5 : 1, granule: zeroLengthTerminator ? 122 : 1024,
+            sequence: 3, laces: [UInt8(frame.count - 255)], payload: frame.dropFirst(255)
+        )
+        let last = zeroLengthTerminator ? Data() :
+            makeOggPage(flags: 4, granule: 11_025, sequence: 4, packets: Array(audio.dropFirst()))
+        let data = makeOggPage(flags: 2, granule: 0, sequence: 0, packets: [packets[0]]) +
+            makeOggPage(flags: 0, granule: 0, sequence: 1, packets: [packets[1]]) + start + end + last
+        let duration = zeroLengthTerminator ? 122.0 / 44_100 : 0.25
+
+        try HardeningFixture.withCopy("oga", name: "testAudioFile") { url in
+            try data.write(to: url)
+            let before = try encodedAudio(at: url)
+            let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
+            let version = try #require(snapshot.fileVersion)
+            #expect(snapshot.basic.duration == duration)
+            try TagLibMetadataManager.applyMetadataPatch(
+                .init(fields: [.title: .text("Continued frame")]), to: url, expectedVersion: version
+            )
+            #expect(try TagLibMetadataManager.readSnapshot(from: url).basic.duration == duration)
+            #expect(try encodedAudio(at: url) == before)
+        }
+    }
+
     private func expectReadAndWriteRejected(at url: URL, unchangedBytes: Data) throws {
         #expect(throws: TagLibManagerError.self) {
             try TagLibMetadataManager.readSnapshot(from: url)
@@ -282,9 +381,10 @@ struct UnknownFLACSampleCountTests {
         return [info] + audio
     }
 
-    private func makeOneSecondStreamInfo(totalSamples: UInt64) -> Data {
+    private func makeOneSecondStreamInfo(totalSamples: UInt64, minimumBlock: UInt64 = 4096) -> Data {
         var info = Data()
-        info.append(contentsOf: [0x10, 0x00, 0x10, 0x00]) // min/max block size = 4096
+        info.append(HardeningFixture.number(minimumBlock, bytes: 2, little: false))
+        info.append(contentsOf: [0x10, 0x00]) // maximum block size = 4096
         info.append(contentsOf: repeatElement(UInt8(0), count: 6)) // unknown frame sizes
         let packed = (UInt64(44_100) << 44) | (UInt64(0) << 41) | (UInt64(15) << 36) | (totalSamples & 0xf_ffff_ffff)
         info.append(HardeningFixture.number(packed, bytes: 8, little: false))
@@ -292,26 +392,25 @@ struct UnknownFLACSampleCountTests {
         return info
     }
 
-    private func makeOneSecondFrames() -> [Data] {
+    private func makeOneSecondFrames(startingFrame: UInt8 = 0) -> [Data] {
         // 10 * 4096 + 3140 = 44,100 samples = 1.0 s at 44.1 kHz.
         (0..<11).map { index in
-            var frame = Data()
-            let isLast = index == 10
-            frame.append(0xff)
-            frame.append(0xf8) // fixed-blocksize sync
-            frame.append(isLast ? 0x79 : 0xc9) // blockCode (7=16-bit or 12=4096) | rateCode 9 (44.1 kHz)
-            frame.append(0x08) // 1 channel, 16-bit, reserved 0
-            frame.append(UInt8(index))
-            if isLast {
-                frame.append(contentsOf: [0x0c, 0x43]) // 3140 - 1 = 3139
-            }
-            frame.append(flacCRC8(frame))
-            frame.append(contentsOf: [0x00, 0x00, 0x00]) // CONSTANT 16-bit silent subframe
-            let crc16 = flacCRC16(frame)
-            frame.append(UInt8(crc16 >> 8))
-            frame.append(UInt8(crc16 & 0xff))
-            return frame
+            makeSilentFrame(blockSize: index == 10 ? 3140 : 4096, number: startingFrame + UInt8(index))
         }
+    }
+
+    private func makeSilentFrame(blockSize: UInt64, number: UInt8) -> Data {
+        makeFrame(blockSize: blockSize, number: [number], subframe: Data([0x00, 0x00, 0x00]))
+    }
+
+    private func makeFrame(blockSize: UInt64, number: [UInt8], subframe: Data, variable: Bool = false) -> Data {
+        var frame = Data([0xff, variable ? 0xf9 : 0xf8, 0x79, 0x08]) // 44.1 kHz, mono, 16-bit
+        frame.append(contentsOf: number)
+        frame.append(HardeningFixture.number(blockSize - 1, bytes: 2, little: false))
+        frame.append(flacCRC8(frame))
+        frame.append(subframe)
+        frame.append(HardeningFixture.number(UInt64(flacCRC16(frame)), bytes: 2, little: false))
+        return frame
     }
 
     private func makeVorbisCommentPayload() -> Data {
@@ -323,8 +422,8 @@ struct UnknownFLACSampleCountTests {
         return payload
     }
 
-    private func makeOneSecondNativeFLAC(totalSamples: UInt64) -> Data {
-        let info = makeOneSecondStreamInfo(totalSamples: totalSamples)
+    private func makeOneSecondNativeFLAC(totalSamples: UInt64, frames: [Data]? = nil, minimumBlock: UInt64 = 4096) -> Data {
+        let info = makeOneSecondStreamInfo(totalSamples: totalSamples, minimumBlock: minimumBlock)
         let comment = makeVorbisCommentPayload()
         var out = Data("fLaC".utf8)
         out.append(contentsOf: [0x00, 0x00, 0x00, 34]) // STREAMINFO (not last)
@@ -332,27 +431,41 @@ struct UnknownFLACSampleCountTests {
         out.append(0x84) // Vorbis comment (last)
         out.append(HardeningFixture.number(UInt64(comment.count), bytes: 3, little: false))
         out.append(comment)
-        for frame in makeOneSecondFrames() { out.append(frame) }
+        for frame in frames ?? makeOneSecondFrames() { out.append(frame) }
         return out
     }
 
     private func makeOneSecondOggFLAC(totalSamples: UInt64) -> Data {
-        let serial = Data([0x78, 0x56, 0x34, 0x12])
-        func makePage(flags: UInt8, granule: UInt64, sequence: UInt32, packets: [Data]) -> Data {
-            var page = Data("OggS".utf8)
-            page.append(0)
-            page.append(flags)
-            page.append(HardeningFixture.number(granule, bytes: 8, little: true))
-            page.append(serial)
-            page.append(HardeningFixture.number(UInt64(sequence), bytes: 4, little: true))
-            page.append(contentsOf: [0, 0, 0, 0])
-            page.append(UInt8(packets.count))
-            for packet in packets { page.append(UInt8(packet.count)) }
-            for packet in packets { page.append(packet) }
-            IndependentOggProbe.replaceChecksum(in: &page, page: 0..<page.count)
-            return page
-        }
+        makeOggFLACHeaders(totalSamples: totalSamples) +
+            makeOggPage(flags: 0x04, granule: 44_100, sequence: 2, packets: makeOneSecondFrames())
+    }
 
+    private func makeOggPage(flags: UInt8, granule: UInt64, sequence: UInt32, packets: [Data]) -> Data {
+        var laces: [UInt8] = []
+        for packet in packets {
+            laces += repeatElement(255, count: packet.count / 255)
+            laces.append(UInt8(packet.count % 255))
+        }
+        return makeOggPage(flags: flags, granule: granule, sequence: sequence, laces: laces, payload: packets.reduce(Data(), +))
+    }
+
+    private func makeOggPage(flags: UInt8, granule: UInt64, sequence: UInt32, laces: [UInt8], payload: Data) -> Data {
+        let serial = Data([0x78, 0x56, 0x34, 0x12])
+        var page = Data("OggS".utf8)
+        page.append(0)
+        page.append(flags)
+        page.append(HardeningFixture.number(granule, bytes: 8, little: true))
+        page.append(serial)
+        page.append(HardeningFixture.number(UInt64(sequence), bytes: 4, little: true))
+        page.append(contentsOf: [0, 0, 0, 0])
+        page.append(UInt8(laces.count))
+        page.append(contentsOf: laces)
+        page.append(payload)
+        IndependentOggProbe.replaceChecksum(in: &page, page: 0..<page.count)
+        return page
+    }
+
+    private func makeOggFLACHeaders(totalSamples: UInt64) -> Data {
         var idPacket = Data([0x7f]) + Data("FLAC".utf8) + Data([1, 0, 0, 1]) + Data("fLaC".utf8)
         idPacket.append(contentsOf: [0x00, 0x00, 0x00, 34])
         idPacket.append(makeOneSecondStreamInfo(totalSamples: totalSamples))
@@ -362,11 +475,8 @@ struct UnknownFLACSampleCountTests {
         commentPacket.append(HardeningFixture.number(UInt64(comment.count), bytes: 3, little: false))
         commentPacket.append(comment)
 
-        var out = Data()
-        out.append(makePage(flags: 0x02, granule: 0, sequence: 0, packets: [idPacket]))
-        out.append(makePage(flags: 0x00, granule: 0, sequence: 1, packets: [commentPacket]))
-        out.append(makePage(flags: 0x04, granule: 44_100, sequence: 2, packets: makeOneSecondFrames()))
-        return out
+        return makeOggPage(flags: 0x02, granule: 0, sequence: 0, packets: [idPacket]) +
+            makeOggPage(flags: 0x00, granule: 0, sequence: 1, packets: [commentPacket])
     }
 
     private func flacCRC8(_ data: Data) -> UInt8 {
