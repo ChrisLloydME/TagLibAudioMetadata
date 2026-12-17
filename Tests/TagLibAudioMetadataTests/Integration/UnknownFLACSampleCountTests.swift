@@ -15,16 +15,57 @@ struct UnknownFLACSampleCountTests {
 
             let snapshot = try TagLibMetadataManager.readSnapshot(from: url)
             let version = try #require(snapshot.fileVersion)
-            #expect(snapshot.basic.duration == 0)
+            #expect(snapshot.basic.duration == 0.25)
             #expect(snapshot.basic.sampleRate == 44_100)
             try TagLibMetadataManager.applyMetadataPatch(
                 .init(fields: [.title: .text("Unknown sample count")]), to: url, expectedVersion: version
             )
             let saved = try TagLibMetadataManager.readSnapshot(from: url)
             #expect(saved.basic.title == "Unknown sample count")
-            #expect(saved.basic.duration == 0)
+            #expect(saved.basic.duration == 0.25)
             #expect(saved.fileVersion != version)
             #expect(try encodedAudio(at: url) == before)
+        }
+    }
+
+    @Test(arguments: ["flac", "oga", "ogg"])
+    func oneSecondZeroCountMatchesFixedCountControl(_ ext: String) throws {
+        let isNative = ext == "flac"
+        let zeroCountBytes = isNative
+            ? makeOneSecondNativeFLAC(totalSamples: 0)
+            : makeOneSecondOggFLAC(totalSamples: 0)
+        let fixedCountBytes = isNative
+            ? makeOneSecondNativeFLAC(totalSamples: 44_100)
+            : makeOneSecondOggFLAC(totalSamples: 44_100)
+
+        try HardeningFixture.withCopy(ext, name: "testAudioFile") { fixedURL in
+            try fixedCountBytes.write(to: fixedURL)
+            let fixedSnapshot = try TagLibMetadataManager.readSnapshot(from: fixedURL)
+            #expect(fixedSnapshot.basic.duration == 1.0)
+            #expect(fixedSnapshot.basic.sampleRate == 44_100)
+
+            try HardeningFixture.withCopy(ext, name: "testAudioFile") { zeroURL in
+                try zeroCountBytes.write(to: zeroURL)
+                let before = try encodedAudio(at: zeroURL)
+                #expect(before.count > 1)
+
+                let snapshot = try TagLibMetadataManager.readSnapshot(from: zeroURL)
+                let version = try #require(snapshot.fileVersion)
+                #expect(snapshot.basic.duration > 0)
+                #expect(snapshot.basic.duration == fixedSnapshot.basic.duration)
+                #expect(snapshot.basic.sampleRate == fixedSnapshot.basic.sampleRate)
+
+                try TagLibMetadataManager.applyMetadataPatch(
+                    .init(fields: [.title: .text("One second zero count")]),
+                    to: zeroURL,
+                    expectedVersion: version
+                )
+                let saved = try TagLibMetadataManager.readSnapshot(from: zeroURL)
+                #expect(saved.basic.title == "One second zero count")
+                #expect(saved.basic.duration == fixedSnapshot.basic.duration)
+                #expect(saved.fileVersion != version)
+                #expect(try encodedAudio(at: zeroURL) == before)
+            }
         }
     }
 
@@ -168,6 +209,34 @@ struct UnknownFLACSampleCountTests {
         }
     }
 
+    @Test
+    func midStreamTruncationAndLaterCorruptionNativeFLACRejectReadAndWrite() throws {
+        // Truncation inside frame 1 (after a complete 353-byte frame 0).
+        try HardeningFixture.withCopy("flac", name: "unknown-samples") { url in
+            let original = try Data(contentsOf: url)
+            let frameStart = try firstNativeFrame(in: original)
+            let truncated = Data(original.prefix(frameStart + 353 + 50))
+            try truncated.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: truncated)
+        }
+
+        // Corrupt CRC-16 on the final frame of a multi-frame stream.
+        try HardeningFixture.withCopy("flac", name: "unknown-samples") { url in
+            var corrupted = try Data(contentsOf: url)
+            corrupted[corrupted.count - 1] ^= 0x01
+            try corrupted.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: corrupted)
+        }
+
+        // Trailing non-FLAC byte appended after the final frame.
+        try HardeningFixture.withCopy("flac", name: "unknown-samples") { url in
+            var trailing = try Data(contentsOf: url)
+            trailing.append(0x00)
+            try trailing.write(to: url)
+            try expectReadAndWriteRejected(at: url, unchangedBytes: trailing)
+        }
+    }
+
     private func expectReadAndWriteRejected(at url: URL, unchangedBytes: Data) throws {
         #expect(throws: TagLibManagerError.self) {
             try TagLibMetadataManager.readSnapshot(from: url)
@@ -211,5 +280,108 @@ struct UnknownFLACSampleCountTests {
         #expect(info[13] & 0xf == 0)
         #expect(info[14..<18].allSatisfy { $0 == 0 })
         return [info] + audio
+    }
+
+    private func makeOneSecondStreamInfo(totalSamples: UInt64) -> Data {
+        var info = Data()
+        info.append(contentsOf: [0x10, 0x00, 0x10, 0x00]) // min/max block size = 4096
+        info.append(contentsOf: repeatElement(UInt8(0), count: 6)) // unknown frame sizes
+        let packed = (UInt64(44_100) << 44) | (UInt64(0) << 41) | (UInt64(15) << 36) | (totalSamples & 0xf_ffff_ffff)
+        info.append(HardeningFixture.number(packed, bytes: 8, little: false))
+        info.append(contentsOf: repeatElement(UInt8(0), count: 16)) // unset MD5
+        return info
+    }
+
+    private func makeOneSecondFrames() -> [Data] {
+        // 10 * 4096 + 3140 = 44,100 samples = 1.0 s at 44.1 kHz.
+        (0..<11).map { index in
+            var frame = Data()
+            let isLast = index == 10
+            frame.append(0xff)
+            frame.append(0xf8) // fixed-blocksize sync
+            frame.append(isLast ? 0x79 : 0xc9) // blockCode (7=16-bit or 12=4096) | rateCode 9 (44.1 kHz)
+            frame.append(0x08) // 1 channel, 16-bit, reserved 0
+            frame.append(UInt8(index))
+            if isLast {
+                frame.append(contentsOf: [0x0c, 0x43]) // 3140 - 1 = 3139
+            }
+            frame.append(flacCRC8(frame))
+            frame.append(contentsOf: [0x00, 0x00, 0x00]) // CONSTANT 16-bit silent subframe
+            let crc16 = flacCRC16(frame)
+            frame.append(UInt8(crc16 >> 8))
+            frame.append(UInt8(crc16 & 0xff))
+            return frame
+        }
+    }
+
+    private func makeVorbisCommentPayload() -> Data {
+        let vendor = Data("TagLibTest".utf8)
+        var payload = Data()
+        payload.append(HardeningFixture.number(UInt64(vendor.count), bytes: 4, little: true))
+        payload.append(vendor)
+        payload.append(contentsOf: [0, 0, 0, 0])
+        return payload
+    }
+
+    private func makeOneSecondNativeFLAC(totalSamples: UInt64) -> Data {
+        let info = makeOneSecondStreamInfo(totalSamples: totalSamples)
+        let comment = makeVorbisCommentPayload()
+        var out = Data("fLaC".utf8)
+        out.append(contentsOf: [0x00, 0x00, 0x00, 34]) // STREAMINFO (not last)
+        out.append(info)
+        out.append(0x84) // Vorbis comment (last)
+        out.append(HardeningFixture.number(UInt64(comment.count), bytes: 3, little: false))
+        out.append(comment)
+        for frame in makeOneSecondFrames() { out.append(frame) }
+        return out
+    }
+
+    private func makeOneSecondOggFLAC(totalSamples: UInt64) -> Data {
+        let serial = Data([0x78, 0x56, 0x34, 0x12])
+        func makePage(flags: UInt8, granule: UInt64, sequence: UInt32, packets: [Data]) -> Data {
+            var page = Data("OggS".utf8)
+            page.append(0)
+            page.append(flags)
+            page.append(HardeningFixture.number(granule, bytes: 8, little: true))
+            page.append(serial)
+            page.append(HardeningFixture.number(UInt64(sequence), bytes: 4, little: true))
+            page.append(contentsOf: [0, 0, 0, 0])
+            page.append(UInt8(packets.count))
+            for packet in packets { page.append(UInt8(packet.count)) }
+            for packet in packets { page.append(packet) }
+            IndependentOggProbe.replaceChecksum(in: &page, page: 0..<page.count)
+            return page
+        }
+
+        var idPacket = Data([0x7f]) + Data("FLAC".utf8) + Data([1, 0, 0, 1]) + Data("fLaC".utf8)
+        idPacket.append(contentsOf: [0x00, 0x00, 0x00, 34])
+        idPacket.append(makeOneSecondStreamInfo(totalSamples: totalSamples))
+
+        let comment = makeVorbisCommentPayload()
+        var commentPacket = Data([0x84])
+        commentPacket.append(HardeningFixture.number(UInt64(comment.count), bytes: 3, little: false))
+        commentPacket.append(comment)
+
+        var out = Data()
+        out.append(makePage(flags: 0x02, granule: 0, sequence: 0, packets: [idPacket]))
+        out.append(makePage(flags: 0x00, granule: 0, sequence: 1, packets: [commentPacket]))
+        out.append(makePage(flags: 0x04, granule: 44_100, sequence: 2, packets: makeOneSecondFrames()))
+        return out
+    }
+
+    private func flacCRC8(_ data: Data) -> UInt8 {
+        data.reduce(0) { crc, byte in
+            var value = crc ^ byte
+            for _ in 0..<8 { value = (value << 1) ^ (value & 0x80 != 0 ? 7 : 0) }
+            return value
+        }
+    }
+
+    private func flacCRC16(_ data: Data) -> UInt16 {
+        data.reduce(0) { crc, byte in
+            var value = crc ^ (UInt16(byte) << 8)
+            for _ in 0..<8 { value = (value << 1) ^ (value & 0x8000 != 0 ? 0x8005 : 0) }
+            return value
+        }
     }
 }

@@ -200,4 +200,4 @@ Diagnostic and Low-Level readers require an existing regular file. FIFOs, socket
 - [Transactions](../explanation/TRANSACTIONS.md) — version, staging, and concurrency semantics.
 - [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md) — independent readback matrices and coverage limits.
 
-Native FLAC and Ogg FLAC can declare an unknown sample count in STREAMINFO. These files can return a write-authoritative snapshot with a technical duration of zero when the parser and audio framing pass validation.
+Native FLAC and Ogg FLAC can declare an unknown sample count in STREAMINFO. For these files, extraction requires valid STREAMINFO parameters and RFC 9639-valid, CRC-16-verified audio framing before returning a write-authoritative snapshot, and recovers technical `duration` from the validated terminal Ogg granule position (for Ogg FLAC) or by streaming across verified frame block sizes (for native FLAC). Truncated or corrupt zero-count streams fail closed on read and write.

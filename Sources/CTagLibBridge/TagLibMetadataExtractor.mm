@@ -8,6 +8,7 @@
 #import "TagLibMetadataExtractor.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <stdexcept>
