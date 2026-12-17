@@ -6,6 +6,9 @@
 //
 
 #import "TagLibMetadataExtractor.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <exception>
 #include <stdexcept>
 #include <cstring>
@@ -28,6 +31,7 @@
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 
 #include "Internal/TLBridgeTransactions.hpp"
+#include "Internal/TLFLACFrameValidation.inc"
 
 @implementation TagLibMetadataExtractor
 
