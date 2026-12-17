@@ -200,4 +200,6 @@ Diagnostic and Low-Level readers require an existing regular file. FIFOs, socket
 - [Transactions](../explanation/TRANSACTIONS.md) — version, staging, and concurrency semantics.
 - [Mapping test acceptance](../operations/MAPPING_TEST_STRATEGY.md) — independent readback matrices and coverage limits.
 
-Native FLAC and Ogg FLAC can declare an unknown sample count in STREAMINFO. These files can return a write-authoritative snapshot with a technical duration of zero when the parser and audio framing pass validation.
+Native FLAC and Ogg FLAC can declare an unknown sample count in STREAMINFO. Recovery scans the encoded audio once per extraction. It validates complete frame structure and residual coding, checks the header CRC-8 and frame CRC-16, and calculates `duration` from the frame sample counts. Like normal TagLib FLAC metadata reads, recovery leaves full PCM sample decoding and STREAMINFO MD5 verification to audio decoders. Invalid framing rejects snapshots and metadata writes that require a valid snapshot. [RFC 9639 §9](https://www.rfc-editor.org/rfc/rfc9639.html#section-9)
+
+For Ogg FLAC, the identification packet must occupy the beginning-of-stream page on its own. Audio-frame validation streams one page at a time and checks page checksums, packet continuation, and granule progression. Duration accounts for any nonzero starting granule as an offset. Ogg metadata packets use TagLib's normal packet reader.

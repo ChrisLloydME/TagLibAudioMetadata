@@ -4,6 +4,10 @@ This guide describes source-compatibility expectations and the changes a consume
 
 Version `0.8.6` is a behavior update over `0.8.5`. It adds `MetadataSnapshot.numberingInventory`, keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary, removes no public signature, and changes FLAC unknown-sample-count reads and writes, exact MP4 semantic removals and freeform precedence, pinned-directory commits, and encoded audio-content identity coverage. The canonical Debug lane and 45/45 calibration accepted campaign source `91bf130`, whose tree and source hash match the release source `6d5dbf3`; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. Use `0.8.6` for production and see [Status](STATUS.md) for the evidence limits.
 
+## Unreleased FLAC duration change
+
+Snapshots now report the recovered duration of native FLAC and Ogg FLAC streams whose STREAMINFO declares an unknown sample count. Callers that used a zero duration to detect this layout should use the recovered duration as they would for a file with a declared sample count. See [Reading metadata](../guide/READING.md) for the validation and I/O behavior.
+
 ## Migrating from 0.8.5 to 0.8.6
 
 Version `0.8.6` keeps mapping contract 2.2, the TagLib 2.3.1-r3 binary and every registered native target while adding `MetadataSnapshot.numberingInventory` and applying the corrections below. The table summarizes the consumer-visible changes; the sections after it own the detail and the migration actions.

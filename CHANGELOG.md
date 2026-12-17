@@ -3,6 +3,10 @@
 All notable changes to this package are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Recover duration for native FLAC and Ogg FLAC with an unknown STREAMINFO sample count. Validate every audio frame and check Ogg page and granule continuity before accepting a zero-count stream for metadata edits.
+
 ## [0.8.6] - 2026-12-16
 
 Released from source `6d5dbf3`, the merge commit whose tree matches the accepted campaign source `91bf130`; later release preparation changes documentation only. The release keeps mapping contract 2.2 and the TagLib 2.3.1-r3 binary, adds `MetadataSnapshot.numberingInventory`, and corrects FLAC unknown-sample-count handling, MP4 semantic atom removals, pinned-directory commits and encoded audio-content identity coverage. The canonical Debug lane accepted `91bf130` with 186 XCTest declarations (two reviewed skips), 491 Swift Testing declarations in 94 suites, 92/92 scenarios and 45/45 calibration mutants; no Release, ASan, TSan, consumer or platform campaign is recorded for this source. Read [Migration](docs/operations/MIGRATION.md#migrating-from-0-8-5-to-0-8-6).
